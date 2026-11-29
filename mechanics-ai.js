@@ -459,14 +459,15 @@ function duel(e, dt) {
     return true;
   }
   const rc = Math.max(0.95, (e.cr || 0.4) + (f.cr || 0.4) + 0.2);   // distanza di combattimento: i corpi grossi non si avvicinano oltre la loro larghezza
-  if (d > rc) {
+  if (d > (e.dEng ? rc * 1.25 : rc)) {   // isteresi: una volta a contatto si resta in 'attack' finche il rivale non si allontana davvero (prima 'walk' e 'attack' si alternavano a ogni fotogramma)
+    e.dEng = false;
     const mv = steer(e, f.x, f.y, spd, dt);
     e.state = 'walk'; e.stk = mv < spd * dt * 0.3 ? e.stk + dt : 0;
     e.sd = (e.sd || 0) + mv;
     const SD = STRIDE[e.type];
     if (SD && e.sd >= SD) { e.sd -= SD; enemyStep(e); }
   } else {
-    e.state = 'attack'; e.stk = 0;
+    e.dEng = true; e.state = 'attack'; e.stk = 0;
     damageEnemy(f, T.dmg * dt * e.pw, true);
     if ((e.hitT -= dt) <= 0) { e.hitT = 0.45; sfxAt('hit_flesh', f.x, f.y, 14, 0.8, false); }
   }

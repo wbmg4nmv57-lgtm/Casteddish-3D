@@ -2740,7 +2740,7 @@ function t3Anim(m, e, mv, d2) {
   // ---- attacco: carica, affondo, morso, recupero (1,1 s)
   u.atkT = atk ? u.atkT + dt : 0;
   const p = (u.atkT % 1.1) / 1.1, wind = atk && p < 0.38, strike = atk && p >= 0.38 && p < 0.52, lunge = strike ? Math.sin((p - 0.38) / 0.14 * Math.PI) : 0;
-  if (e.hp < u.hp) { kick('pitch', -5); kick('head', -9); kick('jaw', 7); kick('twist', 3 * (Math.random() < 0.5 ? 1 : -1)); u.hurt = 0.5; }   // colpito: rinculo e urlo
+  t3Flinch(u, e, dt, kick);   // colpito: rinculo e urlo (un colpo secco), o sussulto leggero se il danno e continuo (rissa tra mostri)
   u.hp = e.hp; u.hurt = Math.max(0, u.hurt - dt);
   // ---- busto
   const pitch = sp('pitch', 0.3 + (u.mo.bend || 0) * 1.3 + sf * 0.18 + cl(acc * 0.05, -0.25, 0.3) + (wind ? -0.45 : 0) + (strike ? 0.55 : 0) + (sum ? -0.4 : 0) + (cow ? 0.5 : 0), 70, 9);
@@ -2915,6 +2915,14 @@ function t3MobW(e) {
   return g;
 }
 
+// Reazione al colpo, uguale per tutti i modelli 3D. Un colpo secco (piu di 1,5 punti vita in un fotogramma) fa il rinculo pieno. Il danno continuo (due mostri che si
+// azzannano tolgono vita a ogni fotogramma) non scatena il rinculo 60 volte al secondo - era quello che contorceva i corpi - ma un sussulto leggero ogni mezzo secondo.
+function t3Flinch(u, e, dt, kick) {
+  const lost = Math.max(0, u.hp - e.hp); u.fAcc = (u.fAcc || 0) + lost; u.fT = Math.max(0, (u.fT || 0) - dt);
+  const hit = lost > 1.5; if (!hit && !(u.fAcc >= 4 && u.fT <= 0)) return;
+  const k = hit ? 1 : 0.4; u.fAcc = 0; u.fT = 0.5;
+  kick('pitch', -5 * k); kick('head', -9 * k); kick('jaw', 7 * k); kick('twist', 3 * k * (Math.random() < 0.5 ? 1 : -1)); u.hurt = hit ? 0.5 : 0.25;
+}
 function t3AnimW(m, e, mv, d2) {   // stesse molle e stessi tempi di t3Anim, ma applicati allo scheletro del modello
   const u = m.userData, dt = Math.min(0.05, T3.dt || 0.016), t = tNow + u.seed, cl = (v, a, b) => Math.max(a, Math.min(b, v)), pp = u.pp;
   if (!e.alive && !u.deadEyes) { u.deadEyes = true; u.eyes.forEach(([a, b]) => { a.visible = false; b.visible = false; }); }
@@ -2954,7 +2962,7 @@ function t3AnimW(m, e, mv, d2) {   // stesse molle e stessi tempi di t3Anim, ma 
   // ---- attacco: carica, affondo, morso, recupero (1,1 s)
   u.atkT = atk ? u.atkT + dt : 0;
   const p = (u.atkT % 1.1) / 1.1, wind = atk && p < 0.38, strike = atk && p >= 0.38 && p < 0.52, lunge = strike ? Math.sin((p - 0.38) / 0.14 * Math.PI) : 0;
-  if (e.hp < u.hp) { kick('pitch', -5); kick('head', -9); kick('jaw', 7); kick('twist', 3 * (Math.random() < 0.5 ? 1 : -1)); u.hurt = 0.5; }   // colpito: rinculo e urlo
+  t3Flinch(u, e, dt, kick);   // colpito: rinculo e urlo (un colpo secco), o sussulto leggero se il danno e continuo (rissa tra mostri)
   u.hp = e.hp; u.hurt = Math.max(0, u.hurt - dt);
   // ---- busto
   const pitch = sp('pitch', 0.3 + (u.mo.bend || 0) * 1.3 + sf * 0.18 + cl(acc * 0.05, -0.25, 0.3) + (wind ? -0.45 : 0) + (strike ? 0.55 : 0) + (sum ? -0.4 : 0) + (cow ? 0.5 : 0), 70, 9);
@@ -3645,7 +3653,7 @@ function t3PropShards(key) {   // spezza il modello in blocchi di pezzi vicini (
   const C = T3.ps || (T3.ps = {}); if (C[key]) return C[key];
   const cells = new Map();
   for (const k in src.B.L) {
-    if (k === 'decal' || k === 'decal2') continue;   // le decalcomanie non volano via con i pezzi
+    if (k === 'decal' || k === 'decal2' || k === 'decal3') continue;   // le decalcomanie non volano via con i pezzi
     for (const it of src.B.L[k]) {
       const e = it.m.elements, id = Math.floor((e[12] + 0.4) / 0.27) + ',' + Math.floor(e[13] / 0.3) + ',' + Math.floor((e[14] + 0.4) / 0.27);
       let c = cells.get(id); if (!c) { c = { n: 0, p: [0, 0, 0], L: {} }; cells.set(id, c); }
@@ -4071,7 +4079,8 @@ function t3Sync() {
     m.visible = d2 < 2025; u.px = e.x; u.py = e.y; if (!m.visible) continue;   // da lontano si vedono solo gli occhi
     m.position.set(e.x, world1H(e.x, e.y) + (T.lift ? T.lift + Math.sin(tNow * 3 + e.x) * 0.04 : 0), e.y);
     if (mv > 0.002) u.hd = Math.atan2(dx, dy);
-    if (e.alive && (e.state === 'attack' || e.state === 'summon' || T.boss || e.fc)) u.hd = Math.atan2(px - e.x, py - e.y);
+    if (e.alive && e.foe && e.foe.alive) u.hd = Math.atan2(e.foe.x - e.x, e.foe.y - e.y);   // rissa tra mostri: guarda il rivale (prima si girava verso il giocatore e il corpo si contorceva)
+    else if (e.alive && (e.state === 'attack' || e.state === 'summon' || T.boss || e.fc)) u.hd = Math.atan2(px - e.x, py - e.y);
     (u.anim || (u.glb ? t3AnimW : t3Anim))(m, e, mv, d2);   // u.anim: animazione propria del modello (il ghoul 3D del piano 2 usa t3AnimG)
     if (!e.alive && e.burned && d2 < 400) { try { t3Burn(m, e, u, d2); } catch (err) { if (!T3.blErr) { T3.blErr = 1; console.error('Carbonizzazione 3D:', err); } } }   // morto bruciato: corpo carbonizzato, brace e fumo
     // barra vita: compare solo dopo il primo colpo

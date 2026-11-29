@@ -330,6 +330,7 @@ function l2Level() {
   const roomAt = new Int16Array(N * N).fill(-1);
   rooms.forEach((r, k) => { for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) roomAt[y * N + x] = k; });
   const theme = rooms.map((r, k) => (hwHash(k, 29, 3) * 6) | 0);
+  if (L2.bath) for (const k of L2.bath.rooms) theme[k] = 2;   // i bagni: sempre muri e pavimento piastrellati
   return { roomAt, theme, roomOf(x, y) { for (const d of L2D) { const nx = x + d[0], ny = y + d[1]; if (nx >= 0 && ny >= 0 && nx < N && ny < N && map[ny * N + nx] === 0) { const r = roomAt[ny * N + nx]; if (r >= 0) return r; } } return -1; } };
 }
 function l2WallFor(lv, t, x, y) {
@@ -527,9 +528,11 @@ function l2Dec(root, lv) {
       const nx = x + L2D[d][0], ny = y + L2D[d][1]; if (!isOpen(nx, ny)) continue;
       const F = l2Frame(x, y, d), R = hwRng((x * 73856093 ^ y * 19349663 ^ d * 83492791) >>> 0);
       if (!metal) l2FBox(C.lit, F, 0, 0.022, 0.007, 0.5, 0.022, 0.007, l2K(44, 36, 30));   // battiscopa
+      if (L2.bath && L2.bath.faces.has(i * 4 + d)) occ[i * 4 + d] = 1;   // dietro un gabinetto o un lavandino: niente altro sul muro
       if (metal || occ[i * 4 + d]) continue;
       const r = hwHash(x, y, 20 + d);
       if (t === 4) { if (!occ[i * 4 + 0] && !occ[i * 4 + 1] && !occ[i * 4 + 2] && !occ[i * 4 + 3]) { l2Shelf(C.lit, F, R); for (let k = 0; k < 4; k++) occ[i * 4 + k] = 1; } continue; }
+      if (L2.bath && L2.bath.rooms.has(lv.roomAt[ny * N + nx]) && hwHash(x, y, 130 + d) < 0.28) { l2BrokenWindow(C.lit, F, R, (hwHash(x, y, 140 + d) * 3) | 0); occ[i * 4 + d] = 1; continue; }   // finestre dei bagni coi vetri rotti
       let used = true;
       if (r < 0.07) l2Door(C.lit, C.glow, F, R);
       else if (r < 0.10) { l2FBox(C.lit, F, 0, 0.86, 0.012, 0.1, 0.034, 0.008, l2K(30, 30, 32)); l2Sign(C.glow, F, 0.86); }
@@ -1148,7 +1151,7 @@ function t3AnimG(m, e, mv, d2) {   // animazione del ghoul 3D: stesse molle e st
   // ---- attacco: carica, affondo, morso, recupero (1,1 s)
   u.atkT = atk ? u.atkT + dt : 0;
   const p = (u.atkT % 1.1) / 1.1, wind = atk && p < 0.38, strike = atk && p >= 0.38 && p < 0.52, lunge = strike ? Math.sin((p - 0.38) / 0.14 * Math.PI) : 0;
-  if (e.hp < u.hp) { kick('pitch', -5); kick('head', -9); kick('jaw', 7); kick('twist', 3 * (Math.random() < 0.5 ? 1 : -1)); u.hurt = 0.5; }   // colpito: rinculo e urlo
+  t3Flinch(u, e, dt, kick);   // colpito: rinculo e urlo (un colpo secco), o sussulto leggero se il danno e continuo (rissa tra mostri)
   u.hp = e.hp; u.hurt = Math.max(0, u.hurt - dt);
   // ---- busto
   const pitch = sp('pitch', 0.3 + (u.mo.bend || 0) * 1.3 + sf * 0.18 + cl(acc * 0.05, -0.25, 0.3) + (wind ? -0.45 : 0) + (strike ? 0.55 : 0) + (sum ? -0.4 : 0) + (cow ? 0.5 : 0), 70, 9);
@@ -1347,6 +1350,7 @@ function l2PlasticTex() {
   for (let i = 0; i < 2600; i++) { const x = R() * N, y = R() * N, d = R() < 0.5; g.fillStyle = d ? 'rgba(20,14,8,' + (0.04 + R() * 0.08) + ')' : 'rgba(255,255,255,' + (0.05 + R() * 0.08) + ')'; g.fillRect(x, y, 1, 1); h.fillStyle = d ? 'rgba(0,0,0,.14)' : 'rgba(255,255,255,.1)'; h.fillRect(x, y, 1, 1); }
   return { c: cm, b: cb };
 }
+
 function l2Kit() {   // materiali in piu rispetto al piano 1: stoffa, plastica, vernice, vetro e le decalcomanie del piano 2
   const K = t3PropKit(); if (K.l2) return K; K.l2 = true;
   const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d'), R = hwRng(55);
@@ -1357,9 +1361,11 @@ function l2Kit() {   // materiali in piu rispetto al piano 1: stoffa, plastica, 
   K.mat.paint = new THREE.MeshStandardMaterial({ map: t3TexL(pt.c), bumpMap: t3TexL(pt.b), bumpScale: 1.1, roughness: 0.5, metalness: 0.3, vertexColors: true });
   K.mat.glass = new THREE.MeshStandardMaterial({ roughness: 0.04, metalness: 0.1, transparent: true, opacity: 0.38, vertexColors: true, depthWrite: false });
   K.mat.decal2 = new THREE.MeshStandardMaterial({ map: t3TexL(l2Decals2(), true), vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, roughness: 0.45 });
+  K.mat.decal3 = new THREE.MeshStandardMaterial({ map: t3TexL(l2Decals3(), true), vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, roughness: 0.4 });   // decalcomanie dei bagni
+  K.mat.mirror = new THREE.MeshStandardMaterial({ roughness: 0.14, metalness: 0.35, vertexColors: true });   // specchio: argento sporco
   return K;
 }
-function l2Keys(B) { for (const k of ['fabric', 'plastic', 'paint', 'glass', 'decal2']) if (!B.L[k]) B.L[k] = []; }
+function l2Keys(B) { for (const k of ['fabric', 'plastic', 'paint', 'glass', 'decal2', 'decal3', 'mirror']) if (!B.L[k]) B.L[k] = []; }
 
 // i modelli: origine al centro della cella, a terra; il davanti guarda +z
 function l2PropBuild(B, n, v) {
@@ -1620,6 +1626,323 @@ function l2PropBuild(B, n, v) {
   } else B.box('wood', [0.3, 0.3, 0.3], [0, 0.15, 0], '#8a6a48');
 }
 
+// ======================================================================
+// BAGNI del piano 2 (fabbrica dismessa): modelli. Ogni pezzo e un blocco grande una cella (il retro e il muro, z = -0.5, il davanti guarda +z):
+//   'stall'  cabine con due gabinetti per cella, divisori e porte di assi (intatti, spaccati, rotti, rovesciati, divelti)
+//   'sinks'  due lavandini per cella con rubinetti distrutti e lo specchio scheggiato sopra
+//   'bdeb'   detriti a terra: assi rovesciate o rotte, porte spaccate, vetri, liquami
+// Il codice (stringa di cifre) dice in che stato e ogni pezzo: lo stesso codice e lo stesso modello (t3PropGeo lo tiene in cache).
+// ======================================================================
+// atlante dei bagni (8 caselle da 128, sfondo trasparente): crepe di uno specchio, specchio scheggiato, specchio quasi distrutto,
+// liquami, crepe e macchie della ceramica, muffa e colature, targhetta WC, vetri a terra
+function l2Decals3() {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 512; const g = c.getContext('2d'), R = hwRng(6613);
+  const cell = (i, f) => { g.save(); g.translate((i & 1) * 128, (i >> 1) * 128); g.beginPath(); g.rect(0, 0, 128, 128); g.clip(); g.lineCap = 'round'; g.lineJoin = 'round'; f(); g.restore(); };
+  const line = (pts, dk, lt, w) => { for (const [col, ox, wd] of [[dk, 0, w * 1.7], [lt, -0.7, w * 0.8]]) { g.strokeStyle = col; g.lineWidth = wd; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0] + ox, p[1] + ox) : g.moveTo(p[0] + ox, p[1] + ox)); g.stroke(); } };
+  cell(0, () => {   // ragnatela di crepe: punto d'urto, raggi spezzati e anelli
+    const cx = 56 + R() * 16, cy = 50 + R() * 20, n = 11, rays = [];
+    for (let i = 0; i < n; i++) { const a = i / n * 6.2832 + R() * 0.4, L = 34 + R() * 52; let x = cx, y = cy, pts = [[x, y]]; for (let s = 0; s < 5; s++) { x += Math.cos(a + (R() - 0.5) * 0.35) * L / 5; y += Math.sin(a + (R() - 0.5) * 0.35) * L / 5; pts.push([x, y]); } rays.push(pts); line(pts, 'rgba(20,26,28,.5)', 'rgba(236,246,246,.85)', 0.9); }
+    for (let k = 1; k < 4; k++) { const pts = rays.map(r => r[Math.min(5, k + 1)]); pts.push(pts[0]); line(pts, 'rgba(20,26,28,.4)', 'rgba(236,246,246,.7)', 0.7); }
+    g.fillStyle = 'rgba(14,18,20,.7)'; g.beginPath(); g.arc(cx, cy, 3, 0, 7); g.fill(); g.fillStyle = 'rgba(240,250,250,.8)'; g.beginPath(); g.arc(cx - 0.8, cy - 0.8, 1.4, 0, 7); g.fill();
+  });
+  const mirror = (i, holes) => cell(i, () => {   // superficie argentata, macchiata dall'umidita, con scheggiature (buchi trasparenti)
+    const x0 = 18, w = 92; const gr = g.createLinearGradient(x0, 0, x0 + w, 128); gr.addColorStop(0, '#b6c0c2'); gr.addColorStop(0.5, '#8c999c'); gr.addColorStop(1, '#a9b4b6'); g.fillStyle = gr; g.fillRect(x0, 0, w, 128);
+    g.fillStyle = 'rgba(255,255,255,.18)'; g.beginPath(); g.moveTo(x0 + 10, 0); g.lineTo(x0 + 34, 0); g.lineTo(x0 + 8, 128); g.lineTo(x0 - 8, 128); g.fill();
+    for (let k = 0; k < 40; k++) { const x = x0 + R() * w, y = R() * 128, near = Math.min(x - x0, x0 + w - x, y, 128 - y) < 14, r = 1 + R() * (near ? 7 : 3); const rg = g.createRadialGradient(x, y, 0, x, y, r); rg.addColorStop(0, 'rgba(24,26,22,' + (near ? 0.7 : 0.35) + ')'); rg.addColorStop(1, 'rgba(24,26,22,0)'); g.fillStyle = rg; g.fillRect(x - r, y - r, r * 2, r * 2); }
+    g.strokeStyle = '#2a2a26'; g.lineWidth = 3; g.strokeRect(x0 + 1, 1.5, w - 2, 125);
+    g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000';
+    for (const [ax, ay, rr] of holes) { const cx = x0 + ax * w, cy = ay * 128; g.beginPath(); const k = 7 + (R() * 4 | 0); for (let j = 0; j < k; j++) { const a = j / k * 6.2832, r = rr * (0.5 + R() * 0.8); j ? g.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r) : g.moveTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); } g.closePath(); g.fill(); }
+    g.globalCompositeOperation = 'source-over';
+  });
+  mirror(1, [[0, 0, 12], [1, 0, 9], [1, 1, 14], [0.08, 0.96, 6], [0.5, 0, 5], [1, 0.45, 6]]);                       // scheggiato: angoli e bordi
+  mirror(2, [[0, 0, 22], [0.1, 0.12, 20], [0.3, 0.02, 14], [1, 0.05, 26], [0.95, 0.3, 14], [0.55, 0.55, 20], [0.25, 0.7, 16], [0.2, 1, 24], [0.7, 1, 28], [1, 0.9, 20], [0, 0.45, 10], [0.65, 0.3, 9]]);   // quasi distrutto
+  cell(3, () => {   // liquami: macchia scura verdastra con pezzi di carta
+    const pts = []; for (let i = 0; i < 30; i++) { const a = i / 30 * 6.2832, r = 34 + R() * 22 + 9 * Math.sin(a * 3 + 2); pts.push([64 + Math.cos(a) * r, 64 + Math.sin(a) * r * 0.85]); }
+    const gr = g.createRadialGradient(64, 64, 4, 64, 64, 62); gr.addColorStop(0, 'rgba(30,26,10,.96)'); gr.addColorStop(0.65, 'rgba(46,44,16,.9)'); gr.addColorStop(1, 'rgba(46,44,16,0)'); g.fillStyle = gr; g.beginPath(); pts.forEach((p, k) => k ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.fill();
+    for (let i = 0; i < 9; i++) { const x = 30 + R() * 68, y = 34 + R() * 60; g.save(); g.translate(x, y); g.rotate(R() * 6); g.fillStyle = 'rgba(206,198,170,' + (0.5 + R() * 0.4) + ')'; g.fillRect(-4 - R() * 4, -2 - R() * 3, 8 + R() * 8, 4 + R() * 5); g.restore(); }
+    g.fillStyle = 'rgba(160,170,120,.16)'; g.beginPath(); g.ellipse(48, 48, 15, 5, -0.5, 0, 7); g.fill();
+  });
+  cell(4, () => {   // ceramica: crepe nere e aloni marroni
+    for (let i = 0; i < 4; i++) { const x = 20 + R() * 88, y = 20 + R() * 88, r = 10 + R() * 24, rg = g.createRadialGradient(x, y, r * 0.3, x, y, r); rg.addColorStop(0, 'rgba(96,70,30,0)'); rg.addColorStop(0.7, 'rgba(96,70,30,.35)'); rg.addColorStop(1, 'rgba(96,70,30,0)'); g.fillStyle = rg; g.fillRect(x - r, y - r, r * 2, r * 2); }
+    for (let i = 0; i < 5; i++) { let x = 10 + R() * 108, y = 10 + R() * 108; const a = R() * 6.28, pts = [[x, y]]; for (let s = 0; s < 6; s++) { x += Math.cos(a + (R() - 0.5) * 0.9) * 8; y += Math.sin(a + (R() - 0.5) * 0.9) * 8; pts.push([x, y]); } line(pts, 'rgba(24,18,10,.75)', 'rgba(250,246,234,.45)', 0.9); }
+  });
+  cell(5, () => {   // muffa verde-nera e colature giallastre
+    for (let i = 0; i < 12; i++) { const x = 6 + R() * 116, w = 2 + R() * 8, L = 28 + R() * 92, gr = g.createLinearGradient(0, 0, 0, L); gr.addColorStop(0, 'rgba(120,96,36,.55)'); gr.addColorStop(1, 'rgba(120,96,36,0)'); g.strokeStyle = gr; g.lineWidth = w; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + (R() - 0.5) * 6, L); g.stroke(); }
+    for (let i = 0; i < 22; i++) { const x = R() * 128, y = 20 + R() * 108, r = 3 + R() * 13, rg = g.createRadialGradient(x, y, 0, x, y, r); rg.addColorStop(0, 'rgba(26,40,22,' + (0.3 + R() * 0.4) + ')'); rg.addColorStop(1, 'rgba(26,40,22,0)'); g.fillStyle = rg; g.fillRect(x - r, y - r, r * 2, r * 2); }
+  });
+  cell(6, () => {   // targhetta smaltata "WC", scheggiata
+    g.translate(64, 64); g.fillStyle = '#1a2a46'; g.fillRect(-44, -28, 88, 56); g.strokeStyle = '#e8e8e0'; g.lineWidth = 3; g.strokeRect(-40, -24, 80, 48);
+    g.fillStyle = '#ece8dc'; g.font = 'bold 34px Arial, Helvetica, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('WC', 0, 2);
+    g.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 18; i++) { g.fillStyle = 'rgba(0,0,0,' + (0.5 + R() * 0.5) + ')'; g.fillRect(-44 + R() * 88, -28 + R() * 56, 1 + R() * 4, 1 + R() * 3); } g.globalCompositeOperation = 'source-over';
+    g.fillStyle = 'rgba(120,60,20,.4)'; g.fillRect(18, 28, 6, 24);
+  });
+  cell(7, () => {   // vetri rotti a terra: schegge pallide con il bordo scuro
+    for (let i = 0; i < 46; i++) { const x = R() * 128, y = R() * 128, s = 2 + R() * (i < 8 ? 14 : 6), a = R() * 6.28; g.save(); g.translate(x, y); g.rotate(a); g.beginPath(); g.moveTo(0, -s * 0.4); g.lineTo(s, s * 0.2); g.lineTo(-s * 0.3, s * 0.5); g.closePath(); g.fillStyle = 'rgba(' + (196 + R() * 50 | 0) + ',' + (220 + R() * 30 | 0) + ',' + (224 + R() * 30 | 0) + ',' + (0.35 + R() * 0.4) + ')'; g.fill(); g.strokeStyle = 'rgba(20,26,28,.55)'; g.lineWidth = 0.7; g.stroke(); g.restore(); }
+  });
+  return c;
+}
+const l2BTint = (c, k) => '#' + c.map(v => Math.max(0, Math.min(255, Math.round(v * k))).toString(16).padStart(2, '0')).join('');
+// poligono a ventaglio nel piano x-y (davanti = +z); i punti vanno in senso antiorario visti da davanti
+function l2BPoly(B, k, pts, p, col, o) {
+  let cx = 0, cy = 0; for (const q of pts) { cx += q[0]; cy += q[1]; } cx /= pts.length; cy /= pts.length;
+  const P = [cx, cy, 0], N = [0, 0, 1], U = [0.5, 0.5], I = [];
+  pts.forEach(q => { P.push(q[0], q[1], 0); N.push(0, 0, 1); U.push(q[0] * 3 + 0.5, q[1] * 3 + 0.5); });
+  for (let i = 0; i < pts.length; i++) I.push(0, i + 1, (i + 1) % pts.length + 1);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I);
+  B.add(k, g, p, col, o);
+}
+// contorno di un vetro rettangolare (w x h, centrato) con bordi scheggiati: amp = quanto entrano le schegge, cut = angoli tagliati via
+function l2BJag(w, h, amp, R, cut) {
+  const pts = [], hw = w / 2, hh = h / 2, edge = (x0, y0, x1, y1, nx, ny, n) => { for (let i = 0; i < n; i++) { const t = i / n, d = (R() < 0.4 ? R() * amp : 0) * (i ? 1 : 0.3); pts.push([x0 + (x1 - x0) * t + nx * d, y0 + (y1 - y0) * t + ny * d]); } };
+  edge(-hw, -hh, hw, -hh, 0, 1, 6); edge(hw, -hh, hw, hh, -1, 0, 7); edge(hw, hh, -hw, hh, 0, -1, 6); edge(-hw, hh, -hw, -hh, 1, 0, 7);
+  if (cut) for (const q of pts) { const dx = Math.abs(q[0]) - hw * 0.35, dy = Math.abs(q[1]) - hh * 0.35; if (dx > 0 && dy > 0 && R() < cut) { q[0] -= Math.sign(q[0]) * Math.min(dx, hw * 0.7) * (0.5 + R() * 0.5); q[1] -= Math.sign(q[1]) * Math.min(dy, hh * 0.7) * (0.5 + R() * 0.5); } }
+  return pts;
+}
+
+const L2_BCOL = [[150, 170, 140], [166, 172, 148], [186, 170, 124], [138, 154, 168]];   // vernice sbiadita dei pannelli (verde, grigio-verde, senape, azzurro)
+function l2StallBuild(B, s) {
+  const R = B.R, rn = (a, b) => a + (b - a) * R(), col = L2_BCOL[s.cv % 4], H = 0.62, Y0 = 0.07, TH = 0.02, PL = 0.62, ZC = -0.19;
+  const plank = (px, y, len, z, w, cc, r, th) => B.box('paint', [th || TH, len, w], [px, y + len / 2, z], cc, r ? { r } : undefined);   // assi di legno verniciato
+  // pannello divisorio in piedi o a pezzi: px = posizione x, st = 0 intero, 1 spaccato, 2 rotto (le assi sono spezzate: i pezzi cadono a terra)
+  const panel = (px, zc, st, flat) => {
+    const n = 6, w = PL / n, base = zc - PL / 2;
+    for (let i = 0; i < n; i++) {
+      const z = base + w * (i + 0.5), cc = l2BTint(col, 0.86 + R() * 0.24);
+      if (st === 0 || (st === 1 && i !== 1 && i !== 4)) plank(px, Y0, H, z, w - 0.004, cc);
+      else if (st === 1) {   // spaccata per il lungo: due schegge storte con la fessura in mezzo
+        plank(px, Y0 + 0.02, H - 0.02, z - w * 0.27, w * 0.42, cc, [rn(-0.05, 0.05), 0, rn(-0.04, 0.04)]); plank(px, Y0, H - 0.05 - (i === 1 ? 0.2 : 0), z + w * 0.26, w * 0.44, l2BTint(col, 0.8), [rn(-0.06, 0.06), 0, rn(0.02, 0.07)]);
+        B.box('wood', [TH * 0.8, 0.07, w * 0.14], [px, Y0 + H * (i === 1 ? 0.62 : 0.8), z], l2BTint(col, 0.55), { r: [0.5, 0, 0.3] });   // scheggia che sporge dalla fessura
+      } else {   // rotta: resta la parte bassa, con la punta a scheggia; la parte alta e caduta
+        const hb = H * (0.22 + R() * 0.55); plank(px, Y0, hb, z, w - 0.004, cc);
+        B.box('wood', [TH * 0.8, 0.045, w * 0.4], [px, Y0 + hb + 0.018, z + rn(-0.02, 0.02)], l2BTint(col, 0.6), { r: [rn(0.3, 0.7), 0, rn(-0.3, 0.3)] });
+        if (!flat && R() < 0.75) { const L = (H - hb) * rn(0.55, 0.95), sd = R() < 0.5 ? -1 : 1; B.box('paint', [L, TH, w - 0.004], [px + sd * rn(0.1, 0.24), 0.011 + TH / 2, z + rn(-0.06, 0.06)], l2BTint(col, 0.8), { r: [0, rn(-0.9, 0.9) + (R() < 0.5 ? 0 : 1.57), 0] }); }
+      }
+    }
+    if (st !== 2) { for (const y of [Y0 + 0.07, Y0 + H - 0.06]) B.box('wood', [TH + 0.01, 0.028, PL * (st === 1 ? 0.94 : 1)], [px + 0.014, y, zc], l2BTint(col, 0.62), st === 1 ? { r: [rn(-0.02, 0.02), 0, rn(-0.03, 0.03)] } : undefined); }
+    else B.box('wood', [TH + 0.01, 0.028, PL * 0.5], [px + 0.014, Y0 + 0.07, zc - PL * 0.22], l2BTint(col, 0.62));   // resta solo un pezzo della traversa
+  };
+  // divisorio rovesciato: tutto il pannello disteso a terra (o appoggiato di traverso), con le traverse e i fori delle viti
+  const fallen = (px, dir) => B.in([px + dir * 0.3, 0.03, rn(-0.22, -0.05)], [0, rn(-0.5, 0.5), dir * (1.5708 - rn(0.0, 0.12))], null, () => panel(0, 0, 0, true));
+  for (const [px, st] of [[0, s.pm], [0.5, s.pr], [-0.5, s.pl]]) { if (st === 9) continue; if (st === 3) fallen(px, px <= 0 ? 1 : -1); else panel(px, ZC, st); }
+  // porte: intera, spaccata (assi sfondate, buco), divelta (a terra, con i cardini rimasti sul divisorio)
+  const door = (cx, st, k) => {
+    const W = 0.44, n = 4, w = W / n, DH = 0.58, Z = 0.115, dc = L2_BCOL[(s.cv + 1) % 4];
+    const body = () => {
+      for (let i = 0; i < n; i++) {
+        const x = (i + 0.5) * w - W / 2, cc = l2BTint(dc, 0.86 + R() * 0.24);
+        if (st === 1 && i === 2) {   // asse sfondata a meta: restano due monconi e un buco
+          B.box('paint', [w - 0.004, 0.2, TH], [x, 0.1, 0], cc); B.box('paint', [w - 0.004, 0.17, TH], [x + 0.006, DH - 0.085, 0], cc, { r: [0.08, 0, 0.12] });
+          B.box('wood', [w * 0.3, 0.05, TH * 0.8], [x - 0.02, 0.23, 0.005], l2BTint(dc, 0.55), { r: [0.6, 0.4, 0.5] }); B.box('wood', [w * 0.25, 0.045, TH * 0.8], [x + 0.025, 0.4, 0.005], l2BTint(dc, 0.55), { r: [-0.5, 0.3, -0.4] });
+        } else if (st === 1 && i === 1) { B.box('paint', [w * 0.45, DH, TH], [x - w * 0.27, DH / 2, 0], cc, { r: [0, 0, 0.03] }); B.box('paint', [w * 0.45, DH - 0.06, TH], [x + w * 0.26, DH / 2 - 0.03, 0], l2BTint(dc, 0.8), { r: [0.05, 0.1, -0.05] }); }   // spaccata per il lungo
+        else B.box('paint', [w - 0.004, DH, TH], [x, DH / 2, 0], cc);
+      }
+      for (const y of [0.08, DH - 0.08]) B.box('wood', [W, 0.03, TH * 0.7], [0, y, -0.014 * (st === 2 ? -1 : 1)], l2BTint(dc, 0.6));
+      for (const y of [0.1, DH - 0.1]) B.box('iron', [0.03, 0.03, 0.012], [-W / 2 + 0.016, y, st === 2 ? 0.01 : 0.012], '#5a4a32');
+      if (st !== 1 || true) { B.box('iron', [0.05, 0.02, 0.012], [W / 2 - 0.05, DH * 0.55, 0.014], '#7a7a74'); B.box('iron', [0.03, 0.012, 0.01], [W / 2 - 0.05, DH * 0.55 + 0.02, 0.02], '#8a8a84'); }   // chiavistello
+      B.add('decal3', new THREE.PlaneGeometry(0.1, 0.1), [0, DH * 0.82, 0.0125], '#ffffff', { dc: 6, ao: false });
+    };
+    if (st === 2) {   // divelta: a terra davanti alla cabina; sul divisorio restano i cardini piegati
+      B.in([cx + rn(-0.05, 0.05), 0.026, 0.34 + rn(0, 0.12)], [-1.5708 + rn(-0.1, 0.1), rn(-0.35, 0.35), 0], null, body);
+      for (const y of [Y0 + 0.1, Y0 + H - 0.1]) B.box('iron', [0.035, 0.03, 0.012], [cx - 0.22, y, Z - 0.01], '#4a3a26', { r: [0, 0.5, 0.4] });
+    } else B.in([cx, Y0, Z], [0, st === 1 ? rn(0.04, 0.1) : 0, 0], null, body);
+  };
+  door(-0.25, s.dA, 0); door(0.25, s.dB, 1);
+  // gabinetti: ceramica ingiallita, intasati e traboccanti di liquami (0), crepati col coperchio caduto (1), senza asse e coperchio (2)
+  const toilet = (cx, st) => {
+    const cer = st === 1 ? '#b8b29a' : '#d0caa8', tz = -0.285;
+    B.box('plastic', [0.13, 0.05, 0.17], [cx, 0.025, tz - 0.03], l2BTint([200, 194, 168], 0.95));
+    B.sph('plastic', [0.084, 0.062, 0.12], [cx, 0.1, tz], cer, { w: 10, h: 7 });
+    B.tor('plastic', [0.071, 0.011, 5, 12], [cx, 0.158, tz + 0.01], st === 2 ? '#9a9482' : '#86765a', { r: [1.5708, 0, 0], s: [1, 1.25, 1] });
+    B.sph('plastic', [0.062, 0.008, 0.088], [cx, st === 0 ? 0.166 : 0.152, tz + 0.012], st === 2 ? '#2e2a10' : '#24200e', { w: 10, h: 4, ao: false });   // liquame nella tazza
+    B.box('plastic', [0.15, 0.19, 0.07], [cx, 0.24, -0.445], cer);
+    if (st !== 1) B.box('plastic', [0.16, 0.014, 0.08], [cx, 0.341, -0.445], '#bdb69c'); else { B.box('plastic', [0.07, 0.014, 0.07], [cx - 0.03, 0.341, -0.445], '#bdb69c', { r: [0, 0.3, 0.1] }); B.box('plastic', [0.07, 0.016, 0.06], [cx + 0.06, 0.012, -0.36], '#bdb69c', { r: [0, 0.7, 0] }); B.box('plastic', [0.04, 0.012, 0.035], [cx - 0.09, 0.008, -0.2], '#c8c2aa', { r: [0, 1.1, 0] }); }
+    if (st === 0) { B.box('plastic', [0.15, 0.012, 0.075], [cx, 0.17, tz + 0.12], '#6a5a3a', { r: [0.3, 0, 0] }); B.sph('bone', [0.03, 0.014, 0.024], [cx + 0.02, 0.172, tz + 0.02], '#d2cbb0', { w: 6, h: 4 }); }   // asse alzata e carta nel gorgo
+    if (st === 2) B.box('iron', [0.02, 0.01, 0.014], [cx, 0.168, tz - 0.07], '#5a5a54');   // restano solo i cardini
+    B.seg('iron', [cx + 0.06, 0.11, -0.478], [cx + 0.06, 0.2, -0.478], 0.009, 0.009, '#6a4a2a', 6); B.cyl('iron', [0.013, 0.013, 0.012, 6], [cx + 0.06, 0.205, -0.478], '#5a4a30');   // tubo dell'acqua arrugginito
+    B.seg('iron', [cx - 0.075, 0.3, -0.4], [cx - 0.105, 0.31, -0.385], 0.005, 0.005, '#8a8a84', 5); B.sph('iron', 0.008, [cx - 0.108, 0.31, -0.384], '#7a7a74', { w: 5, h: 4 });   // leva dello sciacquone
+    B.add('decal3', new THREE.PlaneGeometry(0.22, 0.22), [cx, 0.105, tz + 0.1], '#ffffff', { dc: 4, ao: false, r: [-1.0, 0, 0] });   // crepe e aloni sulla ceramica
+    B.add('decal3', new THREE.PlaneGeometry(0.34, 0.34), [cx + rn(-0.03, 0.03), 0.0015, tz + 0.2], '#ffffff', { dc: 3, ao: false, r: [-1.5708, 0, rn(0, 6.28)] });   // liquami sul pavimento
+    if (st !== 1) B.add('decal3', new THREE.PlaneGeometry(0.2, 0.2), [cx, 0.003, -0.07], '#ffffff', { dc: 3, ao: false, r: [-1.5708, 0, rn(0, 6.28)] });
+  };
+  toilet(-0.25, s.tA); toilet(0.25, s.tB);
+  for (const x of [-0.25, 0.25]) B.add('decal3', new THREE.PlaneGeometry(0.46, 0.46), [x, 0.4, -0.497], '#ffffff', { dc: 5, ao: false });   // muffa e colature sul muro del fondo
+}
+
+function l2SinkBuild(B, s) {
+  const R = B.R, rn = (a, b) => a + (b - a) * R(), SZ = -0.41, fr = [92, 70, 46];
+  const sink = (cx, tap, bas, mir) => {
+    const cer = '#cfc9b0';
+    if (bas !== 2) B.box('plastic', [0.2, 0.05, 0.15], [cx, 0.3, SZ], cer); else { B.box('plastic', [0.13, 0.05, 0.15], [cx + 0.035, 0.3, SZ], cer); B.box('plastic', [0.07, 0.05, 0.09], [cx - 0.065, 0.3, SZ - 0.03], cer, { r: [0, 0.2, 0] }); B.box('plastic', [0.045, 0.03, 0.04], [cx - 0.07, 0.01, SZ + 0.14], cer, { r: [0.2, 0.8, 0.5] }); B.box('plastic', [0.03, 0.02, 0.03], [cx - 0.12, 0.008, SZ + 0.2], '#c4bea6', { r: [0, 1.2, 0.3] }); }
+    B.box('plastic', [0.2, 0.012, 0.15], [cx, 0.331, SZ], '#c4bea6'); B.sph('plastic', [0.075, 0.012, 0.055], [cx, 0.328, SZ + 0.015], '#2a2616', { w: 10, h: 4, ao: false });   // vasca con acqua sporca
+    B.cyl('iron', [0.012, 0.012, 0.2, 6], [cx, 0.19, SZ - 0.05], '#7a6a4a'); B.tor('iron', [0.03, 0.009, 4, 8, 3.2], [cx - 0.01, 0.09, SZ - 0.05], '#6a5a3a', { r: [0, 0, 3.4] }); B.cyl('iron', [0.01, 0.01, 0.1, 6], [cx + 0.03, 0.04, SZ - 0.05], '#6a5a3a');   // sifone
+    // rubinetti distrutti e sporchi
+    for (const sx of [-1, 1]) {
+      const x = cx + sx * 0.04, rust = '#6a4a2a';
+      if (tap === 0 || (tap === 2 && sx > 0)) { B.cyl('iron', [0.012, 0.012, 0.035, 6], [x, 0.36, SZ - 0.07], rust); B.cone('iron', [0.011, 0.025, 5], [x, 0.385, SZ - 0.07], '#5a3a1e', { r: [0.2 * sx, 0, 0.3] }); }   // moncone spezzato
+      else if (tap === 1) { B.cyl('iron', [0.012, 0.012, 0.012, 8], [x, 0.345, SZ - 0.07], '#0a0806', { r: [1.5708, 0, 0] }); B.seg('iron', [x, 0.345, SZ - 0.11], [x + sx * 0.03, 0.31, SZ - 0.03], 0.006, 0.006, rust, 5); }   // buco nel muro e tubo penzolante
+      else { B.seg('iron', [x, 0.345, SZ - 0.11], [x + sx * 0.02, 0.36, SZ - 0.04], 0.006, 0.006, rust, 5); B.box('iron', [0.03, 0.022, 0.03], [x + sx * 0.03, 0.345, SZ + 0.0], '#7a6a4a', { r: [0.3, sx * 0.6, 0.4] }); }   // rubinetto attaccato a un tubo, caduto nella vasca
+    }
+    B.add('decal3', new THREE.PlaneGeometry(0.22, 0.22), [cx, 0.333, SZ], '#ffffff', { dc: 4, ao: false, r: [-1.5708, 0, rn(0, 6)] });
+    // specchio: cornice di legno, fondo scuro dove il vetro manca, vetro scheggiato (o quasi distrutto) con le crepe
+    const mz = -0.484, my = 0.64, w = 0.2, h = 0.28;
+    B.box('wood', [w + 0.03, h + 0.03, 0.012], [cx, my, mz - 0.003], '#1e140c', { ao: false });
+    for (const [bw, bh, bx, by] of [[w + 0.03, 0.012, 0, h / 2 + 0.008], [w + 0.03, 0.012, 0, -h / 2 - 0.008], [0.012, h, -w / 2 - 0.008, 0], [0.012, h, w / 2 + 0.008, 0]]) B.box('wood', [bw, bh, 0.016], [cx + bx, my + by, mz + 0.002], l2BTint(fr, 0.8 + R() * 0.3), { ao: false });
+    const hv = mir >= 1 ? 1 : 0;
+    l2BPoly(B, 'mirror', l2BJag(w, h, hv ? 0.07 : 0.025, R, hv ? 0.9 : 0.35), [cx, my, mz + 0.004], '#b4bfc0', { ao: false });
+    if (mir === 2) l2BPoly(B, 'mirror', l2BJag(0.11, 0.14, 0.05, R, 0.5), [cx + 0.05, my + 0.07, mz + 0.0045], '#b9c4c5', { ao: false, r: [0, 0, 0.3] });
+    B.add('decal3', new THREE.PlaneGeometry(0.28, 0.28), [cx, my, mz + 0.0075], '#ffffff', { dc: mir === 0 ? 1 : 2, ao: false });   // macchie e bordi mangiati
+    if (mir !== 0) B.add('decal3', new THREE.PlaneGeometry(0.28, 0.28), [cx, my, mz + 0.0085], '#ffffff', { dc: 0, ao: false });   // ragnatela di crepe
+    if (mir === 0) B.add('decal3', new THREE.PlaneGeometry(0.28, 0.28), [cx, my, mz + 0.0095], '#ffffff', { dc: 0, ao: false, r: [0, 0, 1.2] });
+    B.add('decal3', new THREE.PlaneGeometry(0.26, 0.26), [cx + rn(-0.02, 0.02), 0.338, SZ + 0.02], '#ffffff', { dc: 7, ao: false, r: [-1.5708, 0, rn(0, 6)] });   // schegge nella vasca
+    B.add('decal3', new THREE.PlaneGeometry(0.4, 0.4), [cx + rn(-0.04, 0.04), 0.002, SZ + 0.2], '#ffffff', { dc: 7, ao: false, r: [-1.5708, 0, rn(0, 6)] });   // schegge a terra
+    if (mir >= 1) B.box('glass', [0.05, 0.05, 0.003], [cx + 0.08, 0.004, SZ + 0.26], '#a8c4c8', { r: [-1.5708, 0, 0.7], ao: false });
+    B.add('decal3', new THREE.PlaneGeometry(0.3, 0.3), [cx, 0.46, -0.497], '#ffffff', { dc: 5, ao: false });
+  };
+  sink(-0.25, s.tA, s.bA, s.mA); sink(0.25, s.tB, s.bB, s.mB);
+  B.seg('iron', [-0.5, 0.52, -0.49], [0.5, 0.52, -0.49], 0.007, 0.007, '#6a5a3a', 5);   // tubo che corre lungo il muro
+  B.sph('iron', 0.012, [0, 0.52, -0.49], '#5a4a30', { w: 6, h: 4 });
+}
+
+function l2BDebBuild(B, v) {
+  const R = B.R, rn = (a, b) => a + (b - a) * R(), col = L2_BCOL[(R() * 4) | 0], TH = 0.02;
+  const plank = (x, z, len, w, ry, y0) => B.box('paint', [len, TH, w], [x, (y0 || 0.012) + TH / 2, z], l2BTint(col, 0.8 + R() * 0.3), { r: [0, ry, 0] });
+  if (v === 0) {   // pannello divisorio rovesciato, con le traverse e un angolo appoggiato su una scheggia
+    B.in([0, 0.014, 0], [0, rn(-0.7, 0.7), 0.0], null, () => { for (let i = 0; i < 6; i++) plank(0, -0.31 + 0.1033 * (i + 0.5), 0.62, 0.1, 0, 0.0); for (const x of [-0.26, 0.26]) B.box('wood', [0.03, 0.028, 0.62], [x, 0.05, 0], l2BTint(col, 0.6)); B.box('wood', [0.04, 0.05, 0.03], [0.3, 0.025, -0.2], '#3a2a18'); });
+    B.add('decal3', new THREE.PlaneGeometry(0.34, 0.34), [0.12, 0.0015, 0.2], '#ffffff', { dc: 3, ao: false, r: [-1.5708, 0, 1] });
+  } else if (v === 1) {   // assi spezzate: monconi a scheggia e pezzi sparsi
+    for (let i = 0; i < 6; i++) { const x = rn(-0.3, 0.3), z = rn(-0.3, 0.3), L = rn(0.12, 0.5); plank(x, z, L, 0.1, rn(0, 3.14)); B.box('wood', [0.04, 0.012, 0.03], [x + rn(-0.1, 0.1), 0.012, z + rn(-0.1, 0.1)], '#4a3a24', { r: [0, rn(0, 3), 0.3] }); }
+    for (let i = 0; i < 3; i++) B.box('paint', [0.018, 0.22, 0.09], [rn(-0.2, 0.2) + i * 0.02, 0.11, rn(-0.2, 0.2)], l2BTint(col, 0.9), { r: [rn(-1.2, 1.2), rn(0, 3), rn(0.5, 1.3)] });
+  } else if (v === 2) {   // porta spaccata, a terra, con il cardine strappato
+    B.in([0, 0.014, 0], [0, rn(-0.6, 0.6), 0], null, () => { for (let i = 0; i < 4; i++) { const sp = i === 1 || i === 2; plank(0, -0.22 + 0.11 * (i + 0.5), sp ? 0.34 : 0.58, 0.104, 0, 0.0); if (sp) plank(0.05, -0.22 + 0.11 * (i + 0.5) + 0.015, 0.2, 0.06, 0.2, 0.01); } for (const x of [-0.2, 0.2]) B.box('wood', [0.03, 0.026, 0.44], [x, 0.045, 0], l2BTint(col, 0.6)); B.box('iron', [0.04, 0.012, 0.03], [-0.28, 0.056, 0.18], '#4a3a26'); B.add('decal3', new THREE.PlaneGeometry(0.1, 0.1), [0.02, 0.0365, 0], '#ffffff', { dc: 6, ao: false, r: [-1.5708, 0, 0] }); });
+  } else if (v === 3) {   // vetri rotti: cornice caduta e schegge
+    B.add('decal3', new THREE.PlaneGeometry(0.7, 0.7), [0, 0.0015, 0], '#ffffff', { dc: 7, ao: false, r: [-1.5708, 0, rn(0, 6)] });
+    B.add('decal3', new THREE.PlaneGeometry(0.5, 0.5), [rn(-0.1, 0.1), 0.0016, rn(-0.1, 0.1)], '#ffffff', { dc: 7, ao: false, r: [-1.5708, 0, rn(0, 6)] });
+    for (let i = 0; i < 6; i++) { B.box('glass', [rn(0.03, 0.09), 0.003, rn(0.03, 0.08)], [rn(-0.3, 0.3), 0.004, rn(-0.3, 0.3)], '#a8c4c8', { r: [rn(-0.2, 0.2), rn(0, 3), rn(-0.2, 0.2)], ao: false }); }
+    B.in([0.05, 0.012, -0.05], [0, 0.4, 0], null, () => { for (const [bw, bh, bx, bz] of [[0.2, 0.014, 0, -0.14], [0.2, 0.014, 0, 0.14], [0.014, 0.28, -0.1, 0], [0.014, 0.28, 0.1, 0]]) { const alongZ = bh > 0.1; B.box('wood', alongZ ? [bw, 0.014, bh] : [bw, 0.014, bh * 1], [bx, 0.007, bz], '#4a3624', { ao: false }); } });
+  } else {   // liquami: pozza grande con carta e pezzi di piastrelle, tubo staccato
+    B.add('decal3', new THREE.PlaneGeometry(0.9, 0.9), [0, 0.0015, 0], '#ffffff', { dc: 3, ao: false, r: [-1.5708, 0, rn(0, 6)] });
+    for (let i = 0; i < 7; i++) B.box('plastic', [rn(0.03, 0.06), 0.008, rn(0.03, 0.06)], [rn(-0.3, 0.3), 0.006, rn(-0.3, 0.3)], R() < 0.7 ? '#cfc9b6' : '#8a9a98', { r: [0, rn(0, 3), 0], ao: false });
+    B.seg('iron', [-0.25, 0.02, -0.2], [0.1, 0.03, 0.15], 0.018, 0.018, '#5a4a30', 8); B.cyl('iron', [0.026, 0.026, 0.016, 8], [0.1, 0.03, 0.15], '#4a3a24', { r: [1.2, 0, 0] });
+    B.sph('bone', [0.035, 0.012, 0.028], [0.0, 0.01, 0.0], '#d2cbb0', { w: 6, h: 4 });
+  }
+}
+function l2BathBuild(B, n, code) {
+  if (n === 'stall') { const d = String(code).split('').map(Number); l2StallBuild(B, { dA: d[0], dB: d[1], pm: d[2], pr: d[3], pl: d[4], tA: d[5], tB: d[6], cv: d[7] }); }
+  else if (n === 'sinks') { const d = String(code).split('').map(Number); l2SinkBuild(B, { tA: d[0], tB: d[1], bA: d[2], bB: d[3], mA: d[4], mB: d[5] }); }
+  else l2BDebBuild(B, Number(code) || 0);
+}
+
+// poligono a ventaglio sul muro (a: lungo il muro, b: altezza) alla distanza c dal muro, a doppia faccia; i punti girano intorno al centro
+function l2FPoly(M, F, pts, c, col) {
+  let ca = 0, cb = 0; for (const q of pts) { ca += q[0]; cb += q[1]; } ca /= pts.length; cb /= pts.length;
+  const base = M.p.length / 3, P = [[ca, cb]].concat(pts);
+  for (const q of P) { const w = l2P(F, q[0], q[1], c); M.p.push(w[0], w[1], w[2]); M.n.push(F.nx, 0, F.nz); M.c.push(col[0], col[1], col[2]); }
+  for (let i = 0; i < pts.length; i++) { const a = base + 1 + i, b = base + 1 + (i + 1) % pts.length; M.i.push(base, a, b, base, b, a); }
+}
+// finestra del bagno coi vetri rotti. v: 0 scheggiata (vetro quasi intero, crepe e angoli mancanti), 1 rotta (schegge nel telaio, un pezzo ancora intero),
+// 2 distrutta (restano i denti di vetro nel telaio). Sotto: vetri a terra e sul davanzale.
+function l2BrokenWindow(M, F, R, v) {
+  const fr = l2K(92, 78, 60), vo = l2K(3, 4, 6), A = 0.2, B0 = 0.36, B1 = 0.84, bc = (B0 + B1) / 2, hh = (B1 - B0) / 2, white = l2K(222, 236, 240);
+  const gl = () => { const t = 0.55 + R() * 0.45; return [0.46 * t + 0.1, 0.58 * t + 0.1, 0.62 * t + 0.1]; };   // vetro azzurro-grigio chiaro
+  l2FBox(M, F, 0, bc, 0.006, A, hh, 0.004, vo, true);   // il buio dietro: dove il vetro manca
+  for (const [ha, hb, a, b] of [[A + 0.026, 0.014, 0, B1 + 0.012], [A + 0.026, 0.014, 0, B0 - 0.012], [0.014, hh + 0.026, -A - 0.012, bc], [0.014, hh + 0.026, A + 0.012, bc]]) l2FBox(M, F, a, b, 0.016, ha, hb, 0.016, fr);   // telaio
+  l2FBox(M, F, 0, bc, 0.016, 0.008, hh, 0.012, l2K(70, 58, 44));   // montante centrale
+  const pane = (a0, a1, state) => {
+    const w = a1 - a0, pts = [], edge = (x0, y0, x1, y1, nx, ny, n) => { for (let i = 0; i < n; i++) { const t = i / n; const full = state === 0 ? (R() < 0.35 ? R() * 0.05 : 0) : state === 1 ? R() * 0.11 : 0.1 + R() * 0.3; pts.push([x0 + (x1 - x0) * t + nx * full, y0 + (y1 - y0) * t + ny * full]); } };
+    if (state === 2) {   // distrutta: solo denti lungo il telaio
+      for (let k = 0; k < 11; k++) { const t = R(), side = (R() * 4) | 0, bw = 0.02 + R() * 0.03, dp = 0.03 + R() * 0.1; let p1, p2, ap;
+        if (side === 0) { p1 = [a0 + w * t, B0]; p2 = [p1[0] + bw, B0]; ap = [p1[0] + bw / 2 + (R() - 0.5) * 0.02, B0 + dp]; } else if (side === 1) { p1 = [a0 + w * t, B1]; p2 = [p1[0] - bw, B1]; ap = [p1[0] - bw / 2 + (R() - 0.5) * 0.02, B1 - dp]; } else if (side === 2) { p1 = [a0, B0 + (B1 - B0) * t]; p2 = [a0, p1[1] + bw]; ap = [a0 + dp, p1[1] + bw / 2]; } else { p1 = [a1, B0 + (B1 - B0) * t]; p2 = [a1, p1[1] - bw]; ap = [a1 - dp, p1[1] - bw / 2]; }
+        l2FPoly(M, F, [p1, p2, ap], 0.0102, gl()); }
+      return;
+    }
+    const amp = state === 0 ? 1 : 1.6;
+    edge(a0, B0, a1, B0, 0, 1, 5); edge(a1, B0, a1, B1, -1, 0, 6); edge(a1, B1, a0, B1, 0, -1, 5); edge(a0, B1, a0, B0, 1, 0, 6);
+    if (state === 0) { pts[0] = [a0 + 0.07 * w, B0 + 0.1]; pts[11] = [a1 - 0.03, B1 - 0.14]; pts[16] = [a0 + 0.09 * w, B1 - 0.06]; }   // un paio di angoli mancanti
+    else for (let k = 0; k < pts.length; k++) { const q = pts[k], dx = q[0] - (a0 + w / 2), dy = q[1] - bc; if (R() < 0.7) { pts[k] = [q[0] - dx * 0.5 * R(), q[1] - dy * 0.6 * R()]; } }
+    l2FPoly(M, F, pts, 0.0102, gl());
+    const cx = a0 + w * (0.3 + R() * 0.4), cy = bc + (R() - 0.5) * 0.2, n = state === 0 ? 5 : 8;   // crepe che partono dal punto d'urto
+    for (let i = 0; i < n; i++) { const an = i / n * 3.1416 + R() * 0.4, L = 0.05 + R() * 0.1; l2FTilt(M, F, cx + Math.cos(an) * L * 0.9, cy + Math.sin(an) * L * 0.9, 0.0112, L, 0.0016, 0.0008, an, white); }
+  };
+  pane(-A + 0.004, -0.014, v === 2 ? 2 : v === 1 ? 1 : 0); pane(0.014, A - 0.004, v === 0 ? 0 : v === 1 ? 0 : 2);
+  l2FBox(M, F, 0, B0 - 0.034, 0.034, A + 0.04, 0.012, 0.036, fr);   // davanzale
+  for (let i = 0; i < 4; i++) l2FBox(M, F, (R() - 0.5) * 0.36, B0 - 0.019, 0.02 + R() * 0.05, 0.008 + R() * 0.014, 0.003, 0.006 + R() * 0.01, gl());   // schegge sul davanzale
+  for (let i = 0; i < 12; i++) { const ax = l2Axes(0, R() * 6.28), a = (R() - 0.5) * 0.55, c = 0.06 + R() * 0.3; l2OBox(M, l2P(F, a, 0.004, c), [0.006 + R() * 0.02, 0.0012, 0.005 + R() * 0.016], ax[0], ax[1], ax[2], gl()); }   // vetri a terra
+}
+
+// ======================================================================
+// BAGNI: dove stanno. Alcune stanze del piano 2 sono bagni: cabine con due gabinetti per cella lungo un muro, lavandini con lo specchio
+// lungo un altro, detriti a terra. Si decide mentre si genera la mappa (loadFloor, subito dopo le casse e prima delle suppellettili),
+// perche gli arredi sono solidi (blk) e la mappa deve restare percorribile: dopo ogni bagno si controlla che nessuna cella raggiungibile
+// si sia persa, e se succede quel bagno si annulla. I bagni sono sparsi per la mappa (si prende sempre la stanza piu lontana da quelle
+// gia scelte) e il numero e in L2_BATH_N. I pezzi sono propri normali (type 'deco', con bath = 'stall' | 'sinks' | 'bdeb').
+// ======================================================================
+const L2_BATH_N = [6, 10];   // quanti bagni al minimo e al massimo (un quarto delle stanze adatte, tra questi due numeri)
+// lati di una stanza: dove stanno le celle degli arredi, il muro dietro, la faccia del muro verso la stanza (indice di L2D), la rotazione del modello
+// e se vanno percorse al contrario perche l'asse x del modello (da sinistra a destra) segua la direzione giusta
+const L2_BSIDES = [
+  { n: 'N', len: r => r.w, cell: (r, k) => [r.x + k, r.y], wall: (r, k) => [r.x + k, r.y - 1], d: 2, yaw: 0, rev: false },
+  { n: 'S', len: r => r.w, cell: (r, k) => [r.x + k, r.y + r.h - 1], wall: (r, k) => [r.x + k, r.y + r.h], d: 3, yaw: Math.PI, rev: true },
+  { n: 'W', len: r => r.h, cell: (r, k) => [r.x, r.y + k], wall: (r, k) => [r.x - 1, r.y + k], d: 0, yaw: Math.PI / 2, rev: true },
+  { n: 'E', len: r => r.h, cell: (r, k) => [r.x + r.w - 1, r.y + k], wall: (r, k) => [r.x + r.w, r.y + k], d: 1, yaw: -Math.PI / 2, rev: false }
+];
+function l2Bathrooms(start, sroom) {
+  const B = L2.bath = { rooms: new Set(), faces: new Set(), n: 0 };
+  const kOf = (n) => Math.max(0, DECOR[1].findIndex(d => d.n === n)), kStall = kOf('cabinet'), kSink = kOf('cooler'), kDeb = kOf('trash');   // (servono solo al disegno 2D di riserva)
+  const cellOk = (x, y) => { const c = y * N + x; return map[c] === 0 && !blk[c] && !liq[c] && !props.some(q => q.cell === c); };
+  const wallOk = (x, y) => { const t = map[y * N + x]; return t === 1 || t === 2; };   // il muro dietro: liscio (niente lampade a gabbia, scaffali o aperture)
+  const bestRun = (r, s) => {   // la fila piu lunga di celle libere con il muro pulito dietro, lungo un lato (senza gli angoli)
+    const cells = []; for (let k = 1; k < s.len(r) - 1; k++) { const [x, y] = s.cell(r, k), [wx, wy] = s.wall(r, k); cells.push({ x, y, wx, wy, ok: cellOk(x, y) && wallOk(wx, wy) }); }
+    if (s.rev) cells.reverse();
+    let best = [], cur = []; for (const c of cells) { if (c.ok) { cur.push(c); if (cur.length > best.length) best = cur.slice(); } else cur = []; }
+    return best;
+  };
+  const plan = (r) => {
+    if (r.w < 5 || r.h < 5) return null;
+    const runs = L2_BSIDES.map(s => ({ s, run: bestRun(r, s) })).sort((a, b) => b.run.length - a.run.length), st = runs[0];
+    if (st.run.length < 2) return null;
+    const sk = runs.slice(1).filter(o => o.run.length >= 1).sort((a, b) => ((b.s.d === (st.s.d ^ 1)) - (a.s.d === (st.s.d ^ 1))) || (b.run.length - a.run.length))[0];   // i lavandini, di preferenza sul muro di fronte
+    return sk ? { st, sk } : null;
+  };
+  const cands = rooms.filter(r => r !== start && r !== sroom).map(r => ({ r, p: plan(r) })).filter(o => o.p);
+  const want = Math.min(L2_BATH_N[1], Math.max(L2_BATH_N[0], Math.round(cands.length / 4)));
+  const dd = new Int16Array(N * N), count = () => { bfs(blk, start.cy * N + start.cx, dd); let n = 0; for (let i = 0; i < N * N; i++) if (dd[i] < 9999) n++; return n; };
+  let reach = count();
+  const door = h => h < 0.3 ? 0 : h < 0.62 ? 1 : 2, part = h => h < 0.28 ? 0 : h < 0.52 ? 1 : h < 0.78 ? 2 : 3, toil = h => h < 0.5 ? 0 : h < 0.75 ? 1 : 2;
+  const stallCode = (c, first) => { const h = (a) => hwHash(c.x * 5 + a, c.y * 11 + a * 3, 600 + a); return '' + door(h(1)) + door(h(2)) + part(h(3)) + part(h(4)) + (first ? part(h(5)) : 9) + toil(h(6)) + toil(h(7)) + ((h(8) * 4) | 0); };
+  const sinkCode = (c) => { const h = (a) => hwHash(c.x * 7 + a, c.y * 13 + a * 5, 640 + a), bas = x => x < 0.6 ? 0 : x < 0.8 ? 1 : 2, mir = x => x < 0.3 ? 0 : x < 0.7 ? 1 : 2; return '' + ((h(1) * 3) | 0) + ((h(2) * 3) | 0) + bas(h(3)) + bas(h(4)) + mir(h(5)) + mir(h(6)); };
+  const place = (o) => {
+    const { r, p } = o, put = [], mid = (run, n) => run.length > n ? run.slice((run.length - n) >> 1, ((run.length - n) >> 1) + n) : run;
+    const stalls = mid(p.st.run, 3), sinks = mid(p.sk.run, 2), used = new Set();
+    const add = (c, s, kind, k, hp, mat, h, code) => { const cell = c.y * N + c.x; blk[cell] = 9; used.add(cell); const q = { type: 'deco', k, mat, solid: true, flip: false, x: c.x + 0.5, y: c.y + 0.5, hp, h, cell, bath: kind, code, rot: s.yaw, bf: (c.wy * N + c.wx) * 4 + s.d }; props.push(q); put.push(q); };
+    stalls.forEach((c, i) => add(c, p.st.s, 'stall', kStall, 90, 'metal', 0.9, stallCode(c, i === 0)));
+    sinks.forEach(c => add(c, p.sk.s, 'sinks', kSink, 60, 'stone', 0.8, sinkCode(c)));
+    const nSolid = put.length;
+    if (count() !== reach - nSolid) { for (const q of put) { blk[q.cell] = 0; props.splice(props.indexOf(q), 1); } return false; }   // un percorso si e interrotto: niente bagno qui
+    reach -= nSolid;
+    // detriti (non solidi): assi rovesciate o rotte, porte spaccate, vetri, liquami
+    const spots = []; for (let y = r.y + 1; y < r.y + r.h - 1; y++) for (let x = r.x + 1; x < r.x + r.w - 1; x++) if (cellOk(x, y) && !used.has(y * N + x)) spots.push([x, y, hwHash(x, y, 660)]);
+    spots.sort((a, b) => a[2] - b[2]);
+    const nDeb = r.w * r.h > 36 ? 4 : 3, picked = [];
+    for (const s of spots) { if (picked.length >= nDeb) break; if (picked.some(q => Math.abs(q[0] - s[0]) < 2 && Math.abs(q[1] - s[1]) < 2)) continue; picked.push(s); }
+    const kinds = [0, 1, 2, 3, 4].sort((a, b) => hwHash(r.x, r.y, 670 + a) - hwHash(r.x, r.y, 670 + b));
+    picked.forEach((s, i) => props.push({ type: 'deco', k: kDeb, mat: 'wood', solid: false, flip: false, x: s[0] + 0.5, y: s[1] + 0.5, hp: 25, h: 0.15, cell: s[1] * N + s[0], bath: 'bdeb', code: String(kinds[i % 5]), rot: hwHash(s[0], s[1], 680) * 6.28 }));
+    for (const q of put) B.faces.add(q.bf);
+    r.bath = true; B.rooms.add(rooms.indexOf(r)); B.n++;
+    return true;
+  };
+  // la prima: una stanza abbastanza vicina alla partenza (almeno 14 celle); poi sempre la piu lontana da quelle gia scelte
+  const dist = (a, b) => Math.hypot(a.r.cx - b.r.cx, a.r.cy - b.r.cy), ds = (o) => Math.hypot(o.r.cx - start.cx, o.r.cy - start.cy);
+  let pool = cands.slice().sort((a, b) => ds(a) - ds(b)); const chosen = [];
+  const firstI = Math.max(0, pool.findIndex(o => ds(o) >= 14));
+  while (pool.length && chosen.length < want) {
+    let i = chosen.length ? 0 : firstI, best = -1;
+    if (chosen.length) pool.forEach((o, j) => { const m = Math.min(...chosen.map(c => dist(o, c))); if (m > best) { best = m; i = j; } });
+    const o = pool.splice(i, 1)[0];
+    if (place(o)) chosen.push(o);
+  }
+  return chosen.map(o => o.r);
+}
+
 // macerie: lamiera piegata, vetri, assi e imbottitura
 function t3MRubble2(B, c) {
   l2Kit(); l2Keys(B);
@@ -1651,6 +1974,12 @@ const L2_PSC = { vending: 1.15, lockers: 1.2, fridge: 1.2, cabinet: 1.2, cooler:
 function t3Props2(q) {
   if (q.type === 'crate' || q.type === 'chest') return t3Props(q);
   l2Kit();
+  if (q.bath) {   // pezzi dei bagni (cabine, lavandini, detriti): si orientano contro il muro con q.rot, il codice dice in che stato sono
+    const key = 'l2b_' + q.bath + '#' + q.code, g = new THREE.Group();
+    for (const p of t3PropGeo(key, B => { l2Keys(B); l2BathBuild(B, q.bath, q.code); })) g.add(new THREE.Mesh(p.g, p.m));
+    g.userData.brk = key; g.userData.nm = key; g.rotation.y = q.rot || 0;
+    return g;
+  }
   const n = q.type === 'xbarrel' ? 'xbarrel' : DECOR[1][q.k].n, hs = Math.abs(Math.floor(q.x * 7.3 + q.y * 11.1)), g = new THREE.Group();
   const v = hs % 3, key = 'l2_' + n + '#' + v;
   const k = L2_PSC[n] || 1.3;   // i pezzi 2D sono piu grandi del vero: la scala e cotta nella geometria, cosi anche i frammenti della rottura la rispettano

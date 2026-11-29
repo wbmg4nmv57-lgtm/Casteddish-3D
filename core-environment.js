@@ -574,6 +574,7 @@ function loadFloor(prog) {
   keys = 0; hinted = false; aim = null; doorAnim = null; readyMsg = false; doorHintT = 0;
   keysNeed = props.filter(q => q.key).length;
 
+  if (f === 1 && typeof l2Bathrooms === 'function') { try { l2Bathrooms(start, sroom); } catch (err) { console.error('Bagni del piano 2 non generati:', err); } }   // piano 2: alcune stanze diventano bagni (level2-3d.js); dopo casse e chiavi, prima delle suppellettili
   // Scenery: inert, themed, destructible. Solid pieces keep a free ring along the room walls.
   // It draws from its own random stream (so tuning it never reshuffles enemies, pickups or lights), visits the
   // rooms in turn with a per-room cap, and the picker discourages repeats (floor-wide and, harder, within a room).
@@ -584,7 +585,7 @@ function loadFloor(prog) {
   const kindCap = Math.ceil(decoTotal / DECOR[f].length);   // no piece more than a few times per floor
   for (let t = 0; t < 4000 * FM[f] && nd < decoTotal; t++) {
     const r = rooms[t % rooms.length];
-    if (r === sroom) continue;
+    if (r === sroom || r.bath) continue;   // (i bagni hanno i loro arredi)
     if ((dcount.get(r) || 0) >= Math.max(2, Math.min(capMax, Math.round(r.w * r.h / capDiv)))) continue;
     if (!droom.has(r)) droom.set(r, new Array(DECOR[f].length).fill(0));
     const k = decoPick(f, dkind, droom.get(r), kindCap); if (k < 0) break;
@@ -606,7 +607,7 @@ function loadFloor(prog) {
     let nb = 0;
     for (let t = 0; t < 3000 * L2X && nb < 16 * L2X; t++) {
       const r = rooms[t % rooms.length];
-      if (r === sroom || (perRoom.get(r) || 0) >= 3) continue;
+      if (r === sroom || r.bath || (perRoom.get(r) || 0) >= 3) continue;
       const x = ri(r.x + 1, r.x + r.w - 2), y = ri(r.y + 1, r.y + r.h - 2), c = y * N + x;
       if (blk[c] || liq[c]) continue;
       if (r === start && Math.hypot(x - start.cx, y - start.cy) < 4) continue;

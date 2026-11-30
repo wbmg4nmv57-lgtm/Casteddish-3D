@@ -330,8 +330,11 @@ function l2Level() {
   const roomAt = new Int16Array(N * N).fill(-1);
   rooms.forEach((r, k) => { for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) roomAt[y * N + x] = k; });
   const theme = rooms.map((r, k) => (hwHash(k, 29, 3) * 6) | 0);
-  if (L2.bath) for (const k of L2.bath.rooms) theme[k] = 2;   // i bagni: sempre muri e pavimento piastrellati
-  return { roomAt, theme, roomOf(x, y) { for (const d of L2D) { const nx = x + d[0], ny = y + d[1]; if (nx >= 0 && ny >= 0 && nx < N && ny < N && map[ny * N + nx] === 0) { const r = roomAt[ny * N + nx]; if (r >= 0) return r; } } return -1; } };
+  if (L2.bath) {   // ogni bagno e una stanza a parte (indice dopo quelle vere): sempre muri e pavimento piastrellati
+    L2.bath.rooms.clear(); let vi = rooms.length;
+    for (const v of L2.bath.virt) { for (const c of v.cells) roomAt[c] = vi; theme[vi] = 2; L2.bath.rooms.add(vi); vi++; }
+  }
+  return { roomAt, theme, roomOf(x, y) { let first = -1; for (const d of L2D) { const nx = x + d[0], ny = y + d[1]; if (nx >= 0 && ny >= 0 && nx < N && ny < N && map[ny * N + nx] === 0) { const r = roomAt[ny * N + nx]; if (r >= rooms.length) return r; if (r >= 0 && first < 0) first = r; } } return first; } };   // (un muro tra una sala e un bagno prende l'aspetto del bagno)
 }
 function l2WallFor(lv, t, x, y) {
   if (t === 2) return l2WallMat('metal', (hwHash(x, y, 7) * 2) | 0);
@@ -1829,6 +1832,8 @@ function l2BDebBuild(B, v) {
 function l2BathBuild(B, n, code) {
   if (n === 'stall') { const d = String(code).split('').map(Number); l2StallBuild(B, { dA: d[0], dB: d[1], pm: d[2], pr: d[3], pl: d[4], tA: d[5], tB: d[6], cv: d[7] }); }
   else if (n === 'sinks') { const d = String(code).split('').map(Number); l2SinkBuild(B, { tA: d[0], tB: d[1], bA: d[2], bB: d[3], mA: d[4], mB: d[5] }); }
+  else if (n === 'dframe') l2DFrameBuild(B, l2DoorParts(code));
+  else if (n === 'dleaf') l2DLeafBuild(B, l2DoorParts(code));
   else l2BDebBuild(B, Number(code) || 0);
 }
 
@@ -1870,77 +1875,184 @@ function l2BrokenWindow(M, F, R, v) {
 }
 
 // ======================================================================
-// BAGNI: dove stanno. Alcune stanze del piano 2 sono bagni: cabine con due gabinetti per cella lungo un muro, lavandini con lo specchio
-// lungo un altro, detriti a terra. Si decide mentre si genera la mappa (loadFloor, subito dopo le casse e prima delle suppellettili),
-// perche gli arredi sono solidi (blk) e la mappa deve restare percorribile: dopo ogni bagno si controlla che nessuna cella raggiungibile
-// si sia persa, e se succede quel bagno si annulla. I bagni sono sparsi per la mappa (si prende sempre la stanza piu lontana da quelle
-// gia scelte) e il numero e in L2_BATH_N. I pezzi sono propri normali (type 'deco', con bath = 'stall' | 'sinks' | 'bdeb').
+// BAGNI: dove stanno. Sono locali piccoli (3-4 celle di larghezza, 2-3 di profondita) costruiti FUORI dalle sale, nello spazio pieno di roccia
+// accanto a un muro, con una porta aperta in quel muro. Si decide mentre si genera la mappa (loadFloor, dopo casse e chiavi e prima delle
+// suppellettili): si scava l'interno, si rimettono muri lisci tutto intorno e si piazzano arredi e porta. Il bagno e sempre un vicolo cieco
+// attaccato a una sala, quindi non puo interrompere nessun percorso. Sono sparsi per la mappa (si sceglie sempre il sito piu lontano da
+// quelli gia scelti), uno al massimo per sala; quanti sono: L2_BATH_N.
+// La porta e un pezzo (type 'deco', bath = 'door'): intatta (solida, si apre spingendoci contro: l2DoorBump), distrutta (battente
+// che penzola, passaggio libero) o divelta (battente a terra, passaggio libero). Gli arredi: bath = 'stall' | 'sinks' | 'bdeb'.
 // ======================================================================
-const L2_BATH_N = [6, 10];   // quanti bagni al minimo e al massimo (un quarto delle stanze adatte, tra questi due numeri)
-// lati di una stanza: dove stanno le celle degli arredi, il muro dietro, la faccia del muro verso la stanza (indice di L2D), la rotazione del modello
-// e se vanno percorse al contrario perche l'asse x del modello (da sinistra a destra) segua la direzione giusta
-const L2_BSIDES = [
-  { n: 'N', len: r => r.w, cell: (r, k) => [r.x + k, r.y], wall: (r, k) => [r.x + k, r.y - 1], d: 2, yaw: 0, rev: false },
-  { n: 'S', len: r => r.w, cell: (r, k) => [r.x + k, r.y + r.h - 1], wall: (r, k) => [r.x + k, r.y + r.h], d: 3, yaw: Math.PI, rev: true },
-  { n: 'W', len: r => r.h, cell: (r, k) => [r.x, r.y + k], wall: (r, k) => [r.x - 1, r.y + k], d: 0, yaw: Math.PI / 2, rev: true },
-  { n: 'E', len: r => r.h, cell: (r, k) => [r.x + r.w - 1, r.y + k], wall: (r, k) => [r.x + r.w, r.y + k], d: 1, yaw: -Math.PI / 2, rev: false }
-];
+const L2_BATH_N = [6, 10];   // quanti bagni al minimo e al massimo
+const L2_BSHAPES = [[3, 2], [3, 3], [4, 2], [4, 3]];   // larghezza (lungo il muro) x profondita dell'interno
+// lati di una sala (dove sta il muro a cui si attacca il bagno): d = faccia del muro verso la sala (indice di L2D), yaw = rotazione dei modelli quando guardano verso la sala,
+// rev = percorrere le celle al contrario perche l'asse x del modello (da sinistra a destra) segua la direzione giusta
+const L2_BSIDES = {
+  N: { d: 2, yaw: 0, rev: false, dir: [0, -1] }, S: { d: 3, yaw: Math.PI, rev: true, dir: [0, 1] },
+  W: { d: 0, yaw: Math.PI / 2, rev: true, dir: [-1, 0] }, E: { d: 1, yaw: -Math.PI / 2, rev: false, dir: [1, 0] }
+};
+// cella del sito: a lungo il lato della sala, b verso l'esterno (0 = riga del muro, 1.. = dentro il bagno, -1 = la cella della sala davanti al muro)
+function l2BCell(r, n, a, b) { return n === 'N' ? [r.x + a, r.y - 1 - b] : n === 'S' ? [r.x + a, r.y + r.h + b] : n === 'W' ? [r.x - 1 - b, r.y + a] : [r.x + r.w + b, r.y + a]; }
 function l2Bathrooms(start, sroom) {
-  const B = L2.bath = { rooms: new Set(), faces: new Set(), n: 0 };
-  const kOf = (n) => Math.max(0, DECOR[1].findIndex(d => d.n === n)), kStall = kOf('cabinet'), kSink = kOf('cooler'), kDeb = kOf('trash');   // (servono solo al disegno 2D di riserva)
-  const cellOk = (x, y) => { const c = y * N + x; return map[c] === 0 && !blk[c] && !liq[c] && !props.some(q => q.cell === c); };
-  const wallOk = (x, y) => { const t = map[y * N + x]; return t === 1 || t === 2; };   // il muro dietro: liscio (niente lampade a gabbia, scaffali o aperture)
-  const bestRun = (r, s) => {   // la fila piu lunga di celle libere con il muro pulito dietro, lungo un lato (senza gli angoli)
-    const cells = []; for (let k = 1; k < s.len(r) - 1; k++) { const [x, y] = s.cell(r, k), [wx, wy] = s.wall(r, k); cells.push({ x, y, wx, wy, ok: cellOk(x, y) && wallOk(wx, wy) }); }
-    if (s.rev) cells.reverse();
-    let best = [], cur = []; for (const c of cells) { if (c.ok) { cur.push(c); if (cur.length > best.length) best = cur.slice(); } else cur = []; }
-    return best;
-  };
-  const plan = (r) => {
-    if (r.w < 5 || r.h < 5) return null;
-    const runs = L2_BSIDES.map(s => ({ s, run: bestRun(r, s) })).sort((a, b) => b.run.length - a.run.length), st = runs[0];
-    if (st.run.length < 2) return null;
-    const sk = runs.slice(1).filter(o => o.run.length >= 1).sort((a, b) => ((b.s.d === (st.s.d ^ 1)) - (a.s.d === (st.s.d ^ 1))) || (b.run.length - a.run.length))[0];   // i lavandini, di preferenza sul muro di fronte
-    return sk ? { st, sk } : null;
-  };
-  const cands = rooms.filter(r => r !== start && r !== sroom).map(r => ({ r, p: plan(r) })).filter(o => o.p);
-  const want = Math.min(L2_BATH_N[1], Math.max(L2_BATH_N[0], Math.round(cands.length / 4)));
-  const dd = new Int16Array(N * N), count = () => { bfs(blk, start.cy * N + start.cx, dd); let n = 0; for (let i = 0; i < N * N; i++) if (dd[i] < 9999) n++; return n; };
-  let reach = count();
-  const door = h => h < 0.3 ? 0 : h < 0.62 ? 1 : 2, part = h => h < 0.28 ? 0 : h < 0.52 ? 1 : h < 0.78 ? 2 : 3, toil = h => h < 0.5 ? 0 : h < 0.75 ? 1 : 2;
-  const stallCode = (c, first) => { const h = (a) => hwHash(c.x * 5 + a, c.y * 11 + a * 3, 600 + a); return '' + door(h(1)) + door(h(2)) + part(h(3)) + part(h(4)) + (first ? part(h(5)) : 9) + toil(h(6)) + toil(h(7)) + ((h(8) * 4) | 0); };
-  const sinkCode = (c) => { const h = (a) => hwHash(c.x * 7 + a, c.y * 13 + a * 5, 640 + a), bas = x => x < 0.6 ? 0 : x < 0.8 ? 1 : 2, mir = x => x < 0.3 ? 0 : x < 0.7 ? 1 : 2; return '' + ((h(1) * 3) | 0) + ((h(2) * 3) | 0) + bas(h(3)) + bas(h(4)) + mir(h(5)) + mir(h(6)); };
-  const place = (o) => {
-    const { r, p } = o, put = [], mid = (run, n) => run.length > n ? run.slice((run.length - n) >> 1, ((run.length - n) >> 1) + n) : run;
-    const stalls = mid(p.st.run, 3), sinks = mid(p.sk.run, 2), used = new Set();
-    const add = (c, s, kind, k, hp, mat, h, code) => { const cell = c.y * N + c.x; blk[cell] = 9; used.add(cell); const q = { type: 'deco', k, mat, solid: true, flip: false, x: c.x + 0.5, y: c.y + 0.5, hp, h, cell, bath: kind, code, rot: s.yaw, bf: (c.wy * N + c.wx) * 4 + s.d }; props.push(q); put.push(q); };
-    stalls.forEach((c, i) => add(c, p.st.s, 'stall', kStall, 90, 'metal', 0.9, stallCode(c, i === 0)));
-    sinks.forEach(c => add(c, p.sk.s, 'sinks', kSink, 60, 'stone', 0.8, sinkCode(c)));
-    const nSolid = put.length;
-    if (count() !== reach - nSolid) { for (const q of put) { blk[q.cell] = 0; props.splice(props.indexOf(q), 1); } return false; }   // un percorso si e interrotto: niente bagno qui
-    reach -= nSolid;
-    // detriti (non solidi): assi rovesciate o rotte, porte spaccate, vetri, liquami
-    const spots = []; for (let y = r.y + 1; y < r.y + r.h - 1; y++) for (let x = r.x + 1; x < r.x + r.w - 1; x++) if (cellOk(x, y) && !used.has(y * N + x)) spots.push([x, y, hwHash(x, y, 660)]);
-    spots.sort((a, b) => a[2] - b[2]);
-    const nDeb = r.w * r.h > 36 ? 4 : 3, picked = [];
-    for (const s of spots) { if (picked.length >= nDeb) break; if (picked.some(q => Math.abs(q[0] - s[0]) < 2 && Math.abs(q[1] - s[1]) < 2)) continue; picked.push(s); }
-    const kinds = [0, 1, 2, 3, 4].sort((a, b) => hwHash(r.x, r.y, 670 + a) - hwHash(r.x, r.y, 670 + b));
-    picked.forEach((s, i) => props.push({ type: 'deco', k: kDeb, mat: 'wood', solid: false, flip: false, x: s[0] + 0.5, y: s[1] + 0.5, hp: 25, h: 0.15, cell: s[1] * N + s[0], bath: 'bdeb', code: String(kinds[i % 5]), rot: hwHash(s[0], s[1], 680) * 6.28 }));
-    for (const q of put) B.faces.add(q.bf);
-    r.bath = true; B.rooms.add(rooms.indexOf(r)); B.n++;
+  const B = L2.bath = { rooms: new Set(), virt: [], faces: new Set(), doors: [], n: 0 };
+  const kOf = (n) => Math.max(0, DECOR[1].findIndex(d => d.n === n)), kStall = kOf('cabinet'), kSink = kOf('cooler'), kDeb = kOf('trash'), kDoor = kOf('lockers');   // (servono solo al disegno 2D di riserva)
+  const inb = (x, y) => x >= 1 && y >= 1 && x <= N - 2 && y <= N - 2;
+  const cellOk = (x, y) => { const c = y * N + x; return inb(x, y) && map[c] === 0 && !blk[c] && !liq[c] && !props.some(q => q.cell === c); };
+  const taken = new Set();
+  const valid = (r, n, k, BW, BD) => {   // tutto l'interno e roccia piena; tutto il contorno e muro liscio (1 o 2: niente lampade a gabbia, scaffali o la porta delle scale)
+    for (let a = k - 1; a <= k + BW; a++) for (let b = 0; b <= BD + 1; b++) {
+      const [x, y] = l2BCell(r, n, a, b); if (!inb(x, y) || taken.has(y * N + x)) return false;
+      const t = map[y * N + x], inner = a >= k && a < k + BW && b >= 1 && b <= BD;
+      if (inner ? t === 0 : (t !== 1 && t !== 2)) return false;
+    }
     return true;
   };
-  // la prima: una stanza abbastanza vicina alla partenza (almeno 14 celle); poi sempre la piu lontana da quelle gia scelte
-  const dist = (a, b) => Math.hypot(a.r.cx - b.r.cx, a.r.cy - b.r.cy), ds = (o) => Math.hypot(o.r.cx - start.cx, o.r.cy - start.cy);
-  let pool = cands.slice().sort((a, b) => ds(a) - ds(b)); const chosen = [];
-  const firstI = Math.max(0, pool.findIndex(o => ds(o) >= 14));
-  while (pool.length && chosen.length < want) {
-    let i = chosen.length ? 0 : firstI, best = -1;
-    if (chosen.length) pool.forEach((o, j) => { const m = Math.min(...chosen.map(c => dist(o, c))); if (m > best) { best = m; i = j; } });
-    const o = pool.splice(i, 1)[0];
-    if (place(o)) chosen.push(o);
+  const sites = [];   // una lista di siti per sala
+  for (const r of rooms) {
+    if (r === start || r === sroom) continue;
+    const list = [];
+    for (const n of ['N', 'S', 'W', 'E']) { const len = (n === 'N' || n === 'S') ? r.w : r.h; for (const [BW, BD] of L2_BSHAPES) for (let k = 0; k + BW <= len; k++) if (valid(r, n, k, BW, BD)) list.push({ r, n, k, BW, BD }); }
+    if (list.length) sites.push({ r, list });
   }
-  return chosen.map(o => o.r);
+  const want = Math.min(L2_BATH_N[1], Math.max(L2_BATH_N[0], Math.round(sites.length / 3)));
+  const center = (s) => { const [x0, y0] = l2BCell(s.r, s.n, s.k, 1), [x1, y1] = l2BCell(s.r, s.n, s.k + s.BW - 1, s.BD); return [(x0 + x1) / 2, (y0 + y1) / 2]; };
+  const doorPerm = [0, 1, 2].sort((p, q) => hwHash(start.cx, start.cy, 720 + p) - hwHash(start.cx, start.cy, 720 + q));
+  const door = h => h < 0.38 ? 0 : h < 0.7 ? 1 : 2, part = h => h < 0.28 ? 0 : h < 0.52 ? 1 : h < 0.78 ? 2 : 3, toil = h => h < 0.5 ? 0 : h < 0.75 ? 1 : 2;
+  const stallCode = (c, first) => { const h = (a) => hwHash(c.x * 5 + a, c.y * 11 + a * 3, 600 + a); return '' + door(h(1)) + door(h(2)) + part(h(3)) + part(h(4)) + (first ? part(h(5)) : 9) + toil(h(6)) + toil(h(7)) + ((h(8) * 4) | 0); };
+  const sinkCode = (c) => { const h = (a) => hwHash(c.x * 7 + a, c.y * 13 + a * 5, 640 + a), bas = x => x < 0.6 ? 0 : x < 0.8 ? 1 : 2, mir = x => x < 0.3 ? 0 : x < 0.7 ? 1 : 2; return '' + ((h(1) * 3) | 0) + ((h(2) * 3) | 0) + bas(h(3)) + bas(h(4)) + mir(h(5)) + mir(h(6)); };
+  const build = (s) => {
+    const { r, n, k, BW, BD } = s, S = L2_BSIDES[n], h = (a) => hwHash(r.x * 3 + k + a, r.y * 5 + S.d, 700 + a);
+    const lowSink = h(2) < 0.5, as = lowSink ? 0 : BW - 1;   // colonna dei lavandini
+    const cols = []; for (let a = 0; a < BW; a++) if (a !== as) cols.push(a);
+    const dcA = cols.filter(a => cellOk(...l2BCell(r, n, k + a, -1)));   // la porta si apre dove davanti c'e una cella libera della sala
+    if (!dcA.length) return false;
+    const dc = dcA[(h(3) * dcA.length) | 0], [dx, dy] = l2BCell(r, n, k + dc, 0), doorCell = dy * N + dx;
+    // 1) si scava l'interno e si rimettono muri lisci tutt'intorno
+    const inner = [];
+    for (let a = k - 1; a <= k + BW; a++) for (let b = 0; b <= BD + 1; b++) {
+      const [x, y] = l2BCell(r, n, a, b), c = y * N + x; taken.add(c);
+      if (a >= k && a < k + BW && b >= 1 && b <= BD) { map[c] = 0; blk[c] = 0; inner.push(c); } else if (c !== doorCell) { map[c] = 1; blk[c] = 1; }
+    }
+    map[doorCell] = 0; blk[doorCell] = 0;
+    B.virt.push({ cells: inner.concat([doorCell]) });
+    // 2) porta
+    const st = doorPerm[B.n % 3], hs = h(4) < 0.5 ? 0 : 1, cv = (h(5) * 4) | 0;   // stato della porta: a rotazione (intatta, distrutta, divelta) con l'ordine mescolato una volta per mappa, cosi ce ne sono di tutti i tipi
+    const qd = { type: 'deco', k: kDoor, mat: 'wood', solid: st === 0, flip: false, x: dx + 0.5, y: dy + 0.5, hp: st === 0 ? 80 : 20, h: st === 0 ? 0.85 : 0.12, cell: doorCell, bath: 'door', code: '' + st + hs + cv, rot: S.yaw, open: 0 };
+    props.push(qd); if (st === 0) { blk[doorCell] = 9; B.doors.push(qd); }
+    // 3) cabine lungo il muro del fondo (tutta la larghezza), lavandini lungo un muro laterale
+    const wallFace = (x, y, letter) => { const L = L2_BSIDES[letter], wx = x + L.dir[0], wy = y + L.dir[1]; return (wy * N + wx) * 4 + L.d; };
+    const add = (x, y, letter, kind, kk, hp, mat, hh, code) => { const cell = y * N + x; blk[cell] = 9; props.push({ type: 'deco', k: kk, mat, solid: true, flip: false, x: x + 0.5, y: y + 0.5, hp, h: hh, cell, bath: kind, code, rot: L2_BSIDES[letter].yaw }); B.faces.add(wallFace(x, y, letter)); };
+    const far = []; for (let a = 0; a < BW; a++) far.push(l2BCell(r, n, k + a, BD)); if (S.rev) far.reverse();
+    far.forEach(([x, y], i) => add(x, y, n, 'stall', kStall, 90, 'metal', 0.9, stallCode({ x, y }, i === 0)));
+    const sideLetter = (n === 'N' || n === 'S') ? (lowSink ? 'W' : 'E') : (lowSink ? 'N' : 'S');
+    const side = []; for (let b = 1; b <= BD - 1; b++) side.push(l2BCell(r, n, k + as, b)); if (L2_BSIDES[sideLetter].rev) side.reverse();
+    side.forEach(([x, y]) => add(x, y, sideLetter, 'sinks', kSink, 60, 'stone', 0.8, sinkCode({ x, y })));
+    // 4) detriti non solidi dentro (assi rovesciate o rotte, vetri, liquami...)
+    const free = []; for (const c of inner) if (!blk[c]) free.push([c % N, (c / N) | 0, hwHash(c % N, (c / N) | 0, 660)]);
+    free.sort((p, q) => p[2] - q[2]);
+    const kinds = [0, 1, 2, 3, 4].sort((p, q) => hwHash(r.x, r.y, 670 + p) - hwHash(r.x, r.y, 670 + q));
+    free.slice(0, BD === 2 ? 2 : 3).forEach((f, i) => props.push({ type: 'deco', k: kDeb, mat: 'wood', solid: false, flip: false, x: f[0] + 0.5, y: f[1] + 0.5, hp: 25, h: 0.15, cell: f[1] * N + f[0], bath: 'bdeb', code: String(kinds[i % 5]), rot: hwHash(f[0], f[1], 680) * 6.28 }));
+    B.n++;
+    return true;
+  };
+  // la prima: un sito abbastanza vicino alla partenza (almeno 14 celle); poi sempre il piu lontano da quelli gia scelti. Una sola volta per sala.
+  const ds = (o) => { const [x, y] = center(o.list[0]); return Math.hypot(x - start.cx, y - start.cy); };
+  let pool = sites.slice().sort((a, b) => ds(a) - ds(b)); const chosen = [];
+  while (pool.length && chosen.length < want) {
+    let i = 0;
+    if (!chosen.length) i = Math.max(0, pool.findIndex(o => ds(o) >= 14));
+    else { let best = -1; pool.forEach((o, j) => { const [x, y] = center(o.list[0]); const m = Math.min(...chosen.map(c => Math.hypot(x - c[0], y - c[1]))); if (m > best) { best = m; i = j; } }); }
+    const o = pool.splice(i, 1)[0];
+    const ws = L2_BSHAPES[(chosen.length * 3 + ((hwHash(o.r.x, o.r.y, 695) * 4) | 0)) % 4];   // forma voluta per questo bagno: cosi ce ne sono di piu strette e piu profonde
+    const order = o.list.slice().sort((p, q) => ((q.BW === ws[0] && q.BD === ws[1]) - (p.BW === ws[0] && p.BD === ws[1])) || (hwHash(p.k * 7 + p.BW, p.BD + 3, 690) - hwHash(q.k * 7 + q.BW, q.BD + 3, 690)));
+    for (const s of order) { if (!valid(s.r, s.n, s.k, s.BW, s.BD)) continue; if (build(s)) { chosen.push(center(s)); break; } }
+  }
+  return chosen;
+}
+
+// ======================================================================
+// PORTA DEL BAGNO: telaio fisso (muro sopra la porta, stipiti, architrave, cardini) + battente a parte, per poterlo far ruotare.
+// Il codice e 'stato cardini colore': stato 0 intatta (rovinata dal tempo, si apre spingendola), 1 distrutta (il battente penzola dai cardini,
+// sfondato), 2 divelta (il battente e a terra davanti alla porta e sul telaio restano i cardini piegati). Cardini: 0 a sinistra, 1 a destra.
+// Il battente e costruito con la cerniera nell'origine e si estende verso +x (o -x se i cardini sono a destra).
+// ======================================================================
+function l2DFrameBuild(B, s) {
+  const R = B.R, rn = (a, b) => a + (b - a) * R(), tr = '#5a4a38', sg = s.hs ? -1 : 1;
+  B.box('paint', [1.0, 0.2, 1.0], [0, 0.9, 0], '#a9ad9f');   // il muro sopra la porta: la cella e alta 1, la porta 0,8
+  for (const z of [-0.47, 0.47]) { for (const x of [-0.465, 0.465]) B.box('wood', [0.07, 0.8, 0.06], [x, 0.4, z], tr); B.box('wood', [0.98, 0.06, 0.06], [0, 0.77, z], tr); }   // stipiti e architrave, da tutti e due i lati
+  B.box('paint', [0.88, 0.012, 0.16], [0, 0.006, 0], '#5a5850', { ao: false });   // soglia
+  for (const y of [0.15, 0.65]) {   // cardini sullo stipite
+    const x = -sg * 0.44;
+    if (s.st === 0) { B.box('iron', [0.025, 0.07, 0.09], [x, y, 0], '#4a3a26'); B.cyl('iron', [0.008, 0.008, 0.08, 6], [x - sg * 0.002, y, 0], '#6a5a3a'); }
+    else if (s.st === 1 && y < 0.3) { B.box('iron', [0.025, 0.07, 0.09], [x, y, 0], '#4a3a26'); B.cyl('iron', [0.008, 0.008, 0.08, 6], [x, y, 0], '#6a5a3a'); }
+    else { B.box('iron', [0.02, 0.05, 0.04], [x, y + 0.01, 0.01], '#4a3a26', { r: [0.5, 0.4, 0.8] }); B.box('iron', [0.015, 0.03, 0.03], [x, y - 0.03, 0.05], '#5a4a30', { r: [0.2, 0.9, 0.3] }); B.cyl('iron', [0.006, 0.006, 0.03, 5], [x + sg * 0.01, y + 0.03, -0.01], '#6a5a3a', { r: [0.8, 0, 0.4] }); }   // cardini strappati e piegati
+  }
+  if (s.st === 2) for (let i = 0; i < 3; i++) B.box('wood', [0.02 + R() * 0.02, 0.012, 0.03], [rn(-0.4, 0.4), 0.009, rn(-0.1, 0.1)], '#4a3a24', { r: [0, rn(0, 3), 0], ao: false });   // schegge sulla soglia
+  B.add('decal3', new THREE.PlaneGeometry(0.15, 0.15), [0, 0.89, 0.504], '#ffffff', { dc: 6, ao: false });   // targhetta WC sul muro, dal lato della sala
+  B.add('decal2', new THREE.PlaneGeometry(0.5, 0.5), [0, 0.88, 0.5035], '#ffffff', { dc: 3, ao: false });   // colature di ruggine sotto la targhetta (sul lato sala)
+}
+function l2DLeafBuild(B, s) {
+  const R = B.R, rn = (a, b) => a + (b - a) * R(), dc = L2_BCOL[(s.cv + 1) % 4], W = 0.86, DH = 0.8, TH = 0.04, n = 5, w = W / n, sg = s.hs ? -1 : 1;
+  const X = (u) => s.st === 2 ? u - W / 2 : sg * u, Y0 = 0.012;   // u = distanza dalla cerniera; un battente a terra e centrato nell'origine
+  const plank = (u, y, len, ww, cc, r) => B.box('paint', [ww, len, TH], [X(u), Y0 + y + len / 2, 0], cc, r ? { r } : undefined);
+  for (let i = 0; i < n; i++) {
+    const u = (i + 0.5) * w, cc = l2BTint(dc, 0.84 + R() * 0.26);
+    if (s.st === 0) plank(u, 0, DH, w - 0.004, cc, i === 3 ? [0, 0, 0.012] : undefined);   // intatta ma stanca: un'asse leggermente storta
+    else if (s.st === 1) {   // distrutta: assi spezzate a altezze diverse, una sfondata
+      if (i === 2) { plank(u, 0, 0.18, w - 0.004, cc); B.box('wood', [w * 0.3, 0.05, TH * 0.8], [X(u - 0.02), Y0 + 0.21, 0.004], l2BTint(dc, 0.5), { r: [0.6, 0.4, 0.5] }); continue; }
+      const hb = i === 1 ? DH * 0.45 : DH * (0.6 + R() * 0.4); plank(u, 0, hb, w - 0.004, cc, i === 4 ? [0, 0, -0.03] : undefined);
+      if (hb < DH - 0.02) { B.box('wood', [w * 0.35, 0.05, TH * 0.8], [X(u + rn(-0.03, 0.03)), Y0 + hb + 0.02, 0.003], l2BTint(dc, 0.55), { r: [rn(0.3, 0.7), rn(-0.3, 0.3), rn(-0.4, 0.4)] }); }
+    } else {   // divelta: tutte le assi, due spaccate per il lungo, una col buco
+      if (i === 1 || i === 3) { plank(u - w * 0.27, 0.01, DH - 0.02, w * 0.42, cc, [0, 0, rn(-0.03, 0.03)]); plank(u + w * 0.26, 0, DH - 0.05, w * 0.44, l2BTint(dc, 0.8), [0, 0, rn(0.02, 0.06)]); }
+      else if (i === 2) { plank(u, 0, 0.3, w - 0.004, cc); plank(u, 0.5, 0.3, w - 0.004, cc, [0.05, 0, 0.1]); B.box('wood', [w * 0.3, 0.06, TH * 0.8], [X(u), Y0 + 0.36, 0.004], l2BTint(dc, 0.5), { r: [0.6, 0.4, 0.5] }); }
+      else plank(u, 0, DH, w - 0.004, cc);
+    }
+  }
+  if (s.st !== 1) {   // traverse e diagonale sul lato della sala (z positivo)
+    for (const y of [0.12, 0.68]) B.box('wood', [W - 0.02, 0.06, 0.012], [X(W / 2), Y0 + y, 0.026], l2BTint(dc, 0.58));
+    B.seg('wood', [X(0.1), Y0 + 0.15, 0.03], [X(W - 0.1), Y0 + 0.65, 0.03], 0.02, 0.02, l2BTint(dc, 0.52), 4);
+    B.box('iron', [0.05, 0.14, 0.01], [X(W - 0.09), Y0 + 0.42, 0.03], '#7a7a74'); B.sph('iron', 0.022, [X(W - 0.09), Y0 + 0.42, 0.046], '#8a8a82', { w: 6, h: 5 }); B.box('plastic', [0.008, 0.024, 0.006], [X(W - 0.09), Y0 + 0.36, 0.036], '#101010', { ao: false });   // maniglia e serratura
+    B.box('iron', [0.2, 0.05, 0.008], [X(0.1), Y0 + 0.15, 0.03], '#4a3a26'); B.box('iron', [0.2, 0.05, 0.008], [X(0.1), Y0 + 0.65, 0.03], '#4a3a26');   // strisce dei cardini
+  } else {
+    for (const y of [0.12, 0.3]) B.box('wood', [W * 0.5, 0.06, 0.012], [X(W * 0.3), Y0 + y, 0.026], l2BTint(dc, 0.58), { r: [0, 0, y > 0.2 ? 0.15 : -0.1] });
+    B.box('iron', [0.2, 0.05, 0.008], [X(0.1), Y0 + 0.15, 0.03], '#4a3a26', { r: [0, 0, 0.3] });
+  }
+  if (s.st !== 1) B.add('decal3', new THREE.PlaneGeometry(0.13, 0.13), [X(W / 2), Y0 + 0.57, 0.0215 + 0.0085], '#ffffff', { dc: 6, ao: false });   // targhetta WC
+  B.add('decal2', new THREE.PlaneGeometry(0.8, 0.8), [X(W / 2), Y0 + 0.4, 0.0272], '#ffffff', { dc: 4, ao: false });   // sporco
+  B.add('decal3', new THREE.PlaneGeometry(0.8, 0.8), [X(W / 2), Y0 + 0.4, 0.0276], '#ffffff', { dc: 5, ao: false });   // muffa e colature
+  B.add('decal2', new THREE.PlaneGeometry(0.8, 0.8), [X(W / 2), Y0 + 0.4, -0.0272], '#ffffff', { dc: 4, ao: false, r: [0, Math.PI, 0] });   // il retro, sporco
+}
+function l2DoorParts(code) { const d = String(code).split('').map(Number); return { st: d[0], hs: d[1], cv: d[2] }; }
+// la porta di un bagno come oggetto 3D: telaio fisso + battente (gruppo a parte, userData.leaf) che gira sui cardini. Il battente nasce gia
+// nella posizione giusta: chiuso, aperto (se q.open e +1 si e aperto verso il bagno, -1 verso la sala), penzolante (distrutta) o a terra (divelta).
+function l2DoorProp(q) {
+  const s = l2DoorParts(q.code), sg = s.hs ? -1 : 1, g = new THREE.Group(), fk = 'l2b_dframe#' + q.code, lk = 'l2b_dleaf#' + q.code;
+  for (const p of t3PropGeo(fk, B => { l2Keys(B); l2BathBuild(B, 'dframe', q.code); })) g.add(new THREE.Mesh(p.g, p.m));
+  const lf = new THREE.Group(); for (const p of t3PropGeo(lk, B => { l2Keys(B); l2BathBuild(B, 'dleaf', q.code); })) lf.add(new THREE.Mesh(p.g, p.m)); g.add(lf);
+  const hh = hwHash(q.x, q.y, 710);
+  if (s.st === 2) { lf.position.set((hh - 0.5) * 0.2, 0.03, 0.4 + hh * 0.1); lf.rotation.set(-1.52, (hh - 0.5) * 0.9, 0); }   // divelta: a terra davanti alla porta
+  else { lf.position.set(-sg * 0.43, 0, 0); lf.rotation.y = s.st === 1 ? sg * 1.15 : (q.open ? q.open * sg * 1.75 : 0); if (s.st === 1) lf.rotation.z = -0.1 * sg; }   // distrutta: aperta a meta e un po' calata
+  g.userData.leaf = lf; g.userData.sg = sg; g.userData.brk = fk; g.userData.nm = fk; g.rotation.y = q.rot || 0;
+  return g;
+}
+// il giocatore ha sbattuto contro la cella (x, y) mentre camminava: se e la porta chiusa di un bagno, la spinge e si apre (verso il lato opposto a chi spinge)
+function l2DoorBump(x, y) {
+  const B = L2.bath; if (curFloor !== 1 || !B || !B.doors.length) return;
+  const c = Math.floor(y) * N + Math.floor(x), q = B.doors.find(d => d.cell === c && d.solid);
+  if (!q) return;
+  const side = (player.x - q.x) * Math.sin(q.rot) + (player.y - q.y) * Math.cos(q.rot);   // > 0: il giocatore sta dal lato della sala
+  q.open = side > 0 ? 1 : -1; q.solid = false; q.h = 0.12; blk[c] = 0;
+  sfxAt(SNDM.wood[0], q.x, q.y, 10, 0.7, false);   // il tonfo del legno
+}
+// a ogni fotogramma: i battenti aperti girano piano fino all'angolo di apertura (le porte distrutte da fuori mappa si tolgono dall'elenco)
+function l2Doors(dt) {
+  const B = L2.bath; if (!B || !B.doors.length) return;
+  for (let i = B.doors.length - 1; i >= 0; i--) {
+    const q = B.doors[i]; if (!props.includes(q)) { B.doors.splice(i, 1); continue; }
+    const g = T3.prop && T3.prop.get(q); if (!g || !g.userData.leaf) continue;
+    const lf = g.userData.leaf, d = (q.open ? q.open * g.userData.sg * 1.75 : 0) - lf.rotation.y;
+    if (d) lf.rotation.y += Math.sign(d) * Math.min(Math.abs(d), dt * 3.2);
+  }
 }
 
 // macerie: lamiera piegata, vetri, assi e imbottitura
@@ -1974,6 +2086,7 @@ const L2_PSC = { vending: 1.15, lockers: 1.2, fridge: 1.2, cabinet: 1.2, cooler:
 function t3Props2(q) {
   if (q.type === 'crate' || q.type === 'chest') return t3Props(q);
   l2Kit();
+  if (q.bath === 'door') return l2DoorProp(q);   // la porta di un bagno (telaio + battente che gira)
   if (q.bath) {   // pezzi dei bagni (cabine, lavandini, detriti): si orientano contro il muro con q.rot, il codice dice in che stato sono
     const key = 'l2b_' + q.bath + '#' + q.code, g = new THREE.Group();
     for (const p of t3PropGeo(key, B => { l2Keys(B); l2BathBuild(B, q.bath, q.code); })) g.add(new THREE.Mesh(p.g, p.m));

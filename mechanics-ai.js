@@ -280,9 +280,9 @@ function isWallShot(x, y) {
 function movePlayer(dx, dy) {
   const r = player.radius;
   const nx = player.x + dx;
-  if (!isWall(nx + (dx > 0 ? 1 : -1) * r, player.y)) player.x = nx;
+  if (!isWall(nx + (dx > 0 ? 1 : -1) * r, player.y)) player.x = nx; else if (typeof l2DoorBump === 'function') l2DoorBump(nx + (dx > 0 ? 1 : -1) * r, player.y);   // piano 2: contro la porta chiusa di un bagno si spinge
   const ny = player.y + dy;
-  if (!isWall(player.x, ny + (dy > 0 ? 1 : -1) * r)) player.y = ny;
+  if (!isWall(player.x, ny + (dy > 0 ? 1 : -1) * r)) player.y = ny; else if (typeof l2DoorBump === 'function') l2DoorBump(player.x, ny + (dy > 0 ? 1 : -1) * r);
 }
 
 function rotatePlayer(a) {
@@ -946,6 +946,7 @@ function update(dt) {
   const moveStep = player.moveSpeed * dt * (inLiq && curFloor === 3 ? 0.55 : 1) * (player.slow > 0 ? 0.5 : 1);
   if (inLiq && curFloor === 4) hurt(10 * dt);
   if (curFloor === 1 && typeof l2BileHurt === 'function') l2BileHurt(dt);   // piano 2: la bile dei ghoul morti brucia
+  if (curFloor === 1 && typeof l2Doors === 'function') l2Doors(dt);   // piano 2: le porte dei bagni girano sui cardini
   const rotStep = player.rotSpeed * dt;
 
   // Movement: keyboard (digital) + joystick (analog), capped at 1

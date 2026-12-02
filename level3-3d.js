@@ -977,7 +977,7 @@ function l3WLoad() {
   return G;
 }
 function l3WMats(v) {   // materiali della strega 3D: uno per variante (stesse texture del modello, tinta leggera del costume)
-  const mw = T3.mw = T3.mw || {}, key = 'witch#' + v; if (mw[key]) return mw[key];
+  const mw = T3.l3mw = T3.l3mw || {}, key = 'witch#' + v; if (mw[key]) return mw[key];   // (non in T3.mw: il motore scorre tutti i materiali li dentro e fa pulsare skin e blob dei demoni e dei ghoul)
   const G = T3.gl3, tn = L3_WTINT[v % 8] || L3_WTINT[0], C = l3WCol(v % 8), OM = l3OrbMats(C.orbHex);
   const m = new THREE.MeshStandardMaterial({ map: G.alb, normalMap: G.nrm, emissiveMap: G.emi, emissive: new THREE.Color(1, 1, 1), emissiveIntensity: 1.5, roughness: 0.6, metalness: 0.14, color: new THREE.Color(1.35 * tn[0], 1.35 * tn[1], 1.35 * tn[2]) });
   m.normalScale.set(1, 1); m.skinning = true;   // (skinning: serve alle versioni di three dove il flag e sul materiale)

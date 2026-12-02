@@ -4534,7 +4534,7 @@ function render3D() {
   const ok3 = curFloor === 0 || (curFloor === 1 && typeof t3Build2 === 'function' && !T3.failed2) || (curFloor === 3 && typeof t3Build3 === 'function' && !T3.failed3);   // piano 1, piano 2 (level2-3d.js) e piano 3 (level3-3d.js) sono in 3D
   if (T3.failed || typeof THREE === 'undefined' || !ok3 || !gameStarted) {
     T3.vmOn = false; if (T3.cv) T3.cv.style.display = 'none';
-    t3Tag(gameStarted && (curFloor <= 1 || curFloor === 3) ? (T3.failed ? '2D, errore 3D: ' + T3.err : curFloor === 1 && T3.failed2 ? '2D, errore 3D: ' + T3.err2 : curFloor === 3 && T3.failed3 ? '2D, errore 3D: ' + T3.err3 : typeof THREE === 'undefined' ? 'Three.js non caricato' : '') : '');
+    t3Tag(gameStarted && (curFloor <= 1 || curFloor === 3) ? (T3.failed ? '2D, errore 3D: ' + T3.err : curFloor === 1 && T3.failed2 ? '2D, errore 3D: ' + T3.err2 : curFloor === 3 && T3.failed3 ? '2D, errore 3D: ' + T3.err3 : curFloor === 3 && typeof t3Build3 !== 'function' ? '2D: manca level3-3d.js (controlla index.html e che il file sia caricato)' : typeof THREE === 'undefined' ? 'Three.js non caricato' : '') : '');
     return false;
   }
   try {

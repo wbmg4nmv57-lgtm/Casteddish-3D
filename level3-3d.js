@@ -8,7 +8,8 @@
    segni d'impatto sui muri, sangue, rottura degli oggetti) arriva da world-3d.js.
    Se qualcosa va storto, il piano 3 torna da solo al motore 2D (gli altri piani non cambiano).
    Sezioni, in ordine: texture (A), attrezzi per le forme (B), livello (C), strega procedurale di ripiego (D), arredi (E), aggiornamento a ogni fotogramma (F),
-   strega dal modello 3D con scheletro e dati del modello (G)
+   strega dal modello 3D con scheletro e dati del modello (G). Dentro il livello (C) c'e la sezione H: vegetazione e dettagli 3D (rampicanti, edera, alberi,
+   erba, rocce, ossa, ragnatele, stagno) e il calderone che bolle (liquido animato, bolle, vapori, fiamme).
    ###################################################################### */
 
 /* ======================================================================
@@ -16,8 +17,8 @@
    Ogni texture e una cella (un muro alto 2,8 m): il colore si calcola su una griglia di 256 punti, poi si ingrandisce a 512 e
    sopra si disegnano i dettagli fini. Nascono solo quando servono e restano in cache.
    ====================================================================== */
-const L3 = { mats: {}, tex: {}, ready: false, lan: [], wisps: [], sway: [], pulse: [] };
-const L3CFG = { ambient: 0.19, hand: 1.0, torch: 1.75, fog: 0.165, wisps: 46, witchLight: 1.5 };   // luminosita del piano 3: alza o abbassa questi numeri. witchLight: la luce che il bastone della strega butta intorno
+const L3 = { mats: {}, tex: {}, ready: false, lan: [], wisps: [], sway: [], pulse: [], cauld: [], chunks: [], dt: 1 };
+const L3CFG = { ambient: 0.19, hand: 1.0, torch: 1.75, fog: 0.165, wisps: 46, witchLight: 1.5, detail: (typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '')) ? 0.55 : 1 };   // luminosita del piano 3: alza o abbassa questi numeri. witchLight: la luce che il bastone della strega butta intorno. detail: quanti dettagli 3D (rampicanti, erba, rocce...) nascono; 1 = tutti, 0.55 = telefono, abbassalo se il livello va a scatti
 const L3S = 512, L3P = 256;
 const L3D = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const l3Cv = () => hwCv(L3S, L3S);
@@ -122,28 +123,6 @@ function l3CanopyTex() {
 }
 
 // ---------------- carte con trasparenza: muschio che pende, ciuffi d'erba, aloni, nebbia ----------------
-function l3MossTex() {
-  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 256; const g = cv.getContext('2d'), R = hwRng(8101);
-  g.lineCap = 'round';
-  for (let i = 0; i < 34; i++) {
-    const x0 = 4 + R() * 120, L = 70 + R() * 170, w = 2.5 + R() * 3.5, sw = (R() - 0.5) * 18, col = [[74, 108, 44], [58, 92, 36], [92, 122, 58], [46, 74, 32]][i % 4];
-    g.strokeStyle = 'rgb(' + col.join(',') + ')'; g.lineWidth = w; g.beginPath(); g.moveTo(x0, 0);
-    for (let s = 1; s <= 8; s++) { const t = s / 8; g.lineTo(x0 + Math.sin(t * 3.1 + i) * sw * t, L * t); }
-    g.stroke();
-    g.fillStyle = 'rgb(' + col.join(',') + ')'; g.beginPath(); g.arc(x0 + Math.sin(3.1 + i) * sw, L, w * 0.8, 0, 7); g.fill();
-  }
-  g.fillStyle = 'rgb(54,84,34)'; g.fillRect(0, 0, 128, 12);
-  return cv;
-}
-function l3GrassTex() {
-  const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'), R = hwRng(8201);
-  for (let i = 0; i < 16; i++) {
-    const x = 8 + R() * 48, h = 20 + R() * 40, bend = (R() - 0.5) * 22, gr = g.createLinearGradient(0, 64, 0, 64 - h);
-    gr.addColorStop(0, 'rgb(34,56,24)'); gr.addColorStop(1, i % 3 ? 'rgb(96,132,54)' : 'rgb(128,150,70)');
-    g.strokeStyle = gr; g.lineWidth = 1.6 + R() * 1.2; g.lineCap = 'round'; g.beginPath(); g.moveTo(x, 64); g.quadraticCurveTo(x + bend * 0.4, 64 - h * 0.6, x + bend, 64 - h); g.stroke();
-  }
-  return cv;
-}
 function l3HaloTex() {
   if (L3.tex.halo) return L3.tex.halo;
   const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
@@ -356,57 +335,6 @@ function l3WallFungi(ML, MG, F, b, root, R) {   // funghi a mensola che brillano
   }
   for (let k = 0; k < 2; k++) { const p = l3P(F, k ? 0.14 : -0.1, b + 0.12, 0.18), sp = l3Halo(0x66ffaa, 0.8, 0.34); sp.position.set(p[0], p[1], p[2]); root.add(sp); L3.pulse.push({ sp, op: 0.34, sd: R() * 6, sp0: 0.8 }); }
 }
-function l3WallDecor(root, ML, MG, cards) {
-  const torchAt = new Map(); for (const q of torches) if (q.k === undefined) torchAt.set((q.y | 0) * N + (q.x | 0), q);
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const t = map[y * N + x]; if (t === 0 || t === 5) continue;
-    for (let d = 0; d < 4; d++) {
-      if (!l3Open(x + L3D[d][0], y + L3D[d][1])) continue;
-      const F = l3Frame(x, y, d), R = hwRng((x * 7919 + y * 104729 + d * 31) | 0), h = R(), yaw = Math.atan2(F.nx, F.nz);
-      if (t === 3) { l3Lantern(ML, MG, F, 0.62, root, torchAt.get(y * N + x)); }
-      else if (t === 4) l3WallFungi(ML, MG, F, 0.5, root, R);
-      if (t === 3 || t === 4) { if (R() < 0.5) cards.moss.push({ p: l3P(F, (R() - 0.5) * 0.5, 1.12, 0.014), yaw, w: 0.5 + R() * 0.3, h: 0.3 + R() * 0.3 }); continue; }
-      if (h < 0.17) cards.moss.push({ p: l3P(F, (R() - 0.5) * 0.4, 1.12, 0.014), yaw, w: 0.55 + R() * 0.45, h: 0.35 + R() * 0.5 });   // tenda di muschio appesa al soffitto
-      else if (h < 0.25) {   // radice che scende dal soffitto lungo il muro e si perde sul pavimento
-        const a0 = (R() - 0.5) * 0.6, s = R() < 0.5 ? 1 : -1, P = [[a0, 1.12, 0.012], [a0 + 0.07 * s, 0.82, 0.035], [a0 - 0.05 * s, 0.5, 0.04], [a0 + 0.06 * s, 0.2, 0.05], [a0 + 0.16 * s, 0.03, 0.12], [a0 + 0.3 * s, 0.015, 0.26]];
-        l3Tube(ML, P.map(p => l3P(F, p[0], p[1], p[2])), 0.032, 0.01, 5, R() < 0.5 ? L3_BARK : L3_BARKD);
-        if (R() < 0.6) l3Tube(ML, [[a0 + 0.05 * s, 0.7, 0.04], [a0 + 0.2 * s, 0.6, 0.07], [a0 + 0.32 * s, 0.42, 0.06]].map(p => l3P(F, p[0], p[1], p[2])), 0.014, 0.004, 4, L3_BARKD);
-      } else if (h < 0.33) {   // sassi coperti di muschio ai piedi del muro
-        const a = (R() - 0.5) * 0.6;
-        for (let k = 0; k < 2 + (R() * 2 | 0); k++) { const aa = a + (R() - 0.5) * 0.3, rr = 0.05 + R() * 0.07; l3FEll(ML, F, aa, rr * 0.5, 0.04 + R() * 0.1, [rr * 1.3, rr * 0.8, rr * 1.1], L3_STONE[(R() * 3) | 0], 6); l3FEll(ML, F, aa, rr * 1.1, 0.04, [rr * 1.1, rr * 0.35, rr * 0.9], L3_MOSS[(R() * 3) | 0], 6); }
-      } else if (h < 0.385) {   // funghi a mensola, senza luce
-        const a = (R() - 0.5) * 0.5, b = 0.12 + R() * 0.5;
-        for (let k = 0; k < 3; k++) { const r = 0.05 + R() * 0.04; l3FEll(ML, F, a + (k - 1) * 0.09, b + k * 0.09, r * 0.6, [r, r * 0.28, r * 0.8], [l3K(200, 190, 160), l3K(176, 140, 100), l3K(150, 120, 110)][k % 3], 7); }
-      } else if (h < 0.4) {   // un teschio infilzato in una radice
-        const a = (R() - 0.5) * 0.4, b = 0.3 + R() * 0.3;
-        l3FCyl(ML, F, [a, b - 0.12, 0.03], [a, b + 0.06, 0.06], 0.01, 0.007, L3_BARKD, 4, false);
-        l3FEll(ML, F, a, b, 0.07, [0.045, 0.055, 0.05], l3K(214, 204, 176), 7); l3FEll(ML, F, a, b - 0.05, 0.075, [0.03, 0.025, 0.03], l3K(200, 190, 162), 6);
-        l3FEll(ML, F, a - 0.02, b + 0.01, 0.112, [0.012, 0.014, 0.01], l3K(8, 8, 6), 4); l3FEll(ML, F, a + 0.02, b + 0.01, 0.112, [0.012, 0.014, 0.01], l3K(8, 8, 6), 4);
-      }
-    }
-  }
-}
-
-// ---------------- il terreno: erba, ossa, rocce e funghetti ----------------
-function l3Scatter(root, floorCells, ML, MG, cards) {
-  for (const ci of floorCells) {
-    const x = ci % N, z = (ci / N) | 0, R = hwRng((x * 5821 + z * 90017 + 5) | 0), h = R();
-    if (l3Corner(x, z) + l3Corner(x + 1, z) + l3Corner(x, z + 1) + l3Corner(x + 1, z + 1) > 9) continue;
-    const px = x + 0.2 + R() * 0.6, pz = z + 0.2 + R() * 0.6;
-    if (h < 0.05) {   // un po' d'ossa
-      for (let k = 0; k < 3; k++) { const a = R() * 6.28, L = 0.05 + R() * 0.05, qx = px + (R() - 0.5) * 0.2, qz = pz + (R() - 0.5) * 0.2; l3Cyl(ML, [qx, 0.012, qz], [qx + Math.cos(a) * L, 0.014, qz + Math.sin(a) * L], 0.006, 0.006, 5, l3K(214, 204, 176)); }
-      if (R() < 0.4) l3Ell(ML, [px, 0.03, pz], [0.035, 0.03, 0.04], l3K(210, 200, 172), 6);
-    } else if (h < 0.11) {   // funghetti luminosi
-      for (let k = 0; k < 3; k++) { const qx = px + (R() - 0.5) * 0.2, qz = pz + (R() - 0.5) * 0.2, r = 0.02 + R() * 0.02, hh = 0.03 + R() * 0.05; l3Cyl(ML, [qx, 0, qz], [qx, hh, qz], 0.006, 0.005, 4, l3K(200, 196, 170), false); l3Ell(MG, [qx, hh, qz], [r, r * 0.55, r], l3K(80 + R() * 40, 230, 160 + R() * 60), 6); }
-      const sp = l3Halo(0x66ffaa, 0.36, 0.3); sp.position.set(px, 0.06, pz); root.add(sp); L3.pulse.push({ sp, op: 0.3, sd: R() * 6, sp0: 0.36 });
-    } else if (h < 0.19) { const r = 0.04 + R() * 0.07; l3Ell(ML, [px, r * 0.4, pz], [r * 1.3, r * 0.7, r], L3_STONE[(R() * 3) | 0], 6); if (R() < 0.6) l3Ell(ML, [px, r * 0.85, pz], [r, r * 0.3, r * 0.8], L3_MOSS[(R() * 3) | 0], 6); }
-    if (h > 0.45 && h < 0.78 && !liq[ci]) {   // ciuffi d'erba: due carte incrociate
-      const n = 1 + (R() * 2 | 0);
-      for (let k = 0; k < n; k++) { const gx = x + 0.1 + R() * 0.8, gz = z + 0.1 + R() * 0.8, w = 0.14 + R() * 0.18, hh = 0.1 + R() * 0.16, ry = R() * 3.14, tint = 0.7 + R() * 0.5; cards.grass.push({ x: gx, z: gz, ry, w, h: hh, t: tint }, { x: gx, z: gz, ry: ry + 1.5708, w, h: hh, t: tint }); }
-    }
-  }
-}
-
 // ---------------- l'acqua e la nebbia ----------------
 function l3Water(root, liqCells, floorCells) {
   if (!liqCells.length) return;
@@ -426,6 +354,415 @@ function l3Wisps(root, liqCells, floorCells) {
   }
 }
 
+/* ======================================================================
+   CASTEDDISH - Piano 3: vegetazione e dettagli 3D (sezione H)
+   Rampicanti, edera, radici, rami, felci, erba, rocce sfaccettate, ossa, ragnatele, catene e ninfee sono tutti solidi veri (tubi, foglie
+   a forma di aquilone piegate lungo la nervatura, fili d'erba curvi), non piu carte con una texture. Si costruiscono a pezzi di 8x8 celle
+   (zone): a ogni fotogramma si disegnano solo quelle vicine (la nebbia nasconde il resto) e il motore scarta da solo quelle fuori vista.
+   Le foglie e i fili d'erba sono a due facce; i rampicanti appesi al soffitto oscillano piano nel vento (si muovono nel disegno, a costo zero).
+   L3CFG.detail (1 = tutto, 0.6 = telefono) regola quanti dettagli nascono: abbassalo se il livello va a scatti.
+   ====================================================================== */
+const l3Add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], l3Sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], l3Sc = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
+const l3Nrm = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const l3Crs = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const L3_LEAF = [l3K(48, 92, 34), l3K(62, 110, 40), l3K(36, 76, 30), l3K(78, 120, 46), l3K(88, 112, 40), l3K(40, 84, 52)];
+const L3_VINE = [l3K(52, 60, 30), l3K(40, 44, 26), l3K(62, 52, 34)];
+const L3_FLOW = [l3K(232, 150, 190), l3K(236, 238, 214), l3K(180, 140, 230), l3K(240, 200, 120)];
+const L3_PALE = l3K(214, 210, 196);
+// un triangolo piatto con i suoi tre colori; con ctr (un centro) il verso si corregge perche la normale guardi sempre in fuori
+function l3Tri(M, p0, p1, p2, c0, c1, c2, ctr) {
+  let n = l3Crs(l3Sub(p1, p0), l3Sub(p2, p0)); const l = Math.hypot(n[0], n[1], n[2]) || 1; n = [n[0] / l, n[1] / l, n[2] / l];
+  if (ctr && n[0] * ((p0[0] + p1[0] + p2[0]) / 3 - ctr[0]) + n[1] * ((p0[1] + p1[1] + p2[1]) / 3 - ctr[1]) + n[2] * ((p0[2] + p1[2] + p2[2]) / 3 - ctr[2]) < 0) { const t = p1; p1 = p2; p2 = t; const tc = c1; c1 = c2; c2 = tc; n = [-n[0], -n[1], -n[2]]; }
+  const o = M.p.length / 3; c1 = c1 || c0; c2 = c2 || c0;
+  M.p.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]); for (let k = 0; k < 3; k++) M.n.push(n[0], n[1], n[2]);
+  M.c.push(c0[0], c0[1], c0[2], c1[0], c1[1], c1[2], c2[0], c2[1], c2[2]); M.i.push(o, o + 1, o + 2);
+}
+// foglia a forma di aquilone piegata lungo la nervatura: a punto d'attacco, d direzione, n normale della pagina, L lunghezza, w semilarghezza, curl quanto si piega
+function l3Leaf(M, a, d, n, L, w, col, curl) {
+  const s = l3Nrm(l3Crs(d, n)), P = (u, v, h) => [a[0] + d[0] * u + s[0] * v + n[0] * h, a[1] + d[1] * u + s[1] * v + n[1] * h, a[2] + d[2] * u + s[2] * v + n[2] * h];
+  const b = P(0, 0, 0), ml = P(L * 0.42, -w, -curl * 0.4), mr = P(L * 0.42, w, -curl * 0.4), sp = P(L * 0.46, 0, curl), t = P(L, 0, curl * 0.3 - L * 0.08);
+  const c0 = l3Mul(col, 0.6), c2 = l3Mul(col, 1.12), c3 = l3Mul(col, 1.3);
+  l3Tri(M, b, ml, sp, c0, col, c2); l3Tri(M, sp, ml, t, c2, col, c3); l3Tri(M, b, sp, mr, c0, c2, col); l3Tri(M, sp, t, mr, c2, c3, col);
+}
+const l3PerpUp = (d) => { const s = l3Crs(d, [0, 1, 0]); if (Math.hypot(s[0], s[1], s[2]) < 1e-3) return [1, 0, 0]; return l3Nrm(l3Crs(s, d)); };   // normale "verso l'alto" per una foglia che va nella direzione d
+// filo d'erba curvo: base in (x, 0, z), la punta si sposta di (bx, h, bz); piu largo alla base
+function l3Blade(M, x, z, h, bx, bz, w, col) {
+  const bl = Math.hypot(bx, bz) || 1, px = -bz / bl, pz = bx / bl, P = [[x, 0, z], [x + bx * 0.35, h * 0.5, z + bz * 0.35], [x + bx * 0.8, h * 0.86, z + bz * 0.8], [x + bx, h, z + bz]], W = [w, w * 0.72, w * 0.38], cl = [l3Mul(col, 0.55), col, l3Mul(col, 1.15)];
+  const Lf = (i) => [P[i][0] - px * W[i], P[i][1], P[i][2] - pz * W[i]], Rt = (i) => [P[i][0] + px * W[i], P[i][1], P[i][2] + pz * W[i]];
+  for (let i = 0; i < 2; i++) { l3Tri(M, Lf(i), Rt(i), Rt(i + 1), cl[i], cl[i], cl[i + 1]); l3Tri(M, Lf(i), Rt(i + 1), Lf(i + 1), cl[i], cl[i + 1], cl[i + 1]); }
+  l3Tri(M, Lf(2), Rt(2), P[3], cl[2], cl[2], l3Mul(col, 1.3));
+}
+// roccia sfaccettata: 4 anelli di punti spostati a caso, triangoli piatti, la faccia verso l'alto prende il muschio (moss = lista di colori o null)
+function l3Rock(M, c, r, col, R, moss) {
+  const rows = 4, cols = 7, ring = (i) => { const ph = i / rows * 1.45, o = []; for (let j = 0; j < cols; j++) { const th = j / cols * 6.2832 + (i & 1) * 0.45, f = 0.82 + R() * 0.4; o.push([c[0] + Math.sin(ph) * Math.cos(th) * r[0] * f, c[1] + Math.cos(ph) * r[1] * (0.9 + R() * 0.2) - r[1] * 0.1, c[2] + Math.sin(ph) * Math.sin(th) * r[2] * f]); } return o; };
+  const T = [c[0], c[1] + r[1] * (0.95 + R() * 0.2), c[2]], rg = []; for (let i = 1; i <= rows; i++) rg.push(ring(i));
+  const tri = (a, b, d) => { const n = l3Nrm(l3Crs(l3Sub(b, a), l3Sub(d, a))); let cc = l3Mul(col, 0.78 + R() * 0.3); if (moss && Math.abs(n[1]) > 0.5) cc = l3Lerp(cc, moss[(R() * moss.length) | 0], 0.75); l3Tri(M, a, b, d, cc, cc, cc, c); };
+  for (let j = 0; j < cols; j++) tri(T, rg[0][j], rg[0][(j + 1) % cols]);
+  for (let i = 0; i < rows - 1; i++) for (let j = 0; j < cols; j++) { const j2 = (j + 1) % cols; tri(rg[i][j], rg[i + 1][j], rg[i][j2]); tri(rg[i][j2], rg[i + 1][j], rg[i + 1][j2]); }
+}
+// teschio: cranio, mascella, orbite, naso, denti (ry = rotazione attorno a y)
+function l3Skull(M, c, s, ry, col) {
+  const cs = Math.cos(ry), sn = Math.sin(ry), W = (x, y, z) => [c[0] + (x * cs + z * sn) * s, c[1] + y * s, c[2] + (-x * sn + z * cs) * s], dk = l3K(10, 9, 8);
+  l3Ell(M, W(0, 0.045, 0), [0.045 * s, 0.05 * s, 0.052 * s], col, 8); l3Ell(M, W(0, 0.005, 0.03), [0.032 * s, 0.022 * s, 0.03 * s], l3Mul(col, 0.92), 7);
+  for (const sx of [-1, 1]) l3Ell(M, W(sx * 0.02, 0.05, 0.045), [0.012 * s, 0.014 * s, 0.01 * s], dk, 5);
+  l3Ell(M, W(0, 0.03, 0.052), [0.006 * s, 0.01 * s, 0.006 * s], dk, 4);
+  for (let i = -2; i <= 2; i++) l3OBox(M, W(i * 0.0105, -0.012, 0.057), [0.004 * s, 0.007 * s, 0.003 * s], [cs, 0, -sn], [0, 1, 0], [sn, 0, cs], l3Mul(col, 1.05));
+}
+// anello (maglia di catena, cerchio di ferro): n lati, centro c, assi ax e ay del suo piano
+function l3Ring(M, c, ax, ay, R, r, n, col) {
+  let prev = null; for (let i = 0; i <= n; i++) { const a = i / n * 6.2832, p = [c[0] + (ax[0] * Math.cos(a) + ay[0] * Math.sin(a)) * R, c[1] + (ax[1] * Math.cos(a) + ay[1] * Math.sin(a)) * R, c[2] + (ax[2] * Math.cos(a) + ay[2] * Math.sin(a)) * R]; if (prev) l3Cyl(M, prev, p, r, r, 4, col, false); prev = p; }
+}
+// curva morbida (Catmull-Rom) che passa per i punti P, sub punti in piu per ogni tratto
+function l3Spline(P, sub) {
+  if (P.length < 3) return P; const out = [];
+  for (let i = 0; i < P.length - 1; i++) { const p0 = P[Math.max(0, i - 1)], p1 = P[i], p2 = P[i + 1], p3 = P[Math.min(P.length - 1, i + 2)]; for (let s = 0; s < sub; s++) { const t = s / sub, t2 = t * t, t3 = t2 * t; out.push([0, 1, 2].map(k => 0.5 * (2 * p1[k] + (-p0[k] + p2[k]) * t + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t2 + (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t3))); } }
+  out.push(P[P.length - 1]); return out;
+}
+// fiore: 5 petali attorno a un centro che brilla un poco; dir = verso a cui guarda
+function l3Flower(B, p, dir, sz, R, M) {   // M: dove disegnarlo (i fiori dei rampicanti oscillanti vanno nella mesh che oscilla)
+  const col = L3_FLOW[(R() * L3_FLOW.length) | 0], s = l3Nrm(l3Crs(dir, [0.3, 1, 0.2])), MP = M || B.ML, MC = M || B.MG;
+  for (let k = 0; k < 5; k++) { const a = k / 5 * 6.2832, o = l3Add(l3Sc(s, Math.cos(a) * sz), l3Sc(l3Crs(dir, s), Math.sin(a) * sz)); l3Ell(MP, l3Add(p, l3Add(o, l3Sc(dir, sz * 0.15))), [sz * 0.6, sz * 0.35, sz * 0.6], col, 5); }
+  l3Ell(MC, l3Add(p, l3Sc(dir, sz * 0.2)), [sz * 0.32, sz * 0.32, sz * 0.32], l3K(255, 230, 140), 5);
+}
+
+// ---------------- zone da 8x8 celle: ogni zona ha le sue mesh (luce, due facce, oscillanti, brillanti) ----------------
+function l3Chunks() {
+  const CH = { map: new Map(), get(x, z) { const k = ((x | 0) >> 3) + ((z | 0) >> 3) * 16; let c = this.map.get(k); if (!c) this.map.set(k, c = { ML: l3M(), MD: l3M(), MV: l3M(), MG: l3M(), x: (k % 16) * 8 + 4, z: ((k / 16) | 0) * 8 + 4 }); return c; } };
+  return CH;
+}
+// materiale dei rampicanti appesi: a colori di vertice, due facce; il vertex shader sposta di poco i punti in basso (piu lontani dal soffitto) con una sinusoide
+function l3SwayMat() {
+  if (L3.mats.sway) return L3.mats.sway;
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.02, side: THREE.DoubleSide });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uT = L3.swayU = L3.swayU || { value: 0 };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT;').replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat l3s = clamp((1.12 - position.y) * 1.3, 0.0, 1.0);\ntransformed.x += sin(uT * 1.3 + position.y * 4.0 + position.z * 3.1) * 0.028 * l3s;\ntransformed.z += cos(uT * 1.1 + position.y * 3.3 + position.x * 2.7) * 0.022 * l3s;');
+  };
+  return L3.mats.sway = m;
+}
+function l3Flush(root, CH) {
+  L3.chunks = [];
+  for (const c of CH.map.values()) {
+    const ms = [];
+    if (c.ML.p.length) ms.push(l3Mesh(c.ML, l3Lit())); if (c.MD.p.length) ms.push(l3Mesh(c.MD, l3LitD())); if (c.MV.p.length) ms.push(l3Mesh(c.MV, l3SwayMat())); if (c.MG.p.length) ms.push(l3Mesh(c.MG, l3Glow()));
+    for (const m of ms) root.add(m); L3.chunks.push({ x: c.x, z: c.z, ms });
+  }
+}
+
+// ---------------- rampicanti appesi: tubo che scende con una curva morbida, foglie a coppie, in fondo un fiore o un viticcio a spirale ----------------
+function l3HangVine(B, R, p0, len, dr) {
+  const n = 3 + ((len * 5) | 0), P = [], ph = R() * 6.28, am = 0.03 + R() * 0.05, M = B.MV;
+  for (let i = 0; i <= n; i++) { const t = i / n; P.push([p0[0] + dr[0] * t + Math.sin(t * 5 + ph) * am * t, p0[1] - t * len, p0[2] + dr[1] * t + Math.cos(t * 4.3 + ph) * am * t]); }
+  const S = l3Spline(P, 2), vc = L3_VINE[(R() * 3) | 0];
+  l3Tube(M, S, 0.0095, 0.0035, 4, vc, false);
+  for (let i = 1; i < S.length - 1; i += 2) {
+    const T = l3Nrm(l3Sub(S[i + 1], S[i]));
+    for (let s = 0; s < 2; s++) {
+      if (R() < 0.18) continue;
+      const a = R() * 6.28, d = l3Nrm(l3Add(l3Sc([Math.cos(a), 0, Math.sin(a)], 0.9), l3Sc(T, 0.45))), L = 0.034 + R() * 0.03;
+      l3Leaf(M, S[i], d, l3PerpUp(d), L, L * 0.45, L3_LEAF[(R() * L3_LEAF.length) | 0], L * 0.25);
+    }
+  }
+  const e = S[S.length - 1], r2 = R();
+  if (r2 < 0.25) l3Flower(B, e, [0, -1, 0], 0.016, R, M);
+  else if (r2 < 0.6) { const H = []; for (let k = 0; k <= 10; k++) { const a = k / 10 * 9.4, rr = 0.012 * (1 - k / 14); H.push([e[0] + Math.cos(a) * rr, e[1] - k * 0.004, e[2] + Math.sin(a) * rr]); } l3Tube(M, H, 0.0025, 0.0012, 3, vc, false); }   // viticcio
+}
+function l3FaceVines(B, F, R, n) {   // rampicanti appesi lungo un muro, attaccati al bordo del soffitto
+  for (let k = 0; k < n; k++) {
+    const a0 = (R() - 0.5) * 0.85, p0 = l3P(F, a0, 1.12, 0.02 + R() * 0.03), len = 0.3 + R() * (R() < 0.3 ? 0.85 : 0.5);
+    l3HangVine(B, R, p0, len, [F.nx * 0.12 + F.tx * (R() - 0.5) * 0.25, F.nz * 0.12 + F.tz * (R() - 0.5) * 0.25]);
+  }
+}
+// edera che si arrampica dal pavimento: stelo che serpeggia, due rami laterali, foglie appoggiate al muro e un po' staccate in punta, a volte un fiore
+function l3Ivy(B, R, F, a0, hmax) {
+  const M = B.MD, ML = B.ML, ph = R() * 6.28, up = [0, 1, 0], no = [F.nx, 0, F.nz], tt = [F.tx, 0, F.tz];
+  const stem = (aa, bb0, hm, amp, rad, dft) => {
+    const n = 4 + ((hm * 4) | 0), P = [];
+    for (let i = 0; i <= n; i++) { const t = i / n; P.push(l3P(F, aa + Math.sin(t * 4.1 + ph + aa * 7) * amp * (0.4 + t) + t * dft, bb0 + t * hm, 0.012 + 0.006 * Math.sin(t * 9 + ph))); }
+    const S = l3Spline(P, 2); l3Tube(ML, S, rad, rad * 0.4, 3, L3_VINE[(R() * 3) | 0], false);
+    for (let i = 0; i < S.length - 1; i++) for (let s = -1; s <= 1; s += 2) {
+      if (R() < 0.5) continue;
+      const th = s * (0.5 + R() * 0.9), d = l3Nrm(l3Add(l3Sc(up, Math.cos(th)), l3Sc(tt, Math.sin(th)))), L = 0.05 + R() * 0.04;
+      l3Leaf(M, l3Add(S[i], l3Sc(no, 0.004)), d, no, L, L * 0.5, L3_LEAF[(R() * L3_LEAF.length) | 0], L * (0.18 + R() * 0.2));
+    }
+    return S;
+  };
+  const S = stem(a0, 0, hmax, 0.05, 0.011, 0);
+  for (let k = 0; k < 2; k++) if (R() < 0.75) {
+    const t0 = 0.25 + R() * 0.45, a = a0 + Math.sin(t0 * 4.1 + ph + a0 * 7) * 0.05 * (0.4 + t0);
+    stem(a, t0 * hmax, hmax * (0.25 + R() * 0.2), 0.04, 0.006, (k ? -1 : 1) * (0.1 + R() * 0.1));
+  }
+  if (R() < 0.3) { const e = S[S.length - 1]; l3Flower(B, l3Add(e, l3Sc(no, 0.02)), no, 0.015, R); }
+}
+// ragnatela nell'angolo alto di un muro (side = +1 o -1): raggi dall'angolo e archi sagomati tra un raggio e l'altro
+function l3Web(B, R, F, side, sz) {
+  const ML = B.ML, col = L3_PALE, P = (u, v) => l3P(F, side * 0.5 - side * u, 1.12 - v, 0.012), rays = 5, ang = [];
+  for (let k = 0; k < rays; k++) { const f = k / (rays - 1) * 1.5708; ang.push([Math.cos(f), Math.sin(f)]); }
+  const len = sz * (0.85 + R() * 0.3);
+  for (let k = 0; k < rays; k++) l3Cyl(ML, P(0, 0), P(ang[k][0] * len, ang[k][1] * len), 0.0015, 0.0008, 3, col, false);
+  for (let j = 1; j <= 3; j++) {
+    const rho = len * j / 3.3;
+    for (let k = 0; k < rays - 1; k++) {
+      const a = P(ang[k][0] * rho, ang[k][1] * rho), b = P(ang[k + 1][0] * rho, ang[k + 1][1] * rho), m = P((ang[k][0] + ang[k + 1][0]) / 2 * rho * 0.9, (ang[k][1] + ang[k + 1][1]) / 2 * rho * 0.9);
+      l3Cyl(ML, a, m, 0.001, 0.001, 3, col, false); l3Cyl(ML, m, b, 0.001, 0.001, 3, col, false);
+    }
+  }
+}
+// catena di ferro che pende da una piastra, finisce in un anello (a volte con un osso del polso dentro)
+function l3Chain(B, R, F) {
+  const ML = B.ML, a = (R() - 0.5) * 0.7, b0 = 0.85 + R() * 0.2, n = 6 + ((R() * 4) | 0), iron = L3_IRON;
+  l3FBox(ML, F, a, b0 + 0.03, 0.012, 0.035, 0.035, 0.012, iron);
+  for (let i = 0; i < n; i++) { const y = b0 - i * 0.03; if (i & 1) l3FBox(ML, F, a, y, 0.035, 0.007, 0.017, 0.0035, iron, true); else l3FBox(ML, F, a, y, 0.035, 0.0035, 0.017, 0.007, iron, true); }
+  const yE = b0 - n * 0.03 - 0.03, c = l3P(F, a, yE, 0.035);
+  l3Ring(ML, c, [F.tx, 0, F.tz], [0, 1, 0], 0.032, 0.006, 8, iron);
+  if (R() < 0.5) l3Cyl(ML, l3P(F, a, yE + 0.01, 0.034), l3P(F, a, yE - 0.045, 0.04), 0.008, 0.007, 5, L3_PALE);
+}
+// rilievo: blocchi di pietra che sporgono, a volte con muschio sopra
+function l3Blocks(B, R, F) {
+  const n = 2 + ((R() * 3) | 0);
+  for (let i = 0; i < n; i++) {
+    const a = (R() - 0.5) * 0.9, b = 0.06 + R() * 0.95, ha = 0.04 + R() * 0.08, hb = 0.03 + R() * 0.045, hc = 0.012 + R() * 0.03, col = l3Mul(L3_STONE[(R() * 3) | 0], 0.8 + R() * 0.3);
+    l3FBox(B.ML, F, a, b, hc + 0.003, ha, hb, hc, col);
+    if (R() < 0.3) l3FEll(B.ML, F, a + (R() - 0.5) * ha, b + hb, hc + 0.003, [ha * 0.8, 0.012, hc * 0.9 + 0.004], L3_MOSS[(R() * 3) | 0], 4);
+  }
+}
+function l3Ledge(B, R, F) {   // cornicione sotto il soffitto con muschio sopra
+  const a = (R() - 0.5) * 0.2, ha = 0.3 + R() * 0.15;
+  l3FBox(B.ML, F, a, 1.07, 0.045, ha, 0.028, 0.045, l3Mul(L3_STONE[(R() * 3) | 0], 0.9)); l3FEll(B.ML, F, a, 1.1, 0.05, [ha * 0.9, 0.012, 0.045], L3_MOSS[(R() * 3) | 0], 6);
+}
+function l3Crack(B, R, F) {   // crepa a zig zag con qualche scheggia ai piedi del muro
+  let a = (R() - 0.5) * 0.7, b = 0.9 + R() * 0.15; const dir = R() < 0.5 ? 1 : -1;
+  for (let i = 0; i < 6; i++) { const da = (R() - 0.5) * 0.06 + dir * 0.01, db = -0.07 - R() * 0.05; l3Cyl(B.ML, l3P(F, a, b, 0.004), l3P(F, a + da, b + db, 0.004), 0.004, 0.003, 3, l3K(10, 12, 9), false); a += da; b += db; if (b < 0.03) break; }
+  for (let i = 0; i < 2; i++) l3Rock(B.ML, l3P(F, a + (R() - 0.5) * 0.15, 0.012, 0.03 + R() * 0.06), [0.025 + R() * 0.02, 0.018, 0.025 + R() * 0.02], L3_STONE[(R() * 3) | 0], R, L3_MOSS);
+}
+function l3Drip(B, R, F) {   // colata di melma che brilla, con la goccia in fondo
+  const a = (R() - 0.5) * 0.7, y1 = 0.35 + R() * 0.3;
+  l3Cyl(B.MG, l3P(F, a, 0.98, 0.01), l3P(F, a, y1, 0.014), 0.005, 0.004, 4, l3K(90, 220, 110), false); l3Ell(B.MG, l3P(F, a, y1 - 0.012, 0.016), [0.008, 0.012, 0.008], l3K(150, 255, 160), 5);
+}
+// radice che scende dal soffitto lungo il muro e si perde sul pavimento: curva morbida, radichette
+function l3WallRoot(B, R, F) {
+  const a0 = (R() - 0.5) * 0.6, s = R() < 0.5 ? 1 : -1, col = R() < 0.5 ? L3_BARK : L3_BARKD;
+  const P = [[a0, 1.12, 0.012], [a0 + 0.07 * s, 0.82, 0.035], [a0 - 0.05 * s, 0.5, 0.04], [a0 + 0.06 * s, 0.2, 0.05], [a0 + 0.16 * s, 0.03, 0.12], [a0 + 0.3 * s, 0.015, 0.26]].map(p => l3P(F, p[0], p[1], p[2]));
+  l3Tube(B.ML, l3Spline(P, 2), 0.032, 0.01, 5, col, false);
+  for (let k = 0; k < 3; k++) { const t = 0.15 + R() * 0.55, i = Math.min(P.length - 2, (t * (P.length - 1)) | 0), q = P[i], sd = (R() < 0.5 ? 1 : -1), e = [q[0] + F.tx * sd * (0.1 + R() * 0.15) + F.nx * 0.05, q[1] - 0.05 - R() * 0.1, q[2] + F.tz * sd * (0.1 + R() * 0.15) + F.nz * 0.05]; l3Tube(B.ML, l3Spline([q, l3Mix(q, e, 0.5), e], 2), 0.012, 0.003, 3, L3_BARKD, false); }
+}
+const l3Mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+// ---------------- i muri: lanterne, funghi che brillano, e per ogni faccia scoperta una scelta di dettagli ----------------
+function l3WallDecor(root, CH) {
+  const DT = L3.dt, torchAt = new Map(); for (const q of torches) if (q.k === undefined) torchAt.set((q.y | 0) * N + (q.x | 0), q);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const t = map[y * N + x]; if (t === 0 || t === 5) continue;
+    for (let d = 0; d < 4; d++) {
+      if (!l3Open(x + L3D[d][0], y + L3D[d][1])) continue;
+      const B = CH.get(x, y), ML = B.ML, MG = B.MG, F = l3Frame(x, y, d), R = hwRng((x * 7919 + y * 104729 + d * 31) | 0), h = R();
+      if (t === 3) l3Lantern(ML, MG, F, 0.62, root, torchAt.get(y * N + x)); else if (t === 4) l3WallFungi(ML, MG, F, 0.5, root, R);
+      if (t === 3 || t === 4) { if (R() < 0.5 * DT) l3FaceVines(B, F, R, 1 + (R() * 2 | 0)); if (R() < 0.3 * DT) l3Blocks(B, R, F); continue; }
+      const c1 = 0.16 * DT, c2 = c1 + 0.14 * DT, c3 = c2 + 0.09 * DT, c4 = c3 + 0.09 * DT, c5 = c4 + 0.06 * DT, c6 = c5 + 0.02 * DT;   // fasce di probabilita (rampicanti e edera scalano con detail)
+      if (h < c1) l3FaceVines(B, F, R, 1 + (R() * 2 | 0));   // rampicanti appesi
+      else if (h < c2) l3Ivy(B, R, F, (R() - 0.5) * 0.7, 0.45 + R() * 0.6);   // edera
+      else if (h < c3) l3WallRoot(B, R, F);
+      else if (h < c4) {   // rocce coperte di muschio ai piedi del muro
+        const a = (R() - 0.5) * 0.6;
+        for (let k = 0; k < 2 + (R() * 2 | 0); k++) { const rr = 0.04 + R() * 0.07; l3Rock(ML, l3P(F, a + (R() - 0.5) * 0.3, rr * 0.3, 0.04 + R() * 0.1), [rr * 1.3, rr * 0.9, rr * 1.1], L3_STONE[(R() * 3) | 0], R, L3_MOSS); }
+      } else if (h < c5) {   // funghi a mensola, senza luce: tre cappelli sovrapposti con il gambo
+        const a = (R() - 0.5) * 0.5, b = 0.12 + R() * 0.5;
+        for (let k = 0; k < 3; k++) { const r = 0.05 + R() * 0.04, cc = [l3K(200, 190, 160), l3K(176, 140, 100), l3K(150, 120, 110)][k % 3]; l3FEll(ML, F, a + (k - 1) * 0.09, b + k * 0.09, r * 0.6, [r, r * 0.28, r * 0.8], cc, 7); l3FEll(ML, F, a + (k - 1) * 0.09, b + k * 0.09 - 0.012, r * 0.55, [r * 0.85, r * 0.1, r * 0.7], l3Mul(cc, 0.7), 6); }
+      } else if (h < c6) {   // un teschio infilzato in una radice
+        const a = (R() - 0.5) * 0.4, b = 0.3 + R() * 0.3, c0 = l3P(F, a, b, 0.07);
+        l3FCyl(ML, F, [a, b - 0.12, 0.03], [a, b + 0.06, 0.06], 0.01, 0.007, L3_BARKD, 4, false); l3Skull(ML, [c0[0], c0[1] - 0.045, c0[2]], 1.0, Math.atan2(F.nx, F.nz), l3K(214, 204, 176));
+      }
+      if (R() < 0.3 * DT) l3Blocks(B, R, F); if (R() < 0.1 * DT) l3Ledge(B, R, F); if (R() < 0.12 * DT) l3Crack(B, R, F);
+      if (R() < 0.04 * DT) l3Chain(B, R, F); if (R() < 0.04 * DT) l3Drip(B, R, F); if (R() < 0.07 * DT) l3Web(B, R, F, R() < 0.5 ? 1 : -1, 0.22 + R() * 0.14);
+    }
+  }
+}
+
+// ---------------- gli alberi: radici che strisciano, nodi, cavita con il bordo, funghi a mensola, rami che si perdono nella chioma, rampicante a spirale ----------------
+const L3_TR = [[-0.2, 0.478], [0, 0.451], [0.07, 0.386], [0.2, 0.322], [0.45, 0.304], [0.7, 0.322], [0.95, 0.294], [1.2, 0.34], [1.34, 0.46]];   // raggio del tronco a ogni quota (come l3TrunkGeo, per 0.92)
+function l3TrR(y) { for (let i = 0; i < L3_TR.length - 1; i++) { const a = L3_TR[i], b = L3_TR[i + 1]; if (y <= b[0]) return a[1] + (b[1] - a[1]) * Math.max(0, (y - a[0]) / (b[0] - a[0])); } return L3_TR[L3_TR.length - 1][1]; }
+function l3LeafCluster(M, R, p, n, sz) {   // ciuffo di foglie che pendono da un rametto
+  for (let i = 0; i < n; i++) { const a = R() * 6.28, d = l3Nrm([Math.cos(a) * 0.8, -0.5 - R() * 0.4, Math.sin(a) * 0.8]), L = sz * (0.8 + R() * 0.5); l3Leaf(M, p, d, l3PerpUp(d), L, L * 0.45, L3_LEAF[(R() * L3_LEAF.length) | 0], L * 0.25); }
+}
+function l3Trees(CH, trunks) {
+  const DT = L3.dt * Math.min(1, 36 / Math.max(1, trunks.length / 2));   // tanti tronchi = meno dettagli per tronco
+  for (let q = 0; q < trunks.length; q += 2) {
+    const x = trunks[q], z = trunks[q + 1], cx = x + 0.5, cz = z + 0.5, R = hwRng((x * 3571 + z * 7919 + 77) | 0), k = 0.92 + hwHash(x, z, 14) * 0.16, B = CH.get(x, z), ML = B.ML;
+    const at = (a, r, y) => [cx + Math.cos(a) * r, y, cz + Math.sin(a) * r];
+    const nr = 3 + Math.round((1 + R() * 2.5) * Math.sqrt(DT));
+    for (let i = 0; i < nr; i++) {   // radici: scendono dal tronco e strisciano sul terreno, con una biforcazione sottile
+      const a = i / nr * 6.28 + R() * 0.5, r0 = l3TrR(0.25) * k, wig = (R() - 0.5) * 0.4, ln = 0.18 + R() * 0.15;
+      l3Tube(ML, l3Spline([at(a, r0 * 0.85, 0.3), at(a + wig * 0.2, r0 + 0.07, 0.1), at(a + wig * 0.6, r0 + 0.07 + ln * 0.6, 0.035), at(a + wig, r0 + 0.07 + ln, 0.008)], 2), 0.07 * k, 0.012, 5, R() < 0.5 ? L3_BARK : L3_BARKD, false);
+      if (R() < 0.45 * DT) l3Tube(ML, l3Spline([at(a + wig * 0.4, r0 + 0.1, 0.07), at(a + wig * 0.4 + 0.25, r0 + 0.2, 0.03), at(a + wig * 0.4 + 0.45, r0 + 0.32, 0.008)], 2), 0.02, 0.005, 4, L3_BARKD, false);
+      if (R() < 0.5) l3Ell(ML, at(a, r0 + 0.06 + R() * 0.1, 0.03), [0.09, 0.03, 0.07], L3_MOSS[(R() * 3) | 0], 5);   // muschio dove la radice entra nel terreno
+    }
+    for (let i = 0; i < 2; i++) { const a = R() * 6.28, y = 0.25 + R() * 0.65, s = 0.06 + R() * 0.03; l3Ell(ML, at(a, l3TrR(y) * k * 0.97, y), [s, s * 1.1, s], l3Mul(L3_BARKD, 1 + R() * 0.3), 5); }   // nodi nella corteccia
+    if (R() < 0.45 * DT) {   // cavita nel tronco con il bordo di corteccia
+      const a = R() * 6.28, y = 0.38 + R() * 0.25, c = at(a, l3TrR(y) * k * 0.96, y);
+      l3Ell(ML, c, [0.065, 0.1, 0.065], l3K(6, 5, 4), 6); l3Ring(ML, at(a, l3TrR(y) * k * 1.0 + 0.01, y), [-Math.sin(a), 0, Math.cos(a)], [0, 1, 0], 0.085, 0.014, 7, L3_BARKD);
+    }
+    if (R() < 0.4 * DT) for (let i = 0; i < 3; i++) { const a = R() * 6.28, y = 0.3 + i * 0.12, r = l3TrR(y) * k + 0.03; l3Ell(ML, at(a, r, y), [0.07, 0.02, 0.07], [l3K(200, 190, 160), l3K(176, 140, 100), l3K(150, 120, 110)][i], 7); }
+    for (let i = 0, nl = DT > 0.6 ? 3 : 2; i < nl; i++) {   // rami che salgono e si perdono nella chioma, con ramoscelli e ciuffi di foglie che pendono
+      const a = i * 2.1 + R() * 0.8, y0 = 0.82 + R() * 0.12, r = l3TrR(y0) * k, P = [at(a, r * 0.95, y0), at(a, r + 0.15, y0 + 0.07), at(a + 0.2, r + 0.32, 1.04), at(a + 0.35, r + 0.5, 1.09)], S = l3Spline(P, 2);
+      l3Tube(ML, S, 0.055, 0.012, 5, L3_BARK, false);
+      for (let j = 0; j < 1; j++) { const s0 = S[2 + j * 2], e = [s0[0] + (R() - 0.5) * 0.3, s0[1] + 0.02 - R() * 0.04, s0[2] + (R() - 0.5) * 0.3]; l3Tube(ML, l3Spline([s0, l3Mix(s0, e, 0.5), e], 2), 0.012, 0.003, 4, L3_BARKD, false); l3LeafCluster(B.MV, R, e, 4, 0.05); }
+      l3LeafCluster(B.MV, R, S[S.length - 1], 5, 0.055);
+    }
+    if (R() < 0.4 * DT) {   // rampicante a spirale che sale lungo il tronco con foglie e fiori
+      const a0 = R() * 6.28, turns = 2.3 + R() * 1.2, hh = 0.85 + R() * 0.2, P = [];
+      for (let i = 0; i <= 16; i++) { const t = i / 16, a = a0 + t * turns * 6.2832, y = 0.04 + t * hh; P.push(at(a, l3TrR(y) * k + 0.014, y)); }
+      l3Tube(ML, P, 0.011, 0.006, 4, L3_VINE[(R() * 3) | 0], false);
+      for (let i = 1; i < P.length - 1; i++) { if (R() < 0.3) continue; const a = a0 + i / 16 * turns * 6.2832, no = [Math.cos(a), 0, Math.sin(a)], tg = [-Math.sin(a), 0, Math.cos(a)], d = l3Nrm(l3Add(l3Sc([0, 1, 0], 0.5), l3Sc(tg, (R() < 0.5 ? 1 : -1) * 0.7))), L = 0.05 + R() * 0.035; l3Leaf(B.MD, l3Add(P[i], l3Sc(no, 0.004)), d, no, L, L * 0.48, L3_LEAF[(R() * L3_LEAF.length) | 0], L * 0.25); }
+      if (R() < 0.35) l3Flower(B, l3Add(P[P.length - 2], l3Sc([Math.cos(a0 + turns * 6.2832), 0, Math.sin(a0 + turns * 6.2832)], 0.02)), [Math.cos(a0 + turns * 6.2832), 0, Math.sin(a0 + turns * 6.2832)], 0.016, R);
+    }
+  }
+}
+
+// ---------------- la chioma: rampicanti nel mezzo delle stanze, barbe di muschio, radici che pendono ----------------
+function l3MossBeard(B, R, p) {
+  for (let i = 0; i < 7; i++) { const x = p[0] + (R() - 0.5) * 0.08, z = p[2] + (R() - 0.5) * 0.08, ln = 0.12 + R() * 0.25, dx = (R() - 0.5) * 0.05, dz = (R() - 0.5) * 0.05; l3Tube(B.MV, l3Spline([[x, p[1], z], [x + dx, p[1] - ln * 0.5, z + dz], [x + dx * 1.6, p[1] - ln, z + dz * 1.6]], 2), 0.0045, 0.001, 3, l3Mul(L3_LEAF[(R() * 3) | 0], 1.2), false); }
+}
+function l3RootHang(B, R, p) {
+  const ln = 0.25 + R() * 0.3, dx = (R() - 0.5) * 0.08, dz = (R() - 0.5) * 0.08, P = [p, [p[0] + dx * 0.4, p[1] - ln * 0.4, p[2] + dz * 0.4], [p[0] + dx, p[1] - ln, p[2] + dz]];
+  l3Tube(B.MV, l3Spline(P, 3), 0.018, 0.003, 5, L3_BARK, false);
+  for (let k = 0; k < 3; k++) { const t = 0.2 + R() * 0.5, q = l3Mix(P[0], P[2], t), e = [q[0] + (R() - 0.5) * 0.1, q[1] - 0.06 - R() * 0.08, q[2] + (R() - 0.5) * 0.1]; l3Tube(B.MV, [q, e], 0.006, 0.0015, 3, L3_BARKD, false); }
+}
+function l3Canopy(CH, all) {
+  const DT = L3.dt, R = hwRng(9101), pick = () => { const c = all[(R() * all.length) | 0]; return [c % N, (c / N) | 0]; };
+  for (let k = 0; k < Math.min(60, (all.length * 0.1) | 0) * DT; k++) { const [cx, cz] = pick(), B = CH.get(cx, cz); l3HangVine(B, R, [cx + 0.15 + R() * 0.7, 1.12, cz + 0.15 + R() * 0.7], 0.2 + R() * 0.7, [(R() - 0.5) * 0.2, (R() - 0.5) * 0.2]); }
+  for (let k = 0; k < 40 * DT; k++) { const [cx, cz] = pick(); l3MossBeard(CH.get(cx, cz), R, [cx + 0.15 + R() * 0.7, 1.12, cz + 0.15 + R() * 0.7]); }
+  for (let k = 0; k < 35 * DT; k++) { const [cx, cz] = pick(); l3RootHang(CH.get(cx, cz), R, [cx + 0.15 + R() * 0.7, 1.12, cz + 0.15 + R() * 0.7]); }
+}
+
+// ---------------- il terreno: ciuffi d'erba di fili curvi, felci, funghi, rocce, ossa, rami caduti, radici, rovi, foglie secche ----------------
+function l3Fern(B, R, x, z, sz) {
+  const nf = 5 + ((R() * 2) | 0);
+  for (let i = 0; i < nf; i++) {
+    const a = i / nf * 6.28 + R() * 0.4, L = (0.22 + R() * 0.12) * sz, c = Math.cos(a), s = Math.sin(a), P = [[x, 0.01, z], [x + c * L * 0.4, 0.14 * sz, z + s * L * 0.4], [x + c * L * 0.85, 0.16 * sz, z + s * L * 0.85], [x + c * L * 1.1, 0.05 * sz, z + s * L * 1.1]], S = l3Spline(P, 2), col = L3_LEAF[(R() * L3_LEAF.length) | 0];
+    l3Tube(B.ML, S, 0.0045, 0.0015, 3, l3Mul(col, 0.8), false);
+    for (let j = 1; j < S.length - 1; j += 2) { const T = l3Nrm(l3Sub(S[j + 1], S[j])), sd = l3Nrm(l3Crs(T, [0, 1, 0])); for (const e of [-1, 1]) { const d = l3Nrm(l3Add(l3Sc(sd, e), l3Sc(T, 0.35))), Lf = 0.045 * sz * (1 - j / S.length * 0.5); l3Leaf(B.MD, S[j], d, l3PerpUp(d), Lf, Lf * 0.3, col, Lf * 0.15); } }
+  }
+}
+function l3Scatter(root, floorCells, CH) {
+  const DT = L3.dt;
+  for (const ci of floorCells) {
+    const x = ci % N, z = (ci / N) | 0, R = hwRng((x * 5821 + z * 90017 + 5) | 0), h0 = R(), h = h0 / Math.max(0.3, DT), B = CH.get(x, z), ML = B.ML, MG = B.MG, MD = B.MD;   // h: scelta del dettaglio sul terreno (piu detail = fasce piu larghe); h0: erba
+    if (l3Corner(x, z) + l3Corner(x + 1, z) + l3Corner(x, z + 1) + l3Corner(x + 1, z + 1) > 9) continue;
+    const px = x + 0.2 + R() * 0.6, pz = z + 0.2 + R() * 0.6, bone = L3_PALE;
+    if (h < 0.05) {   // ossa, a volte con un teschio e le costole
+      for (let k = 0; k < 3; k++) { const a = R() * 6.28, L = 0.05 + R() * 0.06, qx = px + (R() - 0.5) * 0.2, qz = pz + (R() - 0.5) * 0.2, e = [qx + Math.cos(a) * L, 0.014, qz + Math.sin(a) * L]; l3Cyl(ML, [qx, 0.012, qz], e, 0.006, 0.006, 5, bone); l3Ell(ML, [qx, 0.013, qz], [0.01, 0.01, 0.01], bone, 5); l3Ell(ML, e, [0.01, 0.01, 0.01], bone, 5); }
+      if (R() < 0.5) l3Skull(ML, [px, 0.005, pz], 1.1, R() * 6.28, l3K(214, 204, 176));
+      if (R() < 0.25) for (let k = 0; k < 5; k++) { const a = Math.atan2(0, 1); l3Tube(ML, l3Spline([[px - 0.1 + k * 0.045, 0.01, pz - 0.07], [px - 0.1 + k * 0.045, 0.07, pz - 0.03], [px - 0.1 + k * 0.045, 0.01, pz + 0.04]], 2), 0.0055, 0.003, 4, bone, false); }
+    } else if (h < 0.11) {   // funghi luminosi di varie dimensioni, con il gambo che si piega e un alone
+      for (let k = 0; k < 5; k++) { const qx = px + (R() - 0.5) * 0.24, qz = pz + (R() - 0.5) * 0.24, r = 0.016 + R() * 0.026, hh = 0.03 + R() * 0.06, bx = (R() - 0.5) * 0.03; l3Tube(ML, [[qx, 0, qz], [qx + bx * 0.5, hh * 0.5, qz], [qx + bx, hh, qz]], 0.006, 0.0045, 4, l3K(200, 196, 170), false); l3Ell(MG, [qx + bx, hh, qz], [r, r * 0.55, r], l3K(80 + R() * 40, 230, 160 + R() * 60), 7); l3Ell(ML, [qx + bx, hh - 0.003, qz], [r * 0.8, r * 0.14, r * 0.8], l3K(150, 175, 140), 6); }
+      const sp = l3Halo(0x66ffaa, 0.36, 0.3); sp.position.set(px, 0.06, pz); root.add(sp); L3.pulse.push({ sp, op: 0.3, sd: R() * 6, sp0: 0.36 });
+    } else if (h < 0.22) { for (let k = 0; k < 1 + (R() * 3 | 0); k++) { const r = 0.035 + R() * 0.08; l3Rock(ML, [px + (R() - 0.5) * 0.25, r * 0.3, pz + (R() - 0.5) * 0.25], [r * 1.3, r * 0.9, r * 1.1], L3_STONE[(R() * 3) | 0], R, L3_MOSS); } }
+    else if (h < 0.27) {   // ramo caduto con le biforcazioni
+      const a = R() * 6.28, L = 0.3 + R() * 0.35, c = Math.cos(a), s = Math.sin(a), P = [[px, 0.02, pz], [px + c * L * 0.5, 0.035, pz + s * L * 0.5], [px + c * L, 0.025, pz + s * L]];
+      l3Tube(ML, l3Spline(P, 3), 0.017, 0.006, 5, L3_BARK, true);
+      for (let k = 0; k < 2; k++) { const t = 0.3 + R() * 0.4, q = l3Mix(P[0], P[2], t), a2 = a + (R() < 0.5 ? 0.7 : -0.7), e = [q[0] + Math.cos(a2) * 0.14, 0.05, q[2] + Math.sin(a2) * 0.14]; l3Tube(ML, [q, l3Mix(q, e, 0.5), e], 0.008, 0.002, 4, L3_BARKD, false); }
+    } else if (h < 0.31) {   // radice che affiora e riaffonda
+      const a = R() * 6.28, L = 0.3 + R() * 0.25, c = Math.cos(a), s = Math.sin(a); l3Tube(ML, l3Spline([[px, -0.02, pz], [px + c * L * 0.3, 0.035, pz + s * L * 0.3], [px + c * L * 0.65, 0.04, pz + s * L * 0.65], [px + c * L, -0.02, pz + s * L]], 3), 0.03, 0.02, 6, L3_BARK, false);
+    } else if (h < 0.33 && l3Corner(x, z) + l3Corner(x + 1, z) + l3Corner(x, z + 1) + l3Corner(x + 1, z + 1) >= 3) {   // rovi: archi di rami con le spine
+      for (let k = 0; k < 4; k++) {
+        const a = R() * 6.28, L = 0.22 + R() * 0.2, c = Math.cos(a), s = Math.sin(a), P = [[px, 0, pz], [px + c * L * 0.4, 0.14 + R() * 0.08, pz + s * L * 0.4], [px + c * L * 0.8, 0.12 + R() * 0.08, pz + s * L * 0.8], [px + c * L, 0.02, pz + s * L]], S = l3Spline(P, 2);
+        l3Tube(ML, S, 0.007, 0.003, 4, l3K(54, 36, 30), false);
+        for (let j = 1; j < S.length - 1; j += 2) { const sd = l3Nrm(l3Crs(l3Sub(S[j + 1], S[j]), [0, 1, 0])); l3Cyl(ML, S[j], l3Add(S[j], l3Add(l3Sc(sd, R() < 0.5 ? 0.02 : -0.02), [0, 0.012, 0])), 0.0035, 0.0003, 3, l3K(170, 150, 120), false); }
+      }
+    }
+    if (h0 > 0.4 && h0 < 0.85) {   // ciuffi d'erba: fili curvi, due facce
+      const nt = Math.max(1, Math.round((1 + (R() * 2 | 0)) * DT));
+      for (let t = 0; t < nt; t++) {
+        const gx = x + 0.1 + R() * 0.8, gz = z + 0.1 + R() * 0.8, nb = 5 + ((R() * 3) | 0), hh = 0.08 + R() * 0.12, tint = 0.75 + R() * 0.45, col = L3_LEAF[(R() * L3_LEAF.length) | 0];
+        for (let b = 0; b < nb; b++) { const a = R() * 6.28, sp = 0.01 + R() * 0.045; l3Blade(MD, gx + (R() - 0.5) * 0.05, gz + (R() - 0.5) * 0.05, hh * (0.6 + R() * 0.7), Math.cos(a) * sp, Math.sin(a) * sp, 0.007 + R() * 0.006, l3Mul(col, tint)); }
+      }
+    }
+    if (R() < 0.05 * DT) l3Fern(B, R, x + 0.2 + R() * 0.6, z + 0.2 + R() * 0.6, 0.8 + R() * 0.5);
+    if (R() < 0.12 * DT) for (let k = 0; k < 3 + (R() * 4 | 0); k++) { const a = R() * 6.28, d = [Math.cos(a), 0, Math.sin(a)], L = 0.03 + R() * 0.03; l3Leaf(MD, [x + 0.1 + R() * 0.8, 0.004 + R() * 0.004, z + 0.1 + R() * 0.8], d, [0, 1, 0], L, L * 0.45, R() < 0.5 ? l3K(110 + R() * 50, 84, 32) : l3K(70, 92, 34), L * 0.1); }   // foglie secche
+  }
+}
+
+// ---------------- lo stagno: ninfee con i fiori, canne e tife sulle rive, sassi e rami che spuntano dall'acqua ----------------
+function l3Pad(B, R, c, r, col) {
+  const n = 11, notch = R() * 6.28, P = (i, k) => { const a = i / n * 6.2832; return [c[0] + Math.cos(a) * r * k, c[1] + (k > 0.9 ? 0.004 : 0), c[2] + Math.sin(a) * r * k]; };
+  for (let i = 0; i < n; i++) { const a = i / n * 6.2832; if (Math.abs(Math.atan2(Math.sin(a - notch), Math.cos(a - notch))) < 0.3) continue; l3Tri(B.MD, c, P(i, 1), P(i + 1, 1), l3Mul(col, 0.8), col, col); }
+}
+function l3Reeds(B, R, x, z) {
+  const n = 6 + ((R() * 4) | 0);
+  for (let i = 0; i < n; i++) { const a = R() * 6.28, sp = 0.01 + R() * 0.05, h = 0.35 + R() * 0.35; l3Blade(B.MD, x + (R() - 0.5) * 0.18, z + (R() - 0.5) * 0.18, h, Math.cos(a) * sp * 2, Math.sin(a) * sp * 2, 0.011, l3Mul(L3_LEAF[(R() * L3_LEAF.length) | 0], 0.95)); }
+  for (let i = 0; i < 3; i++) { const qx = x + (R() - 0.5) * 0.14, qz = z + (R() - 0.5) * 0.14, h = 0.4 + R() * 0.25, bx = (R() - 0.5) * 0.06; l3Tube(B.ML, [[qx, 0, qz], [qx + bx * 0.5, h * 0.5, qz], [qx + bx, h, qz]], 0.005, 0.0035, 4, l3K(70, 96, 40), false); l3Cyl(B.ML, [qx + bx, h - 0.1, qz], [qx + bx, h, qz], 0.014, 0.012, 6, l3K(84, 52, 28)); l3Cyl(B.ML, [qx + bx, h, qz], [qx + bx, h + 0.035, qz], 0.0035, 0.001, 4, l3K(70, 96, 40), false); }   // tife
+}
+function l3Pond(root, CH, liqCells, floorCells) {
+  const DT = L3.dt, R = hwRng(9301);
+  for (const ci of liqCells) {
+    const x = ci % N, z = (ci / N) | 0, B = CH.get(x, z);
+    if (R() < 0.4 * DT + 0.1) for (let k = 0; k < 1 + (R() * 3 | 0); k++) { const c = [x + 0.15 + R() * 0.7, -0.012, z + 0.15 + R() * 0.7], r = 0.07 + R() * 0.07; l3Pad(B, R, c, r, L3_LEAF[(R() * L3_LEAF.length) | 0]); if (R() < 0.25) l3Flower(B, [c[0], c[1] + 0.012, c[2]], [0, 1, 0], 0.022, R); }
+    if (R() < 0.16 * DT) { const r = 0.05 + R() * 0.08; l3Rock(B.ML, [x + 0.2 + R() * 0.6, -0.06, z + 0.2 + R() * 0.6], [r * 1.2, r * 0.9, r], L3_STONE[(R() * 3) | 0], R, L3_MOSS); }
+    if (R() < 0.08 * DT) { const a = R() * 6.28, L = 0.25 + R() * 0.25, qx = x + 0.3 + R() * 0.4, qz = z + 0.3 + R() * 0.4; l3Tube(B.ML, l3Spline([[qx, -0.05, qz], [qx + Math.cos(a) * L * 0.5, 0.045, qz + Math.sin(a) * L * 0.5], [qx + Math.cos(a) * L, 0.02, qz + Math.sin(a) * L]], 3), 0.02, 0.008, 5, L3_BARK, true); }   // ramo che esce dall'acqua
+  }
+  const liqSet = new Set(liqCells);
+  for (const ci of floorCells) {
+    const x = ci % N, z = (ci / N) | 0; let adj = false; for (const d of L3D) if (liqSet.has((z + d[1]) * N + x + d[0])) adj = true;
+    if (adj && R() < 0.6) l3Reeds(CH.get(x, z), R, x + 0.2 + R() * 0.6, z + 0.2 + R() * 0.6);
+  }
+}
+
+/* ======================================================================
+   CASTEDDISH - Piano 3: il calderone sul fuoco
+   Il liquido e un disco a 5 anelli i cui punti si muovono a ogni fotogramma (onde che si incrociano, un rigonfiamento che respira, gobbe dove
+   sta per scoppiare una bolla) e che si schiarisce dove la schiuma sale. Nove bolle crescono sulla superficie e scoppiano lanciando
+   goccioline che ricadono. Sopra salgono vapori che si allargano e svaniscono; sotto guizzano le fiamme e salgono braci. La luce del fuoco
+   e una vera luce del motore (la terza di T3.wl), calda e tremolante, per il calderone piu vicino. Tutto si muove solo entro 15 celle.
+   ====================================================================== */
+const L3_CR = 0.178, L3_CY = 0.355;   // raggio e quota (nel gruppo del calderone) della superficie del liquido
+function l3CauldronFx(g) {
+  const grp = new THREE.Group(); g.add(grp);
+  const F = { g, grp, t0: Math.random() * 10, bub: [], drop: [], st: [], fire: [], emb: [] }, rings = 5, seg = 22, nv = 1 + rings * seg, pos = new Float32Array(nv * 3), col = new Float32Array(nv * 3), idx = [];
+  F.vx = new Float32Array(nv); F.vz = new Float32Array(nv); F.vr = new Float32Array(nv);
+  for (let r = 1; r <= rings; r++) for (let j = 0; j < seg; j++) { const i = 1 + (r - 1) * seg + j, a = j / seg * 6.2832, rr = L3_CR * r / rings; F.vx[i] = Math.cos(a) * rr; F.vz[i] = Math.sin(a) * rr; F.vr[i] = rr; }
+  for (let j = 0; j < seg; j++) idx.push(0, 1 + (j + 1) % seg, 1 + j);
+  for (let r = 1; r < rings; r++) for (let j = 0; j < seg; j++) { const a = 1 + (r - 1) * seg + j, b = 1 + (r - 1) * seg + (j + 1) % seg, c = 1 + r * seg + j, d = 1 + r * seg + (j + 1) % seg; idx.push(a, b, c, b, d, c); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setIndex(idx);
+  F.liq = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })); F.liq.frustumCulled = false; grp.add(F.liq);
+  const bg = new THREE.SphereGeometry(1, 8, 6), bm = new THREE.MeshBasicMaterial({ color: 0xc8ffd6, transparent: true, opacity: 0.85 });
+  for (let i = 0; i < 9; i++) { const m = new THREE.Mesh(bg, bm); m.visible = false; grp.add(m); F.bub.push({ m, i, T: 0.55 + hwHash(i, 1, 9) * 0.75, off: hwHash(i, 2, 9) * 10, cyc: -1, x: 0, z: 0, r: 0.02, g: 0, pop: true }); }
+  const dm = new THREE.MeshBasicMaterial({ color: 0xb8ffc8 }); for (let i = 0; i < 8; i++) { const m = new THREE.Mesh(bg, dm); m.scale.setScalar(0.006); m.visible = false; grp.add(m); F.drop.push({ m, vx: 0, vy: 0, vz: 0, life: 0 }); }
+  const sm = { map: l3HaloTex(), color: 0xdcf0e0, transparent: true, depthWrite: false, opacity: 0 };   // vapori: morbidi, a mescolamento normale
+  for (let i = 0; i < 9; i++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial(sm)); grp.add(sp); F.st.push({ sp, T: 2.3 + hwHash(i, 3, 9) * 1.2, off: hwHash(i, 4, 9) * 10, ph: hwHash(i, 5, 9) * 6.28, dx: (hwHash(i, 6, 9) - 0.5) * 0.14, dz: (hwHash(i, 7, 9) - 0.5) * 0.14 }); }
+  for (let i = 0; i < 5; i++) { const sp = l3Halo(i % 2 ? 0xffc050 : 0xff7a28, 0.2, 0.7); grp.add(sp); F.fire.push({ sp, ph: hwHash(i, 8, 9) * 6.28, k: i, x: (hwHash(i, 9, 9) - 0.5) * 0.13, z: (hwHash(i, 10, 9) - 0.5) * 0.13, y: 0.075 + hwHash(i, 11, 9) * 0.04, s: 0.17 + hwHash(i, 12, 9) * 0.08 }); }
+  for (let i = 0; i < 5; i++) { const sp = l3Halo(0xff9a40, 0.03, 0.9); grp.add(sp); F.emb.push({ sp, off: hwHash(i, 13, 9) * 10, ph: hwHash(i, 14, 9) * 6.28, x: (hwHash(i, 15, 9) - 0.5) * 0.1, T: 1.1 + hwHash(i, 16, 9) * 0.8 }); }
+  return F;
+}
+function l3CauldronStep(F, t, dt) {
+  const geo = F.liq.geometry, P = geo.attributes.position.array, C = geo.attributes.color.array, nv = F.vx.length, hw = (a, b, c) => hwHash(a, b, c);
+  // bolle: crescono, scoppiano, lanciano goccioline
+  for (const b of F.bub) {
+    const c = t / b.T + b.off, cyc = Math.floor(c), u = c - cyc;
+    if (cyc !== b.cyc) { b.cyc = cyc; const a = hw(cyc, b.i, 3) * 6.28, rr = Math.sqrt(hw(cyc, b.i, 4)) * 0.145; b.x = Math.cos(a) * rr; b.z = Math.sin(a) * rr; b.r = 0.014 + hw(cyc, b.i, 5) * 0.03; b.pop = false; }
+    if (u < 0.8) { const gr = Math.sin(u / 0.8 * 1.5708); b.g = gr; b.m.visible = true; b.m.scale.set(b.r * gr, b.r * gr * 0.75, b.r * gr); b.m.position.set(b.x, L3_CY + 0.004 + b.r * gr * 0.35, b.z); }
+    else {
+      b.m.visible = false; b.g = 0;
+      if (!b.pop) { b.pop = true; let n = 0; for (const d of F.drop) { if (d.life > 0 || n >= 3) continue; n++; const a = Math.random() * 6.28; d.life = 0.55 + Math.random() * 0.2; d.m.position.set(b.x, L3_CY + 0.01, b.z); d.vx = Math.cos(a) * 0.22; d.vz = Math.sin(a) * 0.22; d.vy = 0.5 + Math.random() * 0.35; d.m.visible = true; } }
+    }
+  }
+  for (const d of F.drop) { if (d.life <= 0) continue; d.life -= dt; d.vy -= 2.6 * dt; const p = d.m.position; p.x += d.vx * dt; p.y += d.vy * dt; p.z += d.vz * dt; if (d.life <= 0 || p.y < L3_CY) { d.life = 0; d.m.visible = false; } }
+  // superficie: onde che si incrociano, rigonfiamento centrale che respira, gobbe sotto le bolle in crescita; schiuma sui picchi e contro il bordo
+  for (let i = 0; i < nv; i++) {
+    const x = F.vx[i], z = F.vz[i], r = F.vr[i];
+    let h = 0.009 * Math.sin(t * 5.3 + x * 38 + z * 21) + 0.007 * Math.sin(t * 7.1 - z * 44 + x * 13) + 0.005 * Math.sin(t * 9.7 + r * 70) + 0.012 * (1 - r / L3_CR) * (0.5 + 0.5 * Math.sin(t * 3.1));
+    for (const b of F.bub) if (b.g > 0) { const dx = x - b.x, dz = z - b.z; h += b.g * 0.02 * Math.exp(-(dx * dx + dz * dz) / 0.0016); }
+    P[i * 3] = x; P[i * 3 + 1] = L3_CY + h; P[i * 3 + 2] = z;
+    const foam = Math.max(0, Math.min(1, (h - 0.012) / 0.02)) + (r > L3_CR * 0.9 ? 0.25 : 0), k = 0.82 + 0.18 * Math.sin(t * 2.3 + x * 20 + z * 14), f = Math.min(1, foam);
+    C[i * 3] = 0.2 * k + (0.78 - 0.2 * k) * f; C[i * 3 + 1] = 0.72 * k + (1 - 0.72 * k) * f; C[i * 3 + 2] = 0.34 * k + (0.82 - 0.34 * k) * f;
+  }
+  geo.attributes.position.needsUpdate = true; geo.attributes.color.needsUpdate = true;
+  // vapori che salgono, si allargano e svaniscono
+  for (const s of F.st) { const c = t / s.T + s.off, u = c - Math.floor(c); s.sp.position.set(Math.sin(u * 5 + s.ph) * 0.05 + s.dx * u, L3_CY + 0.05 + u * 0.55, Math.cos(u * 4 + s.ph) * 0.05 + s.dz * u); const sc = 0.1 + u * 0.34; s.sp.scale.set(sc, sc, 1); s.sp.material.opacity = 0.3 * Math.pow(Math.sin(u * Math.PI), 1.2); }
+  // fiamme che guizzano e braci che salgono
+  for (const f of F.fire) { const fl = 0.75 + 0.25 * Math.sin(t * (11 + f.k * 2) + f.ph) * Math.sin(t * 5.3 + f.ph * 2); f.sp.scale.set(f.s * fl, f.s * fl * 1.25, 1); f.sp.position.set(f.x + Math.sin(t * 7 + f.ph) * 0.01, f.y + fl * 0.02, f.z); f.sp.material.opacity = 0.55 + 0.35 * fl; }
+  for (const e of F.emb) { const c = t / e.T + e.off, u = c - Math.floor(c); e.sp.position.set(e.x + Math.sin(u * 9 + e.ph) * 0.05, 0.1 + u * 0.5, Math.cos(u * 7 + e.ph) * 0.04); e.sp.material.opacity = (1 - u) * 0.9; e.sp.scale.setScalar(0.02 + 0.01 * (1 - u)); }
+}
+
 // ---------------- il livello ----------------
 function t3Build3() {
   const sc = T3.scene;
@@ -433,7 +770,7 @@ function t3Build3() {
   const root = T3.root = new THREE.Group(); sc.add(root);
   for (const m of [T3.mobs, T3.prj, T3.eprj, T3.pick, T3.prop, T3.bars, T3.deb]) m.clear();
   T3.shards.length = T3.puffs.length = T3.rubs.length = 0; T3.chd = []; T3.torchMats = [];
-  L3.lan = []; L3.wisps = []; L3.pulse = []; L3.water = null; L3.mist = []; L3.grassIM = null;
+  L3.lan = []; L3.wisps = []; L3.pulse = []; L3.water = null; L3.mist = []; L3.cauld = []; L3.chunks = [];
   const fog = new THREE.Color(0.045, 0.1, 0.075);
   sc.fog = new THREE.FogExp2(fog, L3CFG.fog); T3.gl.setClearColor(fog);
   if (!T3.l3col) T3.l3orig = [T3.amb.color.getHex(), T3.hand.color.getHex()];   // i colori di prima, per rimetterli quando si lascia il piano
@@ -442,6 +779,7 @@ function t3Build3() {
   const floorCells = [], liqCells = [];
   for (let i = 0; i < N * N; i++) if (map[i] === 0) (liq[i] ? liqCells : floorCells).push(i);
   const all = floorCells.concat(liqCells), m4 = new THREE.Matrix4();
+  L3.dt = L3CFG.detail * Math.min(1, 650 / Math.max(1, all.length));   // livello grande = meno dettagli per cella, cosi i triangoli restano su un totale ragionevole
   // pavimento di fango, soffitto di chiome
   const mud = l3Plain('mud', () => { const t = l3MudTex(), tx = hwTex(t.cv); return new THREE.MeshStandardMaterial({ map: tx, bumpMap: tx, bumpScale: t.bump, roughness: 0.93, vertexColors: true }); });
   root.add(new THREE.Mesh(l3Terrain(floorCells, liqCells), mud));
@@ -468,11 +806,14 @@ function t3Build3() {
     root.add(im);
   }
   // dettagli: tutto quello che e a colori di vertice finisce in due sole mesh (una che reagisce alle luci, una che brilla da sola)
-  const ML = l3M(), MG = l3M(), cards = { moss: [], grass: [] };
-  try { l3WallDecor(root, ML, MG, cards); } catch (err) { console.error('Decorazioni murali del piano 3 non disponibili:', err); }
-  try { l3Scatter(root, floorCells, ML, MG, cards); } catch (err) { console.error('Dettagli del terreno del piano 3 non disponibili:', err); }
-  if (ML.p.length) root.add(l3Mesh(ML, l3Lit())); if (MG.p.length) root.add(l3Mesh(MG, l3Glow()));
-  l3Cards(root, cards, all);
+  // dettagli: tutto quello che e a colori di vertice finisce in poche mesh per zona da 8x8 celle (luce, due facce, oscillanti, brillanti)
+  const CH = l3Chunks();
+  try { l3WallDecor(root, CH); } catch (err) { console.error('Decorazioni murali del piano 3 non disponibili:', err); }
+  try { l3Trees(CH, trunks); } catch (err) { console.error('Alberi del piano 3 non disponibili:', err); }
+  try { l3Canopy(CH, all); } catch (err) { console.error('Chioma del piano 3 non disponibile:', err); }
+  try { l3Scatter(root, floorCells, CH); } catch (err) { console.error('Dettagli del terreno del piano 3 non disponibili:', err); }
+  try { l3Pond(root, CH, liqCells, floorCells); } catch (err) { console.error('Piante dello stagno del piano 3 non disponibili:', err); }
+  l3Flush(root, CH);
   try { l3Water(root, liqCells, floorCells); } catch (err) { console.error('Acqua del piano 3 non disponibile:', err); }
   try { l3Wisps(root, liqCells, floorCells); } catch (err) { console.error('Lucciole del piano 3 non disponibili:', err); }
   // lampade appese: la luce sta sotto la lanterna
@@ -490,29 +831,6 @@ function t3Build3() {
   }
 }
 
-// carte con trasparenza (muschio che pende, ciuffi d'erba), una chiamata di disegno ciascuna
-function l3Cards(root, cards, all) {
-  const col = new THREE.Color(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s = new THREE.Vector3(), m4 = new THREE.Matrix4();
-  if (cards.moss.length) {   // più tende staccate dai muri, appese anche in mezzo alle stanze
-    const R = hwRng(9101), cnt = Math.min(60, all.length >> 2);
-    for (let k = 0; k < cnt; k++) { const c = all[(R() * all.length) | 0], x = (c % N) + 0.2 + R() * 0.6, z = ((c / N) | 0) + 0.2 + R() * 0.6, w = 0.4 + R() * 0.4, h = 0.25 + R() * 0.45, ry = R() * 3.14; cards.moss.push({ p: [x, 1.12, z], yaw: ry, w, h }, { p: [x, 1.12, z], yaw: ry + 1.5708, w, h }); }
-  }
-  const mm = new THREE.MeshStandardMaterial({ map: L3.tex.moss || (L3.tex.moss = new THREE.CanvasTexture(l3MossTex())), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 1 });
-  if (cards.moss.length) {
-    const g = new THREE.PlaneGeometry(1, 1); g.translate(0, -0.5, 0);   // il bordo alto sta sul punto di aggancio
-    const im = new THREE.InstancedMesh(g, mm, cards.moss.length);
-    cards.moss.forEach((c, i) => { e.set(0, c.yaw, 0); q.setFromEuler(e); m4.compose(v.set(c.p[0], c.p[1], c.p[2]), q, s.set(c.w, c.h, 1)); im.setMatrixAt(i, m4); col.setRGB(0.75 + 0.5 * hwHash(i, 3, 1), 0.85 + 0.35 * hwHash(i, 4, 1), 0.7 + 0.3 * hwHash(i, 5, 1)); im.setColorAt(i, col); });
-    root.add(im);
-  }
-  if (cards.grass.length) {
-    const g = new THREE.PlaneGeometry(1, 1); g.translate(0, 0.5, 0);
-    const gm = new THREE.MeshStandardMaterial({ map: L3.tex.grass || (L3.tex.grass = new THREE.CanvasTexture(l3GrassTex())), alphaTest: 0.4, side: THREE.DoubleSide, roughness: 1 });
-    const im = new THREE.InstancedMesh(g, gm, cards.grass.length);
-    cards.grass.forEach((c, i) => { e.set(0, c.ry, 0); q.setFromEuler(e); m4.compose(v.set(c.x, 0, c.z), q, s.set(c.w, c.h, 1)); im.setMatrixAt(i, m4); col.setRGB(c.t, c.t * 1.05, c.t * 0.85); im.setColorAt(i, col); });
-    root.add(im); L3.grassIM = im;
-  }
-}
-
 /* ======================================================================
    CASTEDDISH - Piano 3: la strega in 3D
    Gobba, naso adunco, cappello a punta storto, capelli stopposi, veste a brandelli, bastone con l'orbo luminoso (5 forme di bastone,
@@ -525,7 +843,7 @@ const L3_WHAT = [[34, 18, 48], [22, 42, 26], [20, 32, 60], [60, 16, 20], [60, 46
 const L3_WSKIN = [[112, 150, 94], [100, 146, 96], [118, 150, 104], [124, 146, 90], [130, 150, 96], [110, 140, 82], [96, 148, 120], [126, 144, 110]];   // pelle verdastra
 function l3WitchLights() {   // due luci per gli orbi delle streghe piu vicine: si creano una volta sola e restano nella scena
   if (T3.wl || !T3.scene) return;
-  T3.wl = [0, 1].map(() => { const l = new THREE.PointLight(0xe060ff, 0, 5.5, 1.7); T3.scene.add(l); return l; });
+  T3.wl = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xe060ff, 0, 5.5, 1.7); T3.scene.add(l); return l; });   // le prime due per gli orbi delle streghe, la terza per il fuoco del calderone piu vicino
 }
 function l3SkinMat() { return L3.mats.skin || (L3.mats.skin = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.02 })); }
 function l3LitD() { return L3.mats.litD || (L3.mats.litD = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.02, side: THREE.DoubleSide })); }
@@ -743,13 +1061,17 @@ function l3PropBuild(B, n, v) {
     B.box('wood', [0.03, 0.16, 0.26], [-0.36, 0.13, 0], L3_BK); B.box('wood', [0.04, 0.03, 0.28], [0.02, 0.19, 0], L3_BKD);
     B.seg('wood', [-0.15, 0.2, -0.08], [0.3, 0.07, 0.32], 0.012, 0.012, '#7a6244', 5); B.box('wood', [0.1, 0.01, 0.045], [0.33, 0.05, 0.34], '#7a6244', { r: [0, -0.6, 0] });
     moss(0.1, 0.07, 0.04, 0.2, 0.015, 0.09); moss(-0.2, 0.22, 0.13, 0.12, 0.02, 0.02);
-  } else if (n === 'cauldron') {
-    for (let i = 0; i < 3; i++) { const a = i * 2.094 + 0.5, c = Math.cos(a), s = Math.sin(a); B.seg('iron', [c * 0.1, 0.12, s * 0.1], [c * 0.17, 0, s * 0.17], 0.018, 0.014, '#2a2a2a', 5); }
-    B.lat('iron', [[0.0, 0.0], [0.13, 0.0], [0.2, 0.07], [0.22, 0.18], [0.2, 0.26], [0.19, 0.28]], [0, 0.1, 0], '#2e2e30', { w: 14 });
-    B.tor('iron', [0.19, 0.014, 5, 16], [0, 0.38, 0], '#3a3a3c', { r: [1.5708, 0, 0] }); B.cyl('glow', [0.185, 0.185, 0.01, 14], [0, 0.36, 0], '#3acc60', { ao: false });
-    for (let i = 0; i < 4; i++) B.sph('glow', [0.02, 0.02, 0.02], [(R() - 0.5) * 0.24, 0.37, (R() - 0.5) * 0.24], '#a8ffc0', { w: 5, h: 4 });
-    B.cone('flame', [0.08, 0.14, 6], [0, 0.07, 0], '#ff7a20', { ao: false }); B.cone('flame', [0.04, 0.1, 5], [0, 0.07, 0], '#ffd070', { ao: false });
-    for (const a of [0.6, 2.2]) B.cyl('wood', [0.02, 0.02, 0.22, 5], [0, 0.03, 0], L3_BKD, { r: [0, a, 1.5708] });
+  } else if (n === 'cauldron') {   // il liquido, le bolle, i vapori e le fiamme sono animati a parte (l3CauldronFx): qui solo il ferro, la legna e la brace
+    for (let i = 0; i < 3; i++) { const a = i * 2.094 + 0.5, c = Math.cos(a), s = Math.sin(a); B.seg('iron', [c * 0.1, 0.12, s * 0.1], [c * 0.17, 0, s * 0.17], 0.018, 0.014, '#2a2a2a', 5); B.sph('iron', [0.026, 0.012, 0.026], [c * 0.17, 0.006, s * 0.17], '#222', { w: 6, h: 4 }); }
+    B.lat('iron', [[0.0, 0.0], [0.13, 0.0], [0.2, 0.07], [0.22, 0.18], [0.2, 0.26], [0.19, 0.28]], [0, 0.1, 0], '#2e2e30', { w: 16 });
+    B.tor('iron', [0.19, 0.014, 5, 18], [0, 0.38, 0], '#3a3a3c', { r: [1.5708, 0, 0] }); B.tor('iron', [0.221, 0.01, 4, 18], [0, 0.22, 0], '#38383a', { r: [1.5708, 0, 0] });
+    for (let i = 0; i < 12; i++) { const a = i / 12 * 6.2832; B.sph('iron', [0.009, 0.009, 0.009], [Math.cos(a) * 0.2, 0.355, Math.sin(a) * 0.2], '#4a4a4c', { w: 4, h: 3 }); }   // ribattini sotto l'orlo
+    for (const sg of [-1, 1]) { B.tor('iron', [0.026, 0.007, 4, 8], [sg * 0.222, 0.3, 0], '#3a3a3c', { r: [0, 0, 0] }); B.box('iron', [0.02, 0.03, 0.02], [sg * 0.208, 0.3, 0], '#34343a'); }   // anse
+    B.tor('iron', [0.222, 0.007, 4, 16, 3.1416], [0, 0.3, 0], '#3a3a3c', { r: [0, 0, 0] });   // manico ad arco
+    B.cyl('iron', [0.19, 0.19, 0.004, 14], [0, 0.346, 0], '#0a0c0a', { ao: false });   // il fondo scuro che si intravede sotto il liquido
+    B.cyl('iron', [0.15, 0.17, 0.012, 12], [0, 0.006, 0], '#1a1a18', { ao: false });   // cenere
+    for (const a of [0.6, 2.2, 3.9]) B.cyl('wood', [0.02, 0.022, 0.24, 6], [0, 0.03, 0], L3_BKD, { r: [0, a, 1.5708] });
+    for (let i = 0; i < 9; i++) { const a = i / 9 * 6.2832 + R(), d = 0.03 + R() * 0.1; B.sph('glow', [0.015 + R() * 0.01, 0.01, 0.015 + R() * 0.01], [Math.cos(a) * d, 0.02 + R() * 0.02, Math.sin(a) * d], R() < 0.5 ? '#c4491a' : '#8a2a10', { w: 5, h: 3 }); }   // brace
   } else if (n === 'ribs') {
     B.seg('bone', [-0.3, 0.03, 0], [0.3, 0.03, 0], 0.02, 0.02, '#d8cdb0', 6);
     for (let i = 0; i < 7; i++) if (i !== 4 || v !== 1) B.tor('bone', [0.14 - Math.abs(i - 3) * 0.012, 0.014, 5, 14, 3.14], [-0.25 + i * 0.09, 0.03, 0], '#e0d6b8', { r: [0, 1.5708, 0] });
@@ -828,13 +1150,14 @@ function l3PropBuild(B, n, v) {
     }
   } else { B.box('wood', [0.2, 0.2, 0.2], [0, 0.1, 0], L3_BK); }   // un arredo non previsto: una cassetta di legno, cosi non manca mai
 }
-const L3_HALO = { cauldron: [0x66ff99, 0.9, 0.42, 0.4] };   // arredi che brillano: [colore, grandezza, opacita, altezza]
+const L3_HALO = { cauldron: [0x66ff99, 1.1, 0.4, 0.42] };   // arredi che brillano: [colore, grandezza, opacita, altezza]
 function t3Props3(q) {
   if (q.type === 'crate' || q.type === 'chest' || q.type === 'xbarrel') return t3Props(q);
   const n = q.type === 'deco' ? ((DECOR[3][q.k] && DECOR[3][q.k].n) || 'stump') : q.type, hs = Math.abs(Math.floor(q.x * 7.3 + q.y * 11.1)), g = new THREE.Group(), v = hs % 3, key = 'l3_' + n + '#' + v;
   for (const p of t3PropGeo(key, B => l3PropBuild(B, n, v))) g.add(new THREE.Mesh(p.g, p.m));
   g.userData.brk = key; g.userData.nm = key;
   const hl = L3_HALO[n]; if (hl) { const sp = l3Halo(hl[0], hl[1], hl[2]); sp.position.set(0, hl[3], 0); g.add(sp); L3.pulse.push({ sp, op: hl[2], sd: hs, sp0: hl[1] }); }
+  if (n === 'cauldron') L3.cauld.push(l3CauldronFx(g));   // liquido che bolle, vapori, fiamme: si animano in t3Sync3
   if (q.flip) g.rotation.y = Math.PI; g.rotation.y += (q.x * 7.3 + q.y * 3.1) % 1.2;
   return g;
 }
@@ -900,6 +1223,17 @@ function l3Restore() {   // si lascia il piano 3: le luci tornano com'erano e qu
 }
 function t3Sync3() {
   const t = tNow, px = player.x, py = player.y, pk = powerK, vec = T3.l3v || (T3.l3v = new THREE.Vector3());
+  if (L3.swayU) L3.swayU.value = t;   // il vento dei rampicanti appesi
+  for (const c of L3.chunks) { const v = (c.x - px) ** 2 + (c.z - py) ** 2 < 484; if (v !== c.vis) { c.vis = v; for (const m of c.ms) m.visible = v; } }   // le zone oltre 22 celle non si disegnano (la nebbia le nasconde comunque)
+  // calderoni: solo entro 15 celle si anima il liquido; il piu vicino (entro 10) da' anche la luce del fuoco
+  let bestC = null, bd = 1e9;
+  for (let i = L3.cauld.length - 1; i >= 0; i--) {
+    const F = L3.cauld[i]; if (!F.g.parent) { L3.cauld.splice(i, 1); continue; }
+    if (!F.g.visible) continue; const d2 = (F.g.position.x - px) ** 2 + (F.g.position.z - py) ** 2;
+    if (d2 > 225) { F.grp.visible = false; continue; } F.grp.visible = true; l3CauldronStep(F, t + F.t0, Math.min(0.05, T3.dt || 0.016));
+    if (d2 < bd) { bd = d2; bestC = F; }
+  }
+  if (T3.wl && T3.wl[2]) { const l = T3.wl[2]; if (bestC && bd < 100) { l.position.set(bestC.g.position.x, 0.3, bestC.g.position.z); l.color.setRGB(1, 0.66, 0.32); l.intensity = 1.5 * pk * (0.78 + 0.22 * Math.sin(t * 13) * Math.sin(t * 5.1) + 0.1 * Math.sin(t * 29)); } else l.intensity = 0; }
   for (const l of L3.lan) { const d2 = (l.sp.position.x - px) ** 2 + (l.sp.position.z - py) ** 2; l.sp.visible = d2 < 400; if (!l.sp.visible) continue; l.sp.material.opacity = l.op * (0.78 + 0.22 * Math.sin(t * 13 + l.sd) * Math.sin(t * 7.1 + l.sd * 1.7)) * (0.3 + 0.7 * pk); }
   for (const l of L3.pulse) { const f = 0.7 + 0.3 * Math.sin(t * 1.6 + l.sd); l.sp.material.opacity = l.op * f; l.sp.scale.setScalar(l.sp0 * (0.92 + 0.12 * f)); }
   for (const w of L3.wisps) {

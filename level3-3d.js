@@ -285,6 +285,7 @@ function l3Halo(col, sc, op) {   // alone luminoso (lanterne, orbi, lucciole)
    E solo estetica: la griglia di gioco non cambia.
    ====================================================================== */
 const l3Open = (x, y) => x >= 0 && y >= 0 && x < N && y < N && map[y * N + x] === 0;
+const l3IsTrunk = (x, y) => x >= 0 && y >= 0 && x < N && y < N && map[y * N + x] === 2 && l3Open(x + 1, y) && l3Open(x - 1, y) && l3Open(x, y + 1) && l3Open(x, y - 1);   // pilastro isolato = tronco d'albero tondo
 const l3Cell = (x, y) => (x >= 0 && y >= 0 && x < N && y < N) ? map[y * N + x] : 1;
 function l3Corner(vx, vz) { let n = 0; for (let a = -1; a <= 0; a++) for (let b = -1; b <= 0; b++) if (l3Cell(vx + a, vz + b) !== 0) n++; return n; }   // quanti dei 4 quadretti attorno al vertice sono muri (ombra negli angoli)
 const l3Geo = () => ({ p: [], n: [], u: [], c: [], i: [] });
@@ -627,7 +628,7 @@ const l3Mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, 
 function l3WallDecor(root, CH) {
   const DT = L3.dt, torchAt = new Map(); for (const q of torches) if (q.k === undefined) torchAt.set((q.y | 0) * N + (q.x | 0), q);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const t = map[y * N + x]; if (t === 0 || t === 5) continue;
+    const t = map[y * N + x]; if (t === 0 || t === 5 || l3IsTrunk(x, y)) continue;   // i tronchi hanno le loro radici, rami e foglie (l3Trees): i dettagli da muro sulle facce quadrate resterebbero a mezz'aria
     for (let d = 0; d < 4; d++) {
       if (!l3Open(x + L3D[d][0], y + L3D[d][1])) continue;
       const B = CH.get(x, y), ML = B.ML, MG = B.MG, F = l3Frame(x, y, d), R = hwRng((x * 7919 + y * 104729 + d * 31) | 0), h = R();
@@ -664,12 +665,22 @@ function l3Trees(CH, trunks) {
   for (let q = 0; q < trunks.length; q += 2) {
     const x = trunks[q], z = trunks[q + 1], cx = x + 0.5, cz = z + 0.5, R = hwRng((x * 3571 + z * 7919 + 77) | 0), k = 0.92 + hwHash(x, z, 14) * 0.16, B = CH.get(x, z), ML = B.ML;
     const at = (a, r, y) => [cx + Math.cos(a) * r, y, cz + Math.sin(a) * r];
-    const nr = 3 + Math.round((1 + R() * 2.5) * Math.sqrt(DT));
+    const nr = 5 + Math.round(R() * 2.5 * Math.sqrt(DT));
     for (let i = 0; i < nr; i++) {   // radici: scendono dal tronco e strisciano sul terreno, con una biforcazione sottile
       const a = i / nr * 6.28 + R() * 0.5, r0 = l3TrR(0.25) * k, wig = (R() - 0.5) * 0.4, ln = 0.18 + R() * 0.15;
       l3Tube(ML, l3Spline([at(a, r0 * 0.85, 0.3), at(a + wig * 0.2, r0 + 0.07, 0.1), at(a + wig * 0.6, r0 + 0.07 + ln * 0.6, 0.035), at(a + wig, r0 + 0.07 + ln, 0.008)], 2), 0.07 * k, 0.012, 5, R() < 0.5 ? L3_BARK : L3_BARKD, false);
       if (R() < 0.45 * DT) l3Tube(ML, l3Spline([at(a + wig * 0.4, r0 + 0.1, 0.07), at(a + wig * 0.4 + 0.25, r0 + 0.2, 0.03), at(a + wig * 0.4 + 0.45, r0 + 0.32, 0.008)], 2), 0.02, 0.005, 4, L3_BARKD, false);
       if (R() < 0.5) l3Ell(ML, at(a, r0 + 0.06 + R() * 0.1, 0.03), [0.09, 0.03, 0.07], L3_MOSS[(R() * 3) | 0], 5);   // muschio dove la radice entra nel terreno
+    }
+    for (let i = 0; i < 6; i++) { const a = R() * 6.28, p = at(a, 0.4 + R() * 0.3, 0.007), a2 = R() * 6.28; l3Leaf(B.MD, p, [Math.cos(a2), 0, Math.sin(a2)], [0, 1, 0], 0.06 + R() * 0.03, 0.03, R() < 0.5 ? l3K(110, 84, 40) : l3K(70, 92, 34), 0.012); }   // foglie a terra attorno alla base
+    const nc = Math.max(6, Math.round(10 * Math.sqrt(DT)));
+    for (let i = 0; i < nc; i++) {   // collare di fogliame dove il tronco entra nella chioma: ciuffi su rametti che si irradiano
+      const a = i / nc * 6.28 + R() * 0.5, y1 = 0.98 + R() * 0.1, r1 = l3TrR(y1) * k, e = at(a + (R() - 0.5) * 0.3, r1 + 0.18 + R() * 0.2, 1.04 + R() * 0.07);
+      l3Tube(ML, l3Spline([at(a, r1 * 0.95, y1), l3Mix(at(a, r1, y1), e, 0.5), e], 2), 0.02, 0.006, 4, L3_BARKD, false); l3LeafCluster(B.MV, R, e, 6, 0.065);
+    }
+    for (let i = 0; i < 14; i++) {   // e una gonna di foglie grandi che scende dal soffitto attorno al fusto, cosi la giunzione non si vede
+      const a = i / 14 * 6.28 + R() * 0.3, p = at(a, l3TrR(1.1) * k + 0.02 + R() * 0.08, 1.11), d = l3Nrm([Math.cos(a) * 0.8, -0.55 - R() * 0.3, Math.sin(a) * 0.8]), L = 0.11 + R() * 0.07;
+      l3Leaf(B.MV, p, d, l3PerpUp(d), L, L * 0.45, L3_LEAF[(R() * L3_LEAF.length) | 0], L * 0.25);
     }
     for (let i = 0; i < 2; i++) { const a = R() * 6.28, y = 0.25 + R() * 0.65, s = 0.06 + R() * 0.03; l3Ell(ML, at(a, l3TrR(y) * k * 0.97, y), [s, s * 1.1, s], l3Mul(L3_BARKD, 1 + R() * 0.3), 5); }   // nodi nella corteccia
     if (R() < 0.45 * DT) {   // cavita nel tronco con il bordo di corteccia
@@ -853,14 +864,15 @@ function t3Build3() {
   l3WitchLights();
   const floorCells = [], liqCells = [];
   for (let i = 0; i < N * N; i++) if (map[i] === 0) (liq[i] ? liqCells : floorCells).push(i);
-  const all = floorCells.concat(liqCells), m4 = new THREE.Matrix4();
+  const all = floorCells.concat(liqCells), m4 = new THREE.Matrix4(), trunkCells = [];
+  for (let i = 0; i < N * N; i++) if (map[i] === 2 && l3IsTrunk(i % N, (i / N) | 0)) trunkCells.push(i);   // la cella di un tronco ha comunque terra sotto e chioma sopra, cosi nessuno vede attraverso
   L3.dt = L3CFG.detail * Math.min(1, 650 / Math.max(1, all.length));   // livello grande = meno dettagli per cella, cosi i triangoli restano su un totale ragionevole
   // pavimento di fango, soffitto di chiome
   const mudNew = l3TexSet('mud') ? l3Plain('mudp', () => l3PbrMat('mud', { vertexColors: true })) : null;   // fango PBR da 1024 (si ripete ogni 8 celle) oppure quello procedurale di prima
   const mud = mudNew || l3Plain('mud', () => { const t = l3MudTex(), tx = hwTex(t.cv); return new THREE.MeshStandardMaterial({ map: tx, bumpMap: tx, bumpScale: t.bump, roughness: 0.93, vertexColors: true }); });
-  root.add(new THREE.Mesh(l3Terrain(floorCells, liqCells, mudNew ? 0.125 : 0.25), mud));
+  root.add(new THREE.Mesh(l3Terrain(floorCells.concat(trunkCells), liqCells, mudNew ? 0.125 : 0.25), mud));
   const can = l3Plain('canopy', () => new THREE.MeshBasicMaterial({ map: hwTex(l3CanopyTex()), color: 0xcadccf, vertexColors: true }));
-  root.add(new THREE.Mesh(l3Surf(all, 1.12, false, 0.2, [1, 1, 1], 0.28), can));
+  root.add(new THREE.Mesh(l3Surf(all.concat(trunkCells), 1.12, false, 0.2, [1, 1, 1], 0.28), can));
   // muri: solo quelli che toccano uno spazio libero; i pilastri isolati diventano tronchi
   const touch = (x, y) => l3Open(x + 1, y) || l3Open(x - 1, y) || l3Open(x, y + 1) || l3Open(x, y - 1);
   T3.wbox = T3.wbox || (() => { const g = t3Box(1, 6, 1), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * 6); return g; })();   // muro alto 6, texture ripetuta ogni unita
@@ -868,7 +880,7 @@ function t3Build3() {
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const t = map[y * N + x]; if (t === 0 || !touch(x, y)) continue;
     if (t === 5) { doors.push(x, y); continue; }
-    if (t === 2 && l3Open(x + 1, y) && l3Open(x - 1, y) && l3Open(x, y + 1) && l3Open(x, y - 1)) { trunks.push(x, y); continue; }
+    if (l3IsTrunk(x, y)) { trunks.push(x, y); continue; }
     const mat = l3WallMatFor(t, x, y); let l = grp.get(mat); if (!l) grp.set(mat, l = []); l.push(x, y);
   }
   for (const [mat, list] of grp) { const im = new THREE.InstancedMesh(T3.wbox, mat, list.length / 2); for (let i = 0; i < list.length; i += 2) { m4.setPosition(list[i] + 0.5, 1, list[i + 1] + 0.5); im.setMatrixAt(i / 2, m4); } root.add(im); }

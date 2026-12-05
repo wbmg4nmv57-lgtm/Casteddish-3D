@@ -152,8 +152,38 @@ function l3Mat(key, make, o) {
   }
   return m;
 }
-const l3StoneMat = (v) => l3Mat('st' + v, () => l3StoneTex(v));
-const l3BarkMat = (v) => l3Mat('bk' + v, () => l3BarkTex(v));
+// ---------------- texture PBR dal file level3-textures.js: colore, rilievo (da cui si calcolano le normali) e lucidita ----------------
+// Ogni materiale ha tre JPEG. Appena il browser li ha decodificati la texture si aggiorna da sola; nel frattempo c'e un segnaposto del colore medio.
+function l3TexSet(name) {
+  if (L3.tex[name] !== undefined) return L3.tex[name];
+  const D = (typeof L3_TEX !== 'undefined') ? L3_TEX[name] : null;
+  if (!D || typeof Image === 'undefined') return (L3.tex[name] = null);
+  const ph = (r, g, b) => { const c = document.createElement('canvas'); c.width = c.height = 4; const x = c.getContext('2d'); x.fillStyle = 'rgb(' + ((r * 255) | 0) + ',' + ((g * 255) | 0) + ',' + ((b * 255) | 0) + ')'; x.fillRect(0, 0, 4, 4); return c; };
+  const mkT = (canvas) => { const t = new THREE.Texture(canvas); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.needsUpdate = true; return t; };
+  const T = { map: mkT(ph(D.m[0], D.m[1], D.m[2])), normal: mkT(ph(0.5, 0.5, 1)), rough: mkT(ph(0.9, 0.9, 0.9)) };
+  const load = (b64, cb) => { const img = new Image(); img.onload = () => { try { cb(img); } catch (e) { console.error('Texture del piano 3:', e); } }; img.src = 'data:image/jpeg;base64,' + b64; };
+  load(D.c, (img) => { T.map.image = img; T.map.needsUpdate = true; });
+  load(D.r, (img) => { T.rough.image = img; T.rough.needsUpdate = true; });
+  load(D.h, (img) => {   // mappa delle normali dal rilievo (differenze centrali, con giro attorno ai bordi: la texture si ripete senza giunture)
+    const n = D.n, cv = document.createElement('canvas'); cv.width = cv.height = n; const g = cv.getContext('2d'); g.drawImage(img, 0, 0, n, n);
+    const src = g.getImageData(0, 0, n, n).data, out = g.createImageData(n, n), o = out.data, k = D.s * n / 512 * 0.5 / 255;
+    for (let y = 0; y < n; y++) {
+      const y0 = ((y - 1 + n) % n) * n, y1 = ((y + 1) % n) * n, yc = y * n;
+      for (let x = 0; x < n; x++) {
+        const x0 = (x - 1 + n) % n, x1 = (x + 1) % n, gx = (src[(yc + x1) * 4] - src[(yc + x0) * 4]) * k, gy = (src[(y1 + x) * 4] - src[(y0 + x) * 4]) * k, il = 1 / Math.sqrt(gx * gx + gy * gy + 1), i = (yc + x) * 4;
+        o[i] = (-gx * il * 0.5 + 0.5) * 255; o[i + 1] = (gy * il * 0.5 + 0.5) * 255; o[i + 2] = (il * 0.5 + 0.5) * 255; o[i + 3] = 255;
+      }
+    }
+    g.putImageData(out, 0, 0); T.normal.image = cv; T.normal.needsUpdate = true;
+  });
+  return (L3.tex[name] = T);
+}
+function l3PbrMat(name, o) {
+  const T = l3TexSet(name); if (!T) return null;
+  return new THREE.MeshStandardMaterial(Object.assign({ map: T.map, normalMap: T.normal, roughnessMap: T.rough, roughness: 1, metalness: 0, normalScale: new THREE.Vector2(1.1, 1.1) }, o || {}));
+}
+function l3StoneMat(v) { const k = 'st' + v; return L3.mats[k] || (L3.mats[k] = l3PbrMat('stone' + (v % 3)) || l3Mat(k, () => l3StoneTex(v))); }
+function l3BarkMat(v) { const k = 'bk' + v; return L3.mats[k] || (L3.mats[k] = l3PbrMat('bark' + (v % 2)) || l3Mat(k, () => l3BarkTex(v))); }
 function l3Plain(key, make) { return L3.mats[key] || (L3.mats[key] = make()); }
 
 /* ======================================================================
@@ -281,8 +311,8 @@ function l3Surf(cells, y, up, us, base, ao) {
   return l3GeoOf(G);
 }
 // terreno: fango, e il fondo delle pozze piu in basso con le sponde
-function l3Terrain(floorCells, liqCells) {
-  const G = l3Geo(), us = 0.25, DEP = 0.08;
+function l3Terrain(floorCells, liqCells, us) {
+  us = us || 0.25; const G = l3Geo(), DEP = 0.08;
   const col = (vx, vz, base) => { const k = (0.8 + 0.42 * hwHash(vx, vz, 5)) * (1 - 0.15 * l3Corner(vx, vz)); return [k * base[0], k * base[1], k * base[2]]; };
   const cellQ = (ci, y, base) => { const x = ci % N, z = (ci / N) | 0, vs = [[x, z], [x, z + 1], [x + 1, z + 1], [x + 1, z]]; l3Quad(G, vs.map(v => [v[0], y, v[1]]), [0, 1, 0], vs.map(v => [v[0] * us, v[1] * us]), vs.map(v => col(v[0], v[1], base))); };
   for (const ci of floorCells) cellQ(ci, 0, [1, 1, 0.95]);
@@ -340,10 +370,55 @@ function l3Water(root, liqCells, floorCells) {
   if (!liqCells.length) return;
   const wm = new THREE.MeshStandardMaterial({ map: L3.tex.water || (L3.tex.water = hwTex(l3WaterTex().cv)), color: 0xd0f0d8, transparent: true, opacity: 0.84, roughness: 0.12, metalness: 0.3, depthWrite: false });
   const w = new THREE.Mesh(l3Surf(liqCells, -0.02, true, 0.25, [1, 1, 1], 0.04), wm); w.renderOrder = 2; root.add(w); L3.water = wm;
-  const mt = L3.tex.mist || (L3.tex.mist = l3MistTex()), mt2 = L3.tex.mist2 || (L3.tex.mist2 = mt.clone());
-  mt2.needsUpdate = true; const mm = new THREE.MeshBasicMaterial({ map: mt, color: 0xb8e0c8, transparent: true, opacity: 0.3, depthWrite: false }), mm2 = new THREE.MeshBasicMaterial({ map: mt2, color: 0xb8e0c8, transparent: true, opacity: 0.18, depthWrite: false });
-  const near = new Set(liqCells); for (const c of liqCells) for (const d of L3D) { const x = (c % N) + d[0], z = ((c / N) | 0) + d[1]; if (l3Open(x, z)) near.add(z * N + x); }
-  const m1 = new THREE.Mesh(l3Surf([...near], 0.05, true, 0.16, [1, 1, 1], 0), mm), m2 = new THREE.Mesh(l3Surf([...near], 0.2, true, 0.11, [1, 1, 1], 0), mm2); m1.renderOrder = m2.renderOrder = 3; root.add(m1, m2); L3.mist = [mm, mm2];
+  l3PondFog(root, liqCells);   // nebbia volumetrica sulle pozze
+}
+/* ======================================================================
+   CASTEDDISH - Piano 3: nebbia volumetrica sulle zone con acqua ferma
+   Tre ingredienti, tutti senza shader speciali: (1) sei fogli di foschia sovrapposti a quote diverse (da 3 a 47 cm), ognuno con la sua
+   texture che scorre in una direzione diversa e con un bordo che sfuma verso l'asciutto: guardando in orizzontale si vedono come strati di
+   nebbia con profondita vera (parallasse mentre ti muovi); (2) nuvolette morbide, grandi, che si spostano e girano piano sopra le pozze e
+   si dissolvono quando ti ci avvicini troppo; (3) la nebbia generale del livello si infittisce e vira verso il verde pallido mentre
+   il giocatore cammina nella zona umida. Nebbia e nuvolette si possono ridurre con L3CFG.detail.
+   ====================================================================== */
+function l3PuffTex() {
+  if (L3.tex.puff) return L3.tex.puff;
+  const S = 128, cv = document.createElement('canvas'); cv.width = cv.height = S; const g = cv.getContext('2d'), im = g.createImageData(S, S), R = hwRng(8501), f = hwFbm(R, S, 4), f2 = hwNoise(R, 9, 9, S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const i = y * S + x, dx = (x - S / 2) / (S / 2), dy = (y - S / 2) / (S / 2), r = Math.sqrt(dx * dx + dy * dy), a = (1 - hwSs(0.3, 1.0, r)) * (0.4 + 0.95 * (f[i] * 0.6 + f2[i] * 0.4));
+    im.data[i * 4] = 205; im.data[i * 4 + 1] = 230; im.data[i * 4 + 2] = 214; im.data[i * 4 + 3] = Math.max(0, Math.min(1, a)) * 255;
+  }
+  g.putImageData(im, 0, 0); return L3.tex.puff = new THREE.CanvasTexture(cv);
+}
+// distanza (in celle) dalla pozza piu vicina, trasformata in intensita 0..1 e un po' ammorbidita
+function l3FogGrid(liqCells) {
+  const G = new Float32Array(N * N).fill(99), q = [], R0 = 3.6;
+  for (const c of liqCells) { G[c] = 0; q.push(c); }
+  for (let h = 0; h < q.length; h++) { const c = q[h], x = c % N, z = (c / N) | 0; for (const d of L3D) { const nx = x + d[0], nz = z + d[1]; if (!l3Open(nx, nz)) continue; const k = nz * N + nx, nd = G[c] + 1; if (nd < G[k] && nd <= R0) { G[k] = nd; q.push(k); } } }
+  const F = new Float32Array(N * N); for (let i = 0; i < N * N; i++) F[i] = G[i] > R0 ? 0 : Math.pow(Math.max(0, 1 - G[i] / R0), 1.2);
+  const B = new Float32Array(N * N); for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) { if (!l3Open(x, z)) continue; let a = F[z * N + x] * 4, w = 4; for (const d of L3D) { if (l3Open(x + d[0], z + d[1])) { a += F[(z + d[1]) * N + x + d[0]]; w++; } } B[z * N + x] = a / w; }
+  return B;
+}
+function l3MistSheet(cells, F, y, us) {
+  const G = l3Geo(), cf = (vx, vz) => { let m = 0; for (let a = -1; a <= 0; a++) for (let b = -1; b <= 0; b++) { const x = vx + a, z = vz + b; if (l3Open(x, z)) m = Math.max(m, F[z * N + x]); } return m; };
+  for (const ci of cells) { const x = ci % N, z = (ci / N) | 0, vs = [[x, z], [x, z + 1], [x + 1, z + 1], [x + 1, z]]; l3Quad(G, vs.map(v => [v[0], y, v[1]]), [0, 1, 0], vs.map(v => [v[0] * us, v[1] * us]), vs.map(v => { const f = cf(v[0], v[1]); return [f, f, f]; })); }
+  return l3GeoOf(G);
+}
+function l3PondFog(root, liqCells) {
+  const DT = L3.dt, F = L3.fogGrid = l3FogGrid(liqCells), cells = []; L3.fogK = 0; L3.fogLayers = []; L3.puffs = [];
+  for (let i = 0; i < N * N; i++) if (F[i] > 0.02) cells.push(i);
+  if (!cells.length) return;
+  const base = L3.tex.mist || (L3.tex.mist = l3MistTex()), LY = [[0.035, 0.22, 0.16, 0.012, 0.004], [0.09, 0.17, 0.13, -0.008, 0.006], [0.16, 0.13, 0.11, 0.006, -0.009], [0.25, 0.10, 0.14, -0.011, -0.004], [0.35, 0.07, 0.10, 0.004, 0.01], [0.47, 0.05, 0.12, -0.006, -0.007]];
+  for (let k = 0; k < LY.length; k++) {
+    const [y, op, us, vx, vy] = LY[k], tx = k ? base.clone() : base; tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.needsUpdate = true;
+    const mat = new THREE.MeshBasicMaterial({ map: tx, color: new THREE.Color(0.5, 0.72, 0.6), vertexColors: true, transparent: true, opacity: op * (0.5 + 0.5 * Math.min(1, DT + 0.2)), depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    const m = new THREE.Mesh(l3MistSheet(cells, F, y, us), mat); m.renderOrder = 3 + k; root.add(m); L3.fogLayers.push({ mat, y0: y, vx, vy, m });
+  }
+  // nuvolette: un po' di volume vero in mezzo alle zone piu fitte
+  const R = hwRng(9401), dense = cells.filter(c => F[c] > 0.45), pm = new THREE.SpriteMaterial({ map: l3PuffTex(), color: 0xbad8c6, transparent: true, depthWrite: false, opacity: 0 }), np = Math.min(70, Math.round(dense.length * 0.7 * Math.min(1, DT + 0.15)));
+  for (let k = 0; k < np && dense.length; k++) {
+    const c = dense[(R() * dense.length) | 0], sp = new THREE.Sprite(pm.clone()), sz = 0.9 + R() * 0.8, hx = (c % N) + 0.2 + R() * 0.6, hz = ((c / N) | 0) + 0.2 + R() * 0.6, hy = 0.1 + R() * 0.42;
+    sp.scale.set(sz, sz * 0.8, 1); sp.position.set(hx, hy, hz); sp.material.rotation = R() * 6.28; root.add(sp); L3.puffs.push({ sp, hx, hy, hz, ph: R() * 6.28, base: (0.07 + R() * 0.07) * (0.6 + 0.6 * F[c]), spin: (R() - 0.5) * 0.04 });
+  }
 }
 function l3Wisps(root, liqCells, floorCells) {
   const R = hwRng(9001), N0 = L3CFG.wisps, pool = liqCells.length ? liqCells.concat(floorCells.filter((c, i) => i % 6 === 0)) : floorCells;
@@ -770,7 +845,7 @@ function t3Build3() {
   const root = T3.root = new THREE.Group(); sc.add(root);
   for (const m of [T3.mobs, T3.prj, T3.eprj, T3.pick, T3.prop, T3.bars, T3.deb]) m.clear();
   T3.shards.length = T3.puffs.length = T3.rubs.length = 0; T3.chd = []; T3.torchMats = [];
-  L3.lan = []; L3.wisps = []; L3.pulse = []; L3.water = null; L3.mist = []; L3.cauld = []; L3.chunks = [];
+  L3.lan = []; L3.wisps = []; L3.pulse = []; L3.water = null; L3.fogLayers = []; L3.puffs = []; L3.fogGrid = null; L3.fogK = 0; L3.cauld = []; L3.chunks = [];
   const fog = new THREE.Color(0.045, 0.1, 0.075);
   sc.fog = new THREE.FogExp2(fog, L3CFG.fog); T3.gl.setClearColor(fog);
   if (!T3.l3col) T3.l3orig = [T3.amb.color.getHex(), T3.hand.color.getHex()];   // i colori di prima, per rimetterli quando si lascia il piano
@@ -781,8 +856,9 @@ function t3Build3() {
   const all = floorCells.concat(liqCells), m4 = new THREE.Matrix4();
   L3.dt = L3CFG.detail * Math.min(1, 650 / Math.max(1, all.length));   // livello grande = meno dettagli per cella, cosi i triangoli restano su un totale ragionevole
   // pavimento di fango, soffitto di chiome
-  const mud = l3Plain('mud', () => { const t = l3MudTex(), tx = hwTex(t.cv); return new THREE.MeshStandardMaterial({ map: tx, bumpMap: tx, bumpScale: t.bump, roughness: 0.93, vertexColors: true }); });
-  root.add(new THREE.Mesh(l3Terrain(floorCells, liqCells), mud));
+  const mudNew = l3TexSet('mud') ? l3Plain('mudp', () => l3PbrMat('mud', { vertexColors: true })) : null;   // fango PBR da 1024 (si ripete ogni 8 celle) oppure quello procedurale di prima
+  const mud = mudNew || l3Plain('mud', () => { const t = l3MudTex(), tx = hwTex(t.cv); return new THREE.MeshStandardMaterial({ map: tx, bumpMap: tx, bumpScale: t.bump, roughness: 0.93, vertexColors: true }); });
+  root.add(new THREE.Mesh(l3Terrain(floorCells, liqCells, mudNew ? 0.125 : 0.25), mud));
   const can = l3Plain('canopy', () => new THREE.MeshBasicMaterial({ map: hwTex(l3CanopyTex()), color: 0xcadccf, vertexColors: true }));
   root.add(new THREE.Mesh(l3Surf(all, 1.12, false, 0.2, [1, 1, 1], 0.28), can));
   // muri: solo quelli che toccano uno spazio libero; i pilastri isolati diventano tronchi
@@ -1242,7 +1318,18 @@ function t3Sync3() {
     w.sp.material.opacity = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * 2.2 + w.ph * 3));
   }
   if (L3.water && L3.water.map) L3.water.map.offset.set(t * 0.012, t * 0.007);
-  if (L3.mist[0]) { L3.mist[0].map.offset.set(t * 0.01, t * 0.004); L3.mist[1].map.offset.set(-t * 0.007, t * 0.005); }
+  for (const l of L3.fogLayers) { l.mat.map.offset.set(t * l.vx, t * l.vy); l.m.position.y = Math.sin(t * 0.35 + l.y0 * 20) * 0.006; }   // i fogli di foschia scorrono ognuno a modo suo e respirano
+  for (const p of L3.puffs) {   // nuvolette: si spostano e girano piano, svaniscono avvicinandosi alla camera
+    const dx = p.hx - px, dz = p.hz - py, d = Math.sqrt(dx * dx + dz * dz); if (d > 15) { p.sp.visible = false; continue; } p.sp.visible = true;
+    p.sp.position.set(p.hx + Math.sin(t * 0.12 + p.ph) * 0.35, p.hy + Math.sin(t * 0.2 + p.ph) * 0.04, p.hz + Math.cos(t * 0.1 + p.ph * 1.3) * 0.35); p.sp.material.rotation += p.spin * (T3.dt || 0.016);
+    const cf = Math.min(1, Math.max(0, (d - 0.5) / 1.5)); p.sp.material.opacity = p.base * cf * cf * (0.75 + 0.25 * Math.sin(t * 0.3 + p.ph));
+  }
+  if (L3.fogGrid && T3.scene.fog) {   // la nebbia generale si infittisce e verdeggia mentre il giocatore e vicino all'acqua
+    const cx = px - 0.5, cz = py - 0.5, x0 = Math.floor(cx), z0 = Math.floor(cz), fx = cx - x0, fz = cz - z0, G = (x, z) => (x >= 0 && z >= 0 && x < N && z < N) ? L3.fogGrid[z * N + x] : 0;
+    const tg = (G(x0, z0) * (1 - fx) + G(x0 + 1, z0) * fx) * (1 - fz) + (G(x0, z0 + 1) * (1 - fx) + G(x0 + 1, z0 + 1) * fx) * fz;
+    L3.fogK += (tg - L3.fogK) * Math.min(1, (T3.dt || 0.016) * 1.6); const f = T3.scene.fog, k = L3.fogK;
+    f.density = L3CFG.fog * (1 + 0.55 * k); f.color.setRGB(0.045 + 0.06 * k, 0.1 + 0.09 * k, 0.075 + 0.075 * k); T3.gl.setClearColor(f.color);
+  }
   for (const c of chands) {   // lanterne appese: oscillano piano e la fiamma sfarfalla
     const m = T3.prop.get(c); if (!m || !m.userData.chand3) continue; const u = m.userData, f = 0.8 + 0.2 * Math.sin(t * 11 + u.sd) * Math.sin(t * 6.3 + u.sd * 2);
     m.rotation.z = Math.sin(t * 0.9 + u.sd) * 0.05; m.rotation.x = Math.cos(t * 0.7 + u.sd) * 0.04; u.halo.material.opacity = u.hop * f;

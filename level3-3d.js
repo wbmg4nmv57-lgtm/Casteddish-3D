@@ -191,7 +191,7 @@ function l3Plain(key, make) { return L3.mats[key] || (L3.mats[key] = make()); }
    Una "mesh" M raccoglie triangoli con colore per vertice (si unisce tutto in una sola chiamata di disegno).
    ====================================================================== */
 const l3M = () => ({ p: [], n: [], c: [], i: [] });
-const l3Frame = (x, y, d) => ({ ox: x + 0.5 + L3D[d][0] * 0.5, oz: y + 0.5 + L3D[d][1] * 0.5, tx: L3D[d][1], tz: -L3D[d][0], nx: L3D[d][0], nz: L3D[d][1] });   // a: lungo il muro, b: altezza, c: in fuori
+const l3Frame = (x, y, d, off) => ({ ox: x + 0.5 + L3D[d][0] * (0.5 + (off || 0)), oz: y + 0.5 + L3D[d][1] * (0.5 + (off || 0)), tx: L3D[d][1], tz: -L3D[d][0], nx: L3D[d][0], nz: L3D[d][1] });   // a: lungo il muro, b: altezza, c: in fuori
 const l3P = (F, a, b, c) => [F.ox + F.tx * a + F.nx * c, b, F.oz + F.tz * a + F.nz * c];
 const l3AX = [1, 0, 0], l3AY = [0, 1, 0], l3AZ = [0, 0, 1];
 
@@ -340,6 +340,7 @@ function l3TrunkGeo() {
 
 // stanza per stanza non serve: tutto il livello e una palude. I muri prendono pietra o corteccia in base alla cella
 function l3WallMatFor(t, x, y) {
+  if (L3.dry) return L3.mats.core || (L3.mats.core = l3PbrMat('core'));   // muro a secco: il muro pieno e un fondo scuro di terra e pietrisco, uguale dappertutto (i massi lo coprono)
   if (t === 2) return l3BarkMat((hwHash(x, y, 7) * 2) | 0);
   return l3StoneMat((hwHash(x, y, 9) * 3) | 0);
 }
@@ -503,7 +504,7 @@ function l3Flower(B, p, dir, sz, R, M) {   // M: dove disegnarlo (i fiori dei ra
 
 // ---------------- zone da 8x8 celle: ogni zona ha le sue mesh (luce, due facce, oscillanti, brillanti) ----------------
 function l3Chunks() {
-  const CH = { map: new Map(), get(x, z) { const k = ((x | 0) >> 3) + ((z | 0) >> 3) * 16; let c = this.map.get(k); if (!c) this.map.set(k, c = { ML: l3M(), MD: l3M(), MV: l3M(), MG: l3M(), x: (k % 16) * 8 + 4, z: ((k / 16) | 0) * 8 + 4 }); return c; } };
+  const CH = { map: new Map(), get(x, z) { const k = ((x | 0) >> 3) + ((z | 0) >> 3) * 16; let c = this.map.get(k); if (!c) this.map.set(k, c = { ML: l3M(), MD: l3M(), MV: l3M(), MG: l3M(), st: [], sc: [], x: (k % 16) * 8 + 4, z: ((k / 16) | 0) * 8 + 4 }); return c; } };
   return CH;
 }
 // materiale dei rampicanti appesi: a colori di vertice, due facce; il vertex shader sposta di poco i punti in basso (piu lontani dal soffitto) con una sinusoide
@@ -520,6 +521,11 @@ function l3Flush(root, CH) {
   L3.chunks = [];
   for (const c of CH.map.values()) {
     const ms = [];
+    if (c.st.length) {   // massi: una InstancedMesh per zona
+      const n = c.st.length / 10, im = new THREE.InstancedMesh(l3RockGeo(), L3.mats.rock || (L3.mats.rock = l3PbrMat('rock0', { vertexColors: true })), n), m4 = new THREE.Matrix4(), v = new THREE.Vector3(), q = new THREE.Quaternion(), sv = new THREE.Vector3(), col = new THREE.Color();
+      for (let i = 0; i < n; i++) { const o = i * 10; m4.compose(v.set(c.st[o], c.st[o + 1], c.st[o + 2]), q.set(c.st[o + 3], c.st[o + 4], c.st[o + 5], c.st[o + 6]), sv.set(c.st[o + 7], c.st[o + 8], c.st[o + 9])); im.setMatrixAt(i, m4); col.setRGB(c.sc[i * 3], c.sc[i * 3 + 1], c.sc[i * 3 + 2]); im.setColorAt(i, col); }
+      im.frustumCulled = false; ms.push(im);
+    }
     if (c.ML.p.length) ms.push(l3Mesh(c.ML, l3Lit())); if (c.MD.p.length) ms.push(l3Mesh(c.MD, l3LitD())); if (c.MV.p.length) ms.push(l3Mesh(c.MV, l3SwayMat())); if (c.MG.p.length) ms.push(l3Mesh(c.MG, l3Glow()));
     for (const m of ms) root.add(m); L3.chunks.push({ x: c.x, z: c.z, ms });
   }
@@ -624,6 +630,80 @@ function l3WallRoot(B, R, F) {
 }
 const l3Mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
+/* ======================================================================
+   CASTEDDISH - Piano 3: muro a secco (sezione I)
+   Ogni faccia di muro scoperta e rivestita di massi: UN SOLO modello di masso (un blocco irregolare da 24 triangoli, con gli spigoli
+   arrotondati e spostati a caso) ripetuto con rotazione libera attorno alla normale del muro, inclinazione a caso, dimensioni e
+   profondita diverse, disposto in file sfalsate che si sovrappongono. Dietro c'e il muro pieno con una texture di terra e pietrisco scura,
+   che si vede solo nelle fessure. Colore e muschio dei massi seguono un campo continuo (rumore morbido nel mondo), quindi non ci sono
+   settori: tutto cambia piano piano. I massi sono istanze (una sola chiamata di disegno per zona da 8x8 celle).
+   Se mancano le texture (level3-textures.js) si torna ai muri a blocchi di prima.
+   ====================================================================== */
+const L3_WOFF = 0.13;   // quanto sporge in media la faccia dei massi: gli ornamenti da parete (edera, lanterne, funghi...) partono da qui
+function l3Vn(x, z, k) {   // rumore di valore morbido (interpolato): cambia piano piano, senza salti tra una cella e l'altra
+  const xi = Math.floor(x), zi = Math.floor(z), fx = x - xi, fz = z - zi, u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
+  const a = hwHash(xi, zi, k), b = hwHash(xi + 1, zi, k), c = hwHash(xi, zi + 1, k), d = hwHash(xi + 1, zi + 1, k);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+const l3Wet = (x, z) => 0.6 * l3Vn(x * 0.22, z * 0.22, 31) + 0.4 * l3Vn(x * 0.55, z * 0.55, 32);   // umidita del muro 0..1 (piu muschio e piu verde dove e alta)
+// il masso: cubo senza la faccia posteriore, ogni faccia 2x2, vertici arrotondati verso una sfera e spostati a caso (lo stesso spostamento sui vertici condivisi),
+// normali piatte, colori di vertice che scuriscono i lati e gli spigoli (finta occlusione), UV piane per faccia
+function l3RockGeo() {
+  if (L3.rockGeo) return L3.rockGeo;
+  const dim = [0.5, 0.36, 0.25], P = [], Nn = [], U = [], C = [];
+  const faces = [[2, 1, 0, 1, 2, 2], [1, 1, 0, 2, 2, 1], [1, -1, 0, 2, 2, 1], [0, 1, 2, 1, 1, 2], [0, -1, 2, 1, 1, 2]];   // fronte (+z, 2x2), sopra, sotto, destra, sinistra (lati piu semplici): [asse normale, segno, asse s, asse t, divisioni s, divisioni t]
+  const vert = (f, i, j) => {
+    const [ax, sg, as, at, ns, nt] = f, p = [0, 0, 0]; p[ax] = sg; p[as] = -1 + 2 * i / ns; p[at] = -1 + 2 * j / nt;
+    const l = Math.hypot(p[0], p[1], p[2]), ps = [p[0] / l * 1.12, p[1] / l * 1.12, p[2] / l * 1.12], key = Math.round(p[0] * 10 + 100) * 10000 + Math.round(p[1] * 10 + 100) * 100 + Math.round(p[2] * 10 + 100);
+    const q = [0, 1, 2].map(k => p[k] * 0.6 + ps[k] * 0.4 + (hwHash(key, k, 77) - 0.5) * 0.3);
+    const shade = ax === 2 ? 1 - 0.3 * Math.max(Math.abs(p[as]), Math.abs(p[at])) ** 2 : 0.3 + 0.42 * (p[2] + 1) / 2;
+    return { pos: [q[0] * dim[0], q[1] * dim[1], q[2] * dim[2]], sh: Math.max(0.25, shade) };
+  };
+  for (const f of faces) for (let i = 0; i < f[4]; i++) for (let j = 0; j < f[5]; j++) {
+    const a = vert(f, i, j), b = vert(f, i + 1, j), c = vert(f, i + 1, j + 1), d = vert(f, i, j + 1);
+    for (let tri of [[a, b, c], [a, c, d]]) {
+      let nr = l3Nrm(l3Crs(l3Sub(tri[1].pos, tri[0].pos), l3Sub(tri[2].pos, tri[0].pos))); const ce = [(tri[0].pos[0] + tri[1].pos[0] + tri[2].pos[0]) / 3, (tri[0].pos[1] + tri[1].pos[1] + tri[2].pos[1]) / 3, (tri[0].pos[2] + tri[1].pos[2] + tri[2].pos[2]) / 3];
+      if (nr[0] * ce[0] + nr[1] * ce[1] + nr[2] * ce[2] < 0) { tri = [tri[0], tri[2], tri[1]]; nr = [-nr[0], -nr[1], -nr[2]]; }   // la normale guarda sempre in fuori dal masso (il materiale e a una faccia sola)
+      for (const q of tri) { P.push(q.pos[0], q.pos[1], q.pos[2]); Nn.push(nr[0], nr[1], nr[2]); U.push(q.pos[f[2]] / 1.64 + 0.5, q.pos[f[3]] / 1.64 + 0.5); C.push(q.sh, q.sh, q.sh); }
+    }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+  return L3.rockGeo = g;
+}
+// i massi di una faccia di muro: 4 file sfalsate, ogni masso con rotazione libera attorno alla normale (spin), inclinazione a caso e profondita diversa;
+// il colore segue l'umidita del punto (campo continuo); sui massi umidi o bassi cresce un cuscinetto di muschio in cima
+function l3WallStones(CH) {
+  const DT = L3.dt, big = DT < 0.5 ? 1.4 : 1, rows = [0.07, 0.4, 0.73, 1.06], Yv = new THREE.Vector3(0, 1, 0), Zv = new THREE.Vector3(0, 0, 1), qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), qc = new THREE.Quaternion(), eu = new THREE.Euler();
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const t = map[y * N + x]; if (t === 0 || t === 5 || l3IsTrunk(x, y)) continue;
+    for (let d = 0; d < 4; d++) {
+      if (!l3Open(x + L3D[d][0], y + L3D[d][1])) continue;
+      const F = l3Frame(x, y, d, 0), R = hwRng((x * 4871 + y * 9161 + d * 53 + 11) | 0), yaw = Math.atan2(F.nx, F.nz), B = CH.get(x, y), st = B.st, sc = B.sc;
+      for (let ri = 0; ri < rows.length; ri++) {
+        let a = -0.52 + (R() - 0.5) * 0.12 + (ri & 1) * 0.22 * big;
+        while (a < 0.5) {
+          const w = (0.44 + R() * 0.24) * big, hh = (0.36 + R() * 0.12) * big, ac = a + w * 0.5, bc = rows[ri] + (R() - 0.5) * 0.1, p = l3P(F, ac, bc, -0.01 + R() * 0.08);
+          qa.setFromAxisAngle(Yv, yaw); eu.set((R() - 0.5) * 0.56, (R() - 0.5) * 0.56, 0); qb.setFromEuler(eu); qc.setFromAxisAngle(Zv, R() * 6.2832); qa.multiply(qb).multiply(qc);
+          st.push(p[0], p[1], p[2], qa.x, qa.y, qa.z, qa.w, w, hh / 0.72, 0.55 + R() * 0.4);
+          const wet = l3Wet(p[0], p[2]), low = Math.max(0, 1 - bc / 1.1), g = (0.84 + R() * 0.3) * (1 - 0.18 * low);
+          sc.push(g * (1 - 0.1 * wet - 0.04 * low), g * (1 + 0.02 * wet), g * (1 - 0.13 * wet - 0.06 * low));
+          if (R() < Math.min(0.8, 0.06 + 0.55 * wet + 0.28 * low) * Math.min(1, DT + 0.3)) {
+            const mc = l3Lerp(L3_MOSS[1], L3_MOSS[2], wet), mk = 0.8 + R() * 0.4; l3Ell(B.ML, [p[0] + F.nx * 0.03, p[1] + hh * 0.38, p[2] + F.nz * 0.03], [w * 0.3, 0.05 * mk, w * 0.26], [mc[0] * mk, mc[1] * mk, mc[2] * mk], 5);
+          }
+          a += w * (0.9 + R() * 0.12);
+        }
+      }
+      for (let k = 0, ns = Math.round(3 * Math.min(1, DT + 0.3)); k < ns; k++) {   // pietruzze di rincalzo che riempiono i vuoti, un po' piu indietro
+        const w = (0.16 + R() * 0.12) * big, ac = (R() - 0.5) * 1.0, bc = 0.05 + R() * 1.05, p = l3P(F, ac, bc, -0.04 + R() * 0.05);
+        qa.setFromAxisAngle(Yv, yaw); eu.set((R() - 0.5) * 0.8, (R() - 0.5) * 0.8, 0); qb.setFromEuler(eu); qc.setFromAxisAngle(Zv, R() * 6.2832); qa.multiply(qb).multiply(qc);
+        st.push(p[0], p[1], p[2], qa.x, qa.y, qa.z, qa.w, w, w * (0.8 + R() * 0.5) / 0.72, 0.6 + R() * 0.4);
+        const wet = l3Wet(p[0], p[2]), g = (0.7 + R() * 0.25) * (1 - 0.1 * Math.max(0, 1 - bc));
+        sc.push(g * (1 - 0.1 * wet), g * (1 + 0.02 * wet), g * (1 - 0.13 * wet));
+      }
+    }
+  }
+}
+
 // ---------------- i muri: lanterne, funghi che brillano, e per ogni faccia scoperta una scelta di dettagli ----------------
 function l3WallDecor(root, CH) {
   const DT = L3.dt, torchAt = new Map(); for (const q of torches) if (q.k === undefined) torchAt.set((q.y | 0) * N + (q.x | 0), q);
@@ -631,16 +711,16 @@ function l3WallDecor(root, CH) {
     const t = map[y * N + x]; if (t === 0 || t === 5 || l3IsTrunk(x, y)) continue;   // i tronchi hanno le loro radici, rami e foglie (l3Trees): i dettagli da muro sulle facce quadrate resterebbero a mezz'aria
     for (let d = 0; d < 4; d++) {
       if (!l3Open(x + L3D[d][0], y + L3D[d][1])) continue;
-      const B = CH.get(x, y), ML = B.ML, MG = B.MG, F = l3Frame(x, y, d), R = hwRng((x * 7919 + y * 104729 + d * 31) | 0), h = R();
+      const B = CH.get(x, y), ML = B.ML, MG = B.MG, F = l3Frame(x, y, d, L3.dry ? L3_WOFF : 0), R = hwRng((x * 7919 + y * 104729 + d * 31) | 0), h = R();
       if (t === 3) l3Lantern(ML, MG, F, 0.62, root, torchAt.get(y * N + x)); else if (t === 4) l3WallFungi(ML, MG, F, 0.5, root, R);
-      if (t === 3 || t === 4) { if (R() < 0.5 * DT) l3FaceVines(B, F, R, 1 + (R() * 2 | 0)); if (R() < 0.3 * DT) l3Blocks(B, R, F); continue; }
+      if (t === 3 || t === 4) { if (R() < 0.5 * DT) l3FaceVines(B, F, R, 1 + (R() * 2 | 0)); if (R() < 0.3 * DT && !L3.dry) l3Blocks(B, R, F); continue; }
       const c1 = 0.16 * DT, c2 = c1 + 0.14 * DT, c3 = c2 + 0.09 * DT, c4 = c3 + 0.09 * DT, c5 = c4 + 0.06 * DT, c6 = c5 + 0.02 * DT;   // fasce di probabilita (rampicanti e edera scalano con detail)
       if (h < c1) l3FaceVines(B, F, R, 1 + (R() * 2 | 0));   // rampicanti appesi
       else if (h < c2) l3Ivy(B, R, F, (R() - 0.5) * 0.7, 0.45 + R() * 0.6);   // edera
       else if (h < c3) l3WallRoot(B, R, F);
-      else if (h < c4) {   // rocce coperte di muschio ai piedi del muro
+      else if (h < c4) {   // rocce coperte di muschio ai piedi del muro (col muro a secco ci sono gia i massi: qui non si aggiunge nulla)
         const a = (R() - 0.5) * 0.6;
-        for (let k = 0; k < 2 + (R() * 2 | 0); k++) { const rr = 0.04 + R() * 0.07; l3Rock(ML, l3P(F, a + (R() - 0.5) * 0.3, rr * 0.3, 0.04 + R() * 0.1), [rr * 1.3, rr * 0.9, rr * 1.1], L3_STONE[(R() * 3) | 0], R, L3_MOSS); }
+        if (!L3.dry) for (let k = 0; k < 2 + (R() * 2 | 0); k++) { const rr = 0.04 + R() * 0.07; l3Rock(ML, l3P(F, a + (R() - 0.5) * 0.3, rr * 0.3, 0.04 + R() * 0.1), [rr * 1.3, rr * 0.9, rr * 1.1], L3_STONE[(R() * 3) | 0], R, L3_MOSS); }
       } else if (h < c5) {   // funghi a mensola, senza luce: tre cappelli sovrapposti con il gambo
         const a = (R() - 0.5) * 0.5, b = 0.12 + R() * 0.5;
         for (let k = 0; k < 3; k++) { const r = 0.05 + R() * 0.04, cc = [l3K(200, 190, 160), l3K(176, 140, 100), l3K(150, 120, 110)][k % 3]; l3FEll(ML, F, a + (k - 1) * 0.09, b + k * 0.09, r * 0.6, [r, r * 0.28, r * 0.8], cc, 7); l3FEll(ML, F, a + (k - 1) * 0.09, b + k * 0.09 - 0.012, r * 0.55, [r * 0.85, r * 0.1, r * 0.7], l3Mul(cc, 0.7), 6); }
@@ -648,7 +728,7 @@ function l3WallDecor(root, CH) {
         const a = (R() - 0.5) * 0.4, b = 0.3 + R() * 0.3, c0 = l3P(F, a, b, 0.07);
         l3FCyl(ML, F, [a, b - 0.12, 0.03], [a, b + 0.06, 0.06], 0.01, 0.007, L3_BARKD, 4, false); l3Skull(ML, [c0[0], c0[1] - 0.045, c0[2]], 1.0, Math.atan2(F.nx, F.nz), l3K(214, 204, 176));
       }
-      if (R() < 0.3 * DT) l3Blocks(B, R, F); if (R() < 0.1 * DT) l3Ledge(B, R, F); if (R() < 0.12 * DT) l3Crack(B, R, F);
+      if (!L3.dry) { if (R() < 0.3 * DT) l3Blocks(B, R, F); if (R() < 0.1 * DT) l3Ledge(B, R, F); if (R() < 0.12 * DT) l3Crack(B, R, F); }
       if (R() < 0.04 * DT) l3Chain(B, R, F); if (R() < 0.04 * DT) l3Drip(B, R, F); if (R() < 0.07 * DT) l3Web(B, R, F, R() < 0.5 ? 1 : -1, 0.22 + R() * 0.14);
     }
   }
@@ -876,6 +956,7 @@ function t3Build3() {
   // muri: solo quelli che toccano uno spazio libero; i pilastri isolati diventano tronchi
   const touch = (x, y) => l3Open(x + 1, y) || l3Open(x - 1, y) || l3Open(x, y + 1) || l3Open(x, y - 1);
   T3.wbox = T3.wbox || (() => { const g = t3Box(1, 6, 1), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * 6); return g; })();   // muro alto 6, texture ripetuta ogni unita
+  L3.dry = !!(l3TexSet('rock0') && l3TexSet('core'));   // muro a secco solo se ci sono le texture dei massi
   const grp = new Map(), doors = [], trunks = [];
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const t = map[y * N + x]; if (t === 0 || !touch(x, y)) continue;
@@ -896,6 +977,7 @@ function t3Build3() {
   // dettagli: tutto quello che e a colori di vertice finisce in due sole mesh (una che reagisce alle luci, una che brilla da sola)
   // dettagli: tutto quello che e a colori di vertice finisce in poche mesh per zona da 8x8 celle (luce, due facce, oscillanti, brillanti)
   const CH = l3Chunks();
+  if (L3.dry) { try { l3WallStones(CH); } catch (err) { console.error('Massi del muro a secco non disponibili:', err); } }
   try { l3WallDecor(root, CH); } catch (err) { console.error('Decorazioni murali del piano 3 non disponibili:', err); }
   try { l3Trees(CH, trunks); } catch (err) { console.error('Alberi del piano 3 non disponibili:', err); }
   try { l3Canopy(CH, all); } catch (err) { console.error('Chioma del piano 3 non disponibile:', err); }
@@ -1312,7 +1394,10 @@ function l3Restore() {   // si lascia il piano 3: le luci tornano com'erano e qu
 function t3Sync3() {
   const t = tNow, px = player.x, py = player.y, pk = powerK, vec = T3.l3v || (T3.l3v = new THREE.Vector3());
   if (L3.swayU) L3.swayU.value = t;   // il vento dei rampicanti appesi
-  for (const c of L3.chunks) { const v = (c.x - px) ** 2 + (c.z - py) ** 2 < 484; if (v !== c.vis) { c.vis = v; for (const m of c.ms) m.visible = v; } }   // le zone oltre 22 celle non si disegnano (la nebbia le nasconde comunque)
+  for (const c of L3.chunks) {   // zone da 8x8: non si disegnano oltre 20 celle (la nebbia le nasconde) ne quelle dietro le spalle del giocatore (le istanze in r128 non sono tagliate dal motore)
+    const dx = c.x - px, dz = c.z - py, d2 = dx * dx + dz * dz, v = d2 < 400 && (d2 < 64 || dx * (player.dirX || 0) + dz * (player.dirY || 0) > 0.25 * Math.sqrt(d2));
+    if (v !== c.vis) { c.vis = v; for (const m of c.ms) m.visible = v; }
+  }
   // calderoni: solo entro 15 celle si anima il liquido; il piu vicino (entro 10) da' anche la luce del fuoco
   let bestC = null, bd = 1e9;
   for (let i = L3.cauld.length - 1; i >= 0; i--) {

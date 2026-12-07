@@ -679,11 +679,20 @@ function l3WallStones(CH) {
     for (let d = 0; d < 4; d++) {
       if (!l3Open(x + L3D[d][0], y + L3D[d][1])) continue;
       const F = l3Frame(x, y, d, 0), R = hwRng((x * 4871 + y * 9161 + d * 53 + 11) | 0), yaw = Math.atan2(F.nx, F.nz), B = CH.get(x, y), st = B.st, sc = B.sc;
+      // alle estremita della faccia che dan su un'apertura (cella vicina lungo il muro libera: ingresso di un corridoio) i massi restano dentro la faccia:
+      // prima l'ultimo masso di ogni fila sporgeva oltre il bordo e chiudeva a meta il passaggio
+      const limP = l3Cell(x + F.tx, y + F.tz) !== 0 ? 0.6 : 0.5, limN = l3Cell(x - F.tx, y - F.tz) !== 0 ? 0.6 : 0.5, strict = limP < 0.55 || limN < 0.55;
       for (let ri = 0; ri < rows.length; ri++) {
         let a = -0.52 + (R() - 0.5) * 0.12 + (ri & 1) * 0.22 * big;
-        while (a < 0.5) {
-          const w = (0.44 + R() * 0.24) * big, hh = (0.36 + R() * 0.12) * big, ac = a + w * 0.5, bc = rows[ri] + (R() - 0.5) * 0.1, p = l3P(F, ac, bc, -0.01 + R() * 0.08);
-          qa.setFromAxisAngle(Yv, yaw); eu.set((R() - 0.5) * 0.56, (R() - 0.5) * 0.56, 0); qb.setFromEuler(eu); qc.setFromAxisAngle(Zv, R() * 6.2832); qa.multiply(qb).multiply(qc);
+        while (a < limP - 0.06) {
+          let w = (0.44 + R() * 0.24) * big, hh = (0.36 + R() * 0.12) * big;
+          const rz = R() * 6.2832;
+          let ext = 0.56 * (w * Math.abs(Math.cos(rz)) + hh * Math.abs(Math.sin(rz)));   // mezza larghezza del masso lungo il muro, con la rotazione attorno alla normale
+          if (strict && ext > 0.46) { const k = 0.46 / ext; w *= k; hh *= k; ext = 0.46; }
+          let ac = a + w * 0.5;
+          if (strict) ac = Math.max(-limN + ext, Math.min(limP - ext, ac));
+          const bc = rows[ri] + (R() - 0.5) * 0.1, p = l3P(F, ac, bc, -0.01 + R() * 0.08);
+          qa.setFromAxisAngle(Yv, yaw); eu.set((R() - 0.5) * 0.56, (R() - 0.5) * 0.56, 0); qb.setFromEuler(eu); qc.setFromAxisAngle(Zv, rz); qa.multiply(qb).multiply(qc);
           st.push(p[0], p[1], p[2], qa.x, qa.y, qa.z, qa.w, w, hh / 0.72, 0.55 + R() * 0.4);
           const wet = l3Wet(p[0], p[2]), low = Math.max(0, 1 - bc / 1.1), g = (0.84 + R() * 0.3) * (1 - 0.18 * low);
           sc.push(g * (1 - 0.1 * wet - 0.04 * low), g * (1 + 0.02 * wet), g * (1 - 0.13 * wet - 0.06 * low));
@@ -694,7 +703,7 @@ function l3WallStones(CH) {
         }
       }
       for (let k = 0, ns = Math.round(3 * Math.min(1, DT + 0.3)); k < ns; k++) {   // pietruzze di rincalzo che riempiono i vuoti, un po' piu indietro
-        const w = (0.16 + R() * 0.12) * big, ac = (R() - 0.5) * 1.0, bc = 0.05 + R() * 1.05, p = l3P(F, ac, bc, -0.04 + R() * 0.05);
+        const w = (0.16 + R() * 0.12) * big, ac0 = (R() - 0.5) * 1.0, ac = strict ? Math.max(-limN + w * 0.8, Math.min(limP - w * 0.8, ac0)) : ac0, bc = 0.05 + R() * 1.05, p = l3P(F, ac, bc, -0.04 + R() * 0.05);
         qa.setFromAxisAngle(Yv, yaw); eu.set((R() - 0.5) * 0.8, (R() - 0.5) * 0.8, 0); qb.setFromEuler(eu); qc.setFromAxisAngle(Zv, R() * 6.2832); qa.multiply(qb).multiply(qc);
         st.push(p[0], p[1], p[2], qa.x, qa.y, qa.z, qa.w, w, w * (0.8 + R() * 0.5) / 0.72, 0.6 + R() * 0.4);
         const wet = l3Wet(p[0], p[2]), g = (0.7 + R() * 0.25) * (1 - 0.1 * Math.max(0, 1 - bc));
@@ -1509,13 +1518,15 @@ function l3WR(u, i, rx, ry, rz) {   // ruota l'osso i di (rx, ry, rz) negli assi
 function l3WDefPose() { return { pitch: 0.1, chestP: 0.05, twist: 0, roll: 0, hunch: 0, hp: 0.05, hy: 0, hr: 0, arm0: -0.12, arm1: -0.45, elb0: -0.35, elb1: -1.0, abd0: 0.12, abd1: 0.1, hip0: 0, hip1: 0, knee0: 0.04, knee1: 0.04, ank0: 0, ank1: 0, toe0: 0, toe1: 0, hy0: 0, br: 0, fc0: 0.3, fc1: 1, rib: 0, stT: 0.02, stZ: 0, noDy: false }; }
 function l3WPose(u, p) {   // applica la posa p a tutto lo scheletro (indice 0 = lato destro del modello (-x), 1 = sinistro (+x): il sinistro impugna il bastone)
   const G = T3.gl3, I = G.I, sk = u.sk;
-  l3WR(u, I.Spine, p.pitch * 0.55, -p.twist * 0.2, p.roll * 0.5);
-  l3WR(u, I.Spine1, p.pitch * 0.25 + p.chestP * 0.5, p.twist * 0.5, p.roll * 0.3);
-  l3WR(u, I.Spine2, p.pitch * 0.2 + p.chestP * 0.5 + p.hunch, p.twist * 0.5, p.roll * 0.3);
+  l3WR(u, 0, p.pelP || 0, p.pelY || 0, p.pelR || 0);   // bacino: gira e s'inclina a ogni passo
+  l3WR(u, I.Spine, p.pitch * 0.55, -p.twist * 0.2, p.roll * 0.5 + (p.w0 || 0));   // w0, w1, w2: onda laterale della colonna (ogni tratto in ritardo sul precedente)
+  l3WR(u, I.Spine1, p.pitch * 0.25 + p.chestP * 0.5, p.twist * 0.5, p.roll * 0.3 + (p.w1 || 0));
+  l3WR(u, I.Spine2, p.pitch * 0.2 + p.chestP * 0.5 + p.hunch, p.twist * 0.5, p.roll * 0.3 + (p.w2 || 0));
   sk[I.Spine2].scale.set(1 + p.br * 0.015, 1 + p.br * 0.02, 1 + p.br * 0.015);   // respiro
   l3WR(u, I.Neck, p.hp * 0.5, p.hy * 0.6, p.hr * 0.5); l3WR(u, I.Head, p.hp * 0.5, p.hy * 0.4, p.hr * 0.5);
   for (let i = 0; i < 2; i++) {
     const s = i ? 1 : -1, sd = i ? 'Left' : 'Right', h = p['hip' + i], k = p['knee' + i];
+    l3WR(u, I[sd + 'Shoulder'], 0, -s * (p['shy' + i] || 0), s * (p['shz' + i] || 0));   // spalla: avanza con il braccio che va avanti
     l3WR(u, I[sd + 'Arm'], p['arm' + i], 0, -s * (G.arm0 - p['abd' + i]));   // braccio: prima si abbassa dalla posa a T (84 gradi), poi oscilla avanti/indietro
     l3WR(u, I[sd + 'ForeArm'], 0, s * p['elb' + i], 0);   // gomito: cerniera che si piega in avanti
     l3WR(u, I[sd + 'UpLeg'], h, 0, 0); l3WR(u, I[sd + 'Leg'], k, 0, 0); l3WR(u, I[sd + 'Foot'], -(h + k) + p['ank' + i], 0, 0); l3WR(u, I[sd + 'ToeBase'], p['toe' + i], 0, 0);   // il piede resta piatto
@@ -1528,9 +1539,9 @@ function l3WPose(u, p) {   // applica la posa p a tutto lo scheletro (indice 0 =
   l3WR(u, I.Ribbon1, p.rib, 0, 0); l3WR(u, I.Ribbon2, p.rib * 0.7, 0, 0); l3WR(u, I.Ribbon3, p.rib * 0.5, 0, 0);   // il nastro con il teschio, appeso davanti alla gonna
   const rc = (lg, h, k) => lg.t1[1] * Math.cos(h) - lg.t1[2] * Math.sin(h) + lg.t2[1] * Math.cos(h + k) - lg.t2[2] * Math.sin(h + k);
   const dy = p.noDy ? 0 : G.ay0 - Math.min(rc(G.legs.Left, p.hip1, p.knee1), rc(G.legs.Right, p.hip0, p.knee0));   // il bacino scende quanto serve perche il piede d'appoggio resti per terra
-  sk[0].position.set(G.hips[0], G.hips[1] + dy + p.hy0, G.hips[2]);
+  sk[0].position.set(G.hips[0] + (p.hx0 || 0), G.hips[1] + dy + p.hy0, G.hips[2]);
   // il bastone tiene l'orientazione voluta nel mondo (stT in avanti, stZ di lato) qualunque sia la posa del braccio: si toglie al bastone la rotazione di tutta la catena colonna-braccio-avambraccio
-  const R = u.Rq, q = L3W.q2.copy(R[I.Spine]).multiply(R[I.Spine1]).multiply(R[I.Spine2]).multiply(R[I.LeftArm]).multiply(R[I.LeftForeArm]).conjugate();
+  const R = u.Rq, q = L3W.q2.copy(R[0]).multiply(R[I.Spine]).multiply(R[I.Spine1]).multiply(R[I.Spine2]).multiply(R[I.LeftShoulder]).multiply(R[I.LeftArm]).multiply(R[I.LeftForeArm]).conjugate();   // (anche bacino e spalla)
   L3W.e.set(p.stT, 0, p.stZ, 'XYZ');
   u.staff.quaternion.copy(G.W[I.LeftHand]).conjugate().multiply(q).multiply(L3W.q3.setFromEuler(L3W.e));
 }
@@ -1588,7 +1599,7 @@ function t3AnimWG(m, e, mv, d2) {
     if (!u.dead) { u.dead = true; kick('fall', -3); } glowOff();
     m.rotation.y = u.yaw; m.rotation.x = -sp('fall', 1.45, 38, 5); m.position.y += 0.04 * u.sc * Math.min(1, e.deathTimer / 0.5);
     const bn = !!e.burned;   // morta bruciata: i muscoli si contraggono, braccia alzate e gomiti piegati
-    pp.noDy = true; pp.hy0 = 0; pp.pitch = sp('dB', bn ? 0.35 : 0.1, 30, 5); pp.chestP = 0.05; pp.twist = 0; pp.roll = 0; pp.hunch = 0; pp.br = 0; pp.rib = 0;
+    pp.noDy = true; pp.hy0 = 0; pp.hx0 = 0; pp.w0 = 0; pp.w1 = 0; pp.w2 = 0; pp.pelY = 0; pp.pelR = 0; pp.shy0 = 0; pp.shy1 = 0; pp.pitch = sp('dB', bn ? 0.35 : 0.1, 30, 5); pp.chestP = 0.05; pp.twist = 0; pp.roll = 0; pp.hunch = 0; pp.br = 0; pp.rib = 0;
     for (let i = 0; i < 2; i++) {
       pp['hip' + i] = sp('dl' + i, bn ? -1.1 - i * 0.2 : -0.2 - i * 0.15, 40, 5); pp['knee' + i] = sp('dk' + i, bn ? 1.5 : 0.35, 40, 5); pp['ank' + i] = 0; pp['toe' + i] = 0;   // (anca negativa = coscia in avanti: da stesa sulla schiena le gambe si alzano invece di affondare nel pavimento)
       pp['arm' + i] = sp('arm' + i, bn ? -1.5 + i * 0.1 : (i ? -0.25 : -0.1), 18, 3); pp['elb' + i] = sp('elb' + i, bn ? -1.9 : -0.5, 18, 3); pp['abd' + i] = 0.1 + (bn ? 0 : 0.15);
@@ -1598,54 +1609,56 @@ function t3AnimWG(m, e, mv, d2) {
     l3WPose(u, pp); return;
   }
   pp.noDy = false;
-  const atk = e.state === 'attack' || e.cast > 0, cow = e.state === 'cower', sum = e.state === 'summon';
+  const dist = Math.sqrt(d2), A = t3Atk(u, e, dt, dist), aw = sp('aw', A.on ? 1 : 0, 110, 14), cow = A.kind === 'cower', sum = e.state === 'summon', atk = A.on && !cow;
   // ---- girata progressiva: ruota, non scatta; la testa anticipa e il corpo si inclina in curva
   let dy = u.hd - u.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-  const st = cl(dy, -(atk ? 8 : 5) * dt, (atk ? 8 : 5) * dt); u.yaw += st; u.yawRate += (st / dt - u.yawRate) * Math.min(1, dt * 10); m.rotation.y = u.yaw; m.rotation.x = 0;
-  // ---- velocita liscia e accelerazione: guidano inclinazione, passo e rimbalzi
-  u.spd += (mv / dt - u.spd) * Math.min(1, dt * 8); const acc = (u.spd - u.spdPrev) / dt; u.spdPrev = u.spd;
-  const sf = cl(u.spd / 1.5, 0, 1); u.ph += mv * 5.6; const ph = u.ph, sw = Math.sin(ph), stepIdx = Math.floor(ph / Math.PI);
-  if (stepIdx !== u.stepIdx) { u.stepIdx = stepIdx; kick('bounce', -1.0 * sf); kick('head', (Math.random() - 0.5) * 2.2 * sf); kick('rib', -1.2 * sf); }
-  // ---- lancio: carica (il bastone si alza e l'orbo si gonfia), colpo (il bastone punta il bersaglio), recupero
-  u.atkT = atk ? u.atkT + dt : 0;
-  const p = (u.atkT % 0.9) / 0.9, wind = atk && p < 0.5, strike = atk && p >= 0.5 && p < 0.68;
+  const st = cl(dy, -(A.on ? 8 : 5) * dt, (A.on ? 8 : 5) * dt); u.yaw += st; u.yawRate += (st / dt - u.yawRate) * Math.min(1, dt * 10); m.rotation.y = u.yaw; m.rotation.x = 0;
+  // ---- andatura (modulo comune in world-3d.js): col crescere della velocita il passo si allunga, il busto si lancia in avanti, la colonna ondeggia, la gonna e il nastro volano indietro
+  const L = t3Gait(u, e, mv, dt, T3GC.witch, t, -T3.gl3.ay0), sf = L.sf, rn = L.rn;
+  if (L.step) { kick('bounce', -1.0 * sf * (0.7 + 0.5 * rn)); kick('head', (Math.random() - 0.5) * 2.2 * sf * (0.7 + 0.6 * rn)); kick('rib', -1.2 * sf * (0.8 + 0.6 * rn)); }
   t3Flinch(u, e, dt, kick); u.hp = e.hp; u.hurt = Math.max(0, u.hurt - dt);
+  // ---- la mano sinistra regge il bastone: gesto di corsa piu raccolto (gomito piegato, braccio quasi fermo, bastone portato avanti)
+  L.arm[1] = -0.45 + L.sw * 0.1 * sf * (1 + rn) - 0.05 * Math.sin(t * 1.2) - 0.12 * rn; L.elb[1] = -1.0 - 0.15 * rn; L.abd[1] = 0.1 + 0.02 * Math.sin(t * 1.9); L.abd[0] += 0.08;
+  // ---- attacco (modulo comune): dardo, raffica a due mani, lancio con la mano libera, scarica, mazzata col bastone; la carica si vede prima dello sparo
+  const aP = sp('a_P', A.P, 70, 9), aQ = sp('a_Q', A.Q, 60, 8), aT = sp('twist', A.T, 55, 7), aR = sp('a_R', A.R, 60, 8), aH = sp('a_H', A.H, 90, 9), aZ = sp('a_Z', A.Z, 90, 11);
+  const legK = aw * (1 - 0.6 * sf), tre = A.X * aw * Math.sin(t * 38);
   // ---- busto: portamento eretto e un po' curvo; respira
-  const pitch = sp('pitch', 0.1 + (mo.bend || 0) * 1.3 + sf * 0.08 + cl(acc * 0.03, -0.15, 0.2) + (wind ? -0.2 : 0) + (strike ? 0.3 : 0) + (sum ? -0.25 : 0) + (cow ? 0.45 : 0), 70, 9);
-  const bounce = sp('bounce', 0, 80, 6), roll = sp('roll', -u.yawRate * 0.035 + sw * 0.035 * sf + (mo.limp ? (-0.07 + sw * 0.07) * sf : 0), 60, 8);
-  const twist = sp('twist', Math.cos(ph) * 0.1 * sf + (wind ? 0.3 : 0) + (strike ? -0.4 : 0), 55, 7);
-  const chestP = sp('chestP', 0.05 + (wind ? -0.15 : 0) + (strike ? 0.2 : 0) + Math.sin(t * 1.9) * 0.02 * (1 - sf), 60, 8), br = Math.sin(t * 2.4 + sf * 3) * 0.5 + 0.5;
+  const pitch = sp('pitch', 0.1 + (mo.bend || 0) * 1.3 + L.lean + cl(L.acc * 0.03, -0.15, 0.2) + (sum ? -0.25 : 0), 70, 9) + aw * aP;
+  const bounce = sp('bounce', 0, 80, 6), roll = sp('roll', -u.yawRate * 0.035 + L.rollS + (mo.limp ? (-0.07 + L.sw * 0.07) * sf : 0), 60, 8) + aw * aR + tre * 0.02;
+  const twist = L.twist + aw * aT;
+  const chestP = sp('chestP', 0.05 + Math.sin(t * 1.9) * 0.02 * (1 - sf), 60, 8) + aw * aQ, br = Math.sin(t * 2.4 + sf * 3) * 0.5 + 0.5;
   pp.pitch = pitch; pp.roll = roll; pp.twist = twist; pp.chestP = chestP; pp.br = br; pp.hunch = (mo.hunch || 0) * 0.025;
-  pp.hy0 = bounce * 0.012 - (cow ? 0.05 : 0);
-  if (cow) m.rotation.z = Math.sin(t * 40) * 0.03; else m.rotation.z = 0;
+  pp.w0 = L.w0; pp.w1 = L.w1; pp.w2 = L.w2; pp.pelY = L.pelY - 0.3 * aw * aT; pp.pelR = L.pelR; pp.hx0 = L.hx0;
+  pp.hy0 = L.hy0 + bounce * 0.012 - (cow ? 0.05 : 0);
+  m.rotation.z = (A.X > 0.01 && aw > 0.2 && cow) ? Math.sin(t * 40) * 0.03 : 0;
+  if (Math.abs(aZ) > 0.002) { const zz = aZ * 0.16 * u.sc; m.position.x += Math.sin(u.yaw) * zz; m.position.z += Math.cos(u.yaw) * zz; }   // affondo
   // ---- testa: resta stabile rispetto al mondo, anticipa le curve
-  pp.hp = sp('head', -(pitch + chestP) * 0.7 + 0.06 + (strike ? 0.15 : 0) + (u.hurt > 0 ? -0.4 : 0) + bounce * 0.1, 90, 9);
-  pp.hy = sp('headY', cl(u.yawRate * 0.06, -0.5, 0.5) + Math.sin(t * 0.7) * 0.12 * (1 - sf), 80, 8); pp.hr = sp('headR', Math.sin(t * 1.1) * 0.06 - roll * 0.8, 70, 8);
-  // ---- braccia: la destra (0) oscilla al contrario della gamba e gesticola quando lancia; la sinistra (1) regge il bastone
-  const a0 = cow ? -2.5 : sum ? -2.4 + Math.sin(t * 22) * 0.1 : atk ? (wind ? -1.1 : strike ? -1.5 : -0.6) : -sw * 0.45 * sf - 0.12 - 0.08 * Math.sin(t * 1.4);
-  const a1 = cow ? -2.3 : atk ? (wind ? -1.4 : strike ? -1.55 : -0.9) : sw * 0.12 * sf - 0.45 - 0.05 * Math.sin(t * 1.2);
-  pp.arm0 = sp('arm0', a0, atk ? 200 : 55, atk ? 14 : 6); pp.arm1 = sp('arm1', a1, atk ? 200 : 55, atk ? 14 : 6);
-  pp.elb0 = sp('elb0', cow ? -0.4 : atk ? (wind ? -0.9 : -0.25) : -0.35 - (-sw > 0 ? 0.35 * sf : 0.08 * sf), 90, 8);
-  pp.elb1 = sp('elb1', cow ? -0.4 : atk ? (wind ? -0.6 : -0.2) : -1.0, 90, 8);
-  pp.abd0 = 0.12 + sf * 0.03 + 0.03 * Math.sin(t * 1.7); pp.abd1 = 0.1 + 0.02 * Math.sin(t * 1.9);
-  pp.fc0 = sp('fc0', 0.3 + 0.1 * sf + (atk ? -0.15 : 0) + (strike ? -0.1 : 0), 40, 7); pp.fc1 = 1;
-  // il bastone: dritto, inclinato indietro per caricare, in avanti per colpire
-  pp.stT = sp('stT', cow ? 0.3 : wind ? -0.45 : strike ? 1.1 : atk ? 0.5 : 0.02 + sw * 0.03 * sf, 90, 10); pp.stZ = sp('stZ', 0.03 + roll * 0.6, 60, 7);
+  pp.hp = sp('head', -(pitch + chestP) * 0.7 + 0.06 + L.hp + aw * aH * 0.5 + (u.hurt > 0 ? -0.4 : 0) + bounce * 0.1, 90, 9);
+  pp.hy = sp('headY', cl(u.yawRate * 0.06, -0.5, 0.5) + Math.sin(t * 0.7) * 0.12 * (1 - sf) + L.hy, 80, 8); pp.hr = sp('headR', Math.sin(t * 1.1) * 0.06 - roll * 0.8 + L.hr, 70, 9);
+  // ---- braccia: la destra (0) oscilla al contrario della gamba (di corsa pompa) e gesticola quando lancia; la sinistra (1) regge il bastone
+  for (let i = 0; i < 2; i++) {
+    const aa = sp('a_A' + i, A['A' + i], 200, 14) + tre * 0.05, ae = sp('a_E' + i, A['E' + i], 120, 10), ab = sp('a_B' + i, A['B' + i], 120, 10), ag = sum ? -2.4 + Math.sin(t * 22) * 0.1 : null;
+    pp['arm' + i] = ag !== null ? sp('a_S' + i, ag, 120, 12) : L.arm[i] * (1 - aw) + aa * aw; pp['elb' + i] = sp('elbL' + i, L.elb[i], 90, 8) * (1 - aw) + ae * aw; pp['abd' + i] = L.abd[i] * (1 - aw) + ab * aw;
+    pp['shy' + i] = L.shy[i] * (1 - aw) + cl(-aa * 0.12, -0.15, 0.3) * aw;
+  }
+  pp.fc0 = sp('fc0', L.fc * (1 - aw) + A.F0 * aw, 40, 7); pp.fc1 = 1;
+  // il bastone: dritto (portato un po' avanti correndo), inclinato indietro per caricare, puntato in avanti per colpire
+  pp.stT = sp('stT', (0.02 + L.sw * 0.03 * sf + 0.25 * rn + (cow ? 0.28 : 0)) * (1 - aw) + A.S * aw, 90, 10); pp.stZ = sp('stZ', 0.03 + roll * 0.6 + aw * (A.SZ - 0.03), 60, 7);
   // ---- gambe: anca, ginocchio che si piega quando il piede si solleva, punta che segue (passo lungo ed elegante: la gonna segue)
   const dip = Math.max(0, -bounce) * 0.2;
   for (let i = 0; i < 2; i++) {
-    const o = i ? Math.PI : 0, a = Math.sin(ph + o), lift = Math.max(0, -Math.cos(ph + o)), lk = mo.limp && i ? 0.4 : 1;
-    pp['hip' + i] = sp('hip' + i, a * 0.5 * sf * lk + (cow ? 0.4 : 0) + (wind ? -0.05 : 0) + (strike ? (i ? 0.3 : -0.12) : 0), 140, 14);
-    pp['knee' + i] = 0.04 + lift * 0.7 * sf * lk + (cow ? 0.6 : 0) + (wind ? 0.2 : 0) + dip + (mo.limp && i ? 0.25 * Math.max(0, sw) * sf : 0); pp['ank' + i] = -lift * 0.15 * sf; pp['toe' + i] = 0;
+    pp['hip' + i] = L.hip[i] + legK * sp('a_L' + i, A['L' + i], 140, 14) + (cow ? 0.4 : 0);
+    pp['knee' + i] = L.knee[i] + dip + legK * sp('a_K' + i, A['K' + i], 120, 12) + (cow ? 0.6 : 0); pp['ank' + i] = L.ank[i]; pp['toe' + i] = 0;
   }
   // ---- nastro con il teschio: pendolo davanti alla gonna, spinto indietro dalla corsa
-  pp.rib = sp('rib', -sf * 0.25 + cl(-acc * 0.03, -0.3, 0.3) + Math.sin(t * 1.5) * 0.05, 40, 4);
+  pp.rib = sp('rib', -sf * 0.25 - rn * 0.25 + cl(-L.acc * 0.03, -0.3, 0.3) + Math.sin(t * 1.5) * 0.05, 40, 4);
   l3WPose(u, pp);
-  // ---- orbo: si gonfia e s'accende mentre carica, lampeggia al colpo
-  const fl = atk ? (wind ? p * 2 : strike ? 1.6 : 0.5) : 0; u.flare += (fl - u.flare) * Math.min(1, dt * 12);
+  // ---- orbo: si gonfia e s'accende mentre carica (la carica parte prima dello sparo), lampeggia al colpo, resta acceso durante la scarica
+  const k = A.kind, fl = !atk ? 0 : k === 'zap' ? 1.5 : (k === 'bolt' || k === 'blast') ? (A.t < 0.5 ? A.t * 2 : A.t < 0.62 ? 1.7 : 0.7) : k === 'bash' ? 0.5 : 0.3;
+  u.flare += (fl - u.flare) * Math.min(1, dt * 12);
   u.orb.scale.setScalar(1.15 * (1 + 0.08 * Math.sin(t * 5.3) + u.flare * 0.9)); u.halo.scale.setScalar((0.3 + u.flare * 0.22) * (1 + 0.06 * Math.sin(t * 7)));
   u.halo.material.opacity = 0.6 + 0.25 * Math.min(1, u.flare);
-  eyeFx(atk || sum);
+  eyeFx(A.on || sum);
 }
 
 /* ======================================================================

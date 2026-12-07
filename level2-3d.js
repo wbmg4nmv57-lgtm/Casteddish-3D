@@ -1047,14 +1047,16 @@ function l2GR(u, i, rx, ry, rz) {   // ruota l'osso i di (rx, ry, rz) negli assi
 function l2GDefPose() { return { pitch: 0.3, chestP: 0.1, twist: 0, roll: 0, hunch: 0, hp: 0.12, hy: 0, hr: 0, jaw: 0.1, arm0: -0.15, arm1: -0.15, elb0: -0.35, elb1: -0.35, abd0: 0, abd1: 0, hip0: 0, hip1: 0, knee0: 0.12, knee1: 0.12, ank0: 0, ank1: 0, toe0: 0, toe1: 0, hy0: 0, br: 0, fc0: 0.35, fc1: 0.35, noDy: false }; }
 function l2GPose(u, p) {   // applica la posa p a tutto lo scheletro (indice 0 = lato destro del mostro, 1 = sinistro, come le braccia/gambe del ghoul procedurale)
   const G = T3.gl2, I = G.I, sk = u.sk;
-  l2GR(u, I.Spine, p.pitch * 0.55, -p.twist * 0.2, p.roll * 0.5);
-  l2GR(u, I.Spine1, p.pitch * 0.25 + p.chestP * 0.5, p.twist * 0.5, p.roll * 0.3);
-  l2GR(u, I.Spine2, p.pitch * 0.2 + p.chestP * 0.5 + p.hunch, p.twist * 0.5, p.roll * 0.3);
+  l2GR(u, 0, p.pelP || 0, p.pelY || 0, p.pelR || 0);   // bacino: gira e s'inclina a ogni passo
+  l2GR(u, I.Spine, p.pitch * 0.55, -p.twist * 0.2, p.roll * 0.5 + (p.w0 || 0));   // w0, w1, w2: onda laterale della colonna (ogni tratto in ritardo sul precedente)
+  l2GR(u, I.Spine1, p.pitch * 0.25 + p.chestP * 0.5, p.twist * 0.5, p.roll * 0.3 + (p.w1 || 0));
+  l2GR(u, I.Spine2, p.pitch * 0.2 + p.chestP * 0.5 + p.hunch, p.twist * 0.5, p.roll * 0.3 + (p.w2 || 0));
   sk[I.Spine2].scale.set(1 + p.br * 0.02, 1 + p.br * 0.03, 1 + p.br * 0.02);   // respiro
   l2GR(u, I.Neck, p.hp * 0.5, p.hy * 0.6, p.hr * 0.5); l2GR(u, I.Head, p.hp * 0.5, p.hy * 0.4, p.hr * 0.5);
   l2GR(u, I.JawDowm, Math.max(-0.1, p.jaw), 0, 0);
   for (let i = 0; i < 2; i++) {
     const s = i ? 1 : -1, sd = i ? 'Left' : 'Right', h = p['hip' + i], k = p['knee' + i];
+    l2GR(u, I[sd + 'Shoulder'], 0, -s * (p['shy' + i] || 0), s * (p['shz' + i] || 0));   // spalla: avanza con il braccio che va avanti
     l2GR(u, I[sd + 'Arm'], p['arm' + i], 0, -s * (1.47 - p['abd' + i]));   // braccio: prima si abbassa dalla posa a T (84 gradi: le braccia pendono quasi dritte), poi oscilla avanti/indietro
     l2GR(u, I[sd + 'ForeArm'], 0, s * p['elb' + i], 0);   // gomito: cerniera che si piega in avanti
     l2GR(u, I[sd + 'UpLeg'], h, 0, 0); l2GR(u, I[sd + 'Leg'], k, 0, 0); l2GR(u, I[sd + 'Foot'], -(h + k) + p['ank' + i], 0, 0); l2GR(u, I[sd + 'ToeBase'], p['toe' + i], 0, 0);   // il piede resta piatto
@@ -1066,7 +1068,7 @@ function l2GPose(u, p) {   // applica la posa p a tutto lo scheletro (indice 0 =
   }
   const rc = (lg, h, k) => lg.t1[1] * Math.cos(h) - lg.t1[2] * Math.sin(h) + lg.t2[1] * Math.cos(h + k) - lg.t2[2] * Math.sin(h + k);
   const dy = p.noDy ? 0 : G.ay0 - Math.min(rc(G.legs.Left, p.hip1, p.knee1), rc(G.legs.Right, p.hip0, p.knee0));   // il bacino scende quanto serve perche il piede d'appoggio resti per terra
-  sk[0].position.set(G.hips[0], G.hips[1] + dy + p.hy0, G.hips[2]);
+  sk[0].position.set(G.hips[0] + (p.hx0 || 0), G.hips[1] + dy + p.hy0, G.hips[2]);
 }
 
 function l2GhoulGLB(e) {
@@ -1132,7 +1134,7 @@ function t3AnimG(m, e, mv, d2) {   // animazione del ghoul 3D: stesse molle e st
     if (!u.dead) { u.dead = true; kick('fall', -3); u.eyes.forEach(([a, b]) => { a.visible = false; b.visible = false; }); }
     m.rotation.y = u.yaw; m.rotation.x = -sp('fall', 1.45, 38, 5); m.position.y += 0.125 * u.sc * Math.min(1, e.deathTimer / 0.5);   // la schiena del modello (cappuccio e gobba) e spessa: sollevato un po' resta appoggiato a terra invece di affondare
     const bn = !!e.burned;   // morto bruciato: i muscoli si contraggono, braccia alzate e gomiti piegati, gambe raccolte
-    pp.noDy = true; pp.hy0 = 0; pp.pitch = sp('dB', bn ? 0.35 : 0.1, 30, 5); pp.chestP = 0.1; pp.twist = 0; pp.roll = 0; pp.hunch = 0; pp.br = 0;
+    pp.noDy = true; pp.hy0 = 0; pp.hx0 = 0; pp.w0 = 0; pp.w1 = 0; pp.w2 = 0; pp.pelY = 0; pp.pelR = 0; pp.shy0 = 0; pp.shy1 = 0; pp.pitch = sp('dB', bn ? 0.35 : 0.1, 30, 5); pp.chestP = 0.1; pp.twist = 0; pp.roll = 0; pp.hunch = 0; pp.br = 0;
     for (let i = 0; i < 2; i++) {
       pp['hip' + i] = sp('dl' + i, bn ? -1.25 - i * 0.2 : -0.5 - i * 0.3, 40, 5); pp['knee' + i] = sp('dk' + i, bn ? 1.75 : 1.0, 40, 5); pp['ank' + i] = 0; pp['toe' + i] = 0;   // (anca negativa = coscia in avanti: da steso sulla schiena le gambe si alzano invece di affondare nel pavimento)
       pp['arm' + i] = sp('arm' + i, bn ? -1.5 + i * 0.1 : (i ? -0.25 : -0.1), 18, 3);   // (da steso sulla schiena un braccio portato indietro affonderebbe nel pavimento) pp['elb' + i] = sp('elb' + i, bn ? -1.9 : -0.5, 18, 3); pp['abd' + i] = 0;
@@ -1142,50 +1144,48 @@ function t3AnimG(m, e, mv, d2) {   // animazione del ghoul 3D: stesse molle e st
     l2GPose(u, pp); return;
   }
   pp.noDy = false;
-  const atk = e.state === 'attack', sum = e.state === 'summon', cow = e.state === 'cower';
+  const dist = Math.sqrt(d2), A = t3Atk(u, e, dt, dist), aw = sp('aw', A.on ? 1 : 0, 110, 14), cow = A.kind === 'cower', sum = e.state === 'summon';
   // ---- girata progressiva: il mostro non scatta, ruota; la testa anticipa e il corpo si inclina in curva
   let dy = u.hd - u.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-  const st = cl(dy, -(atk ? 9 : 6) * dt, (atk ? 9 : 6) * dt); u.yaw += st; u.yawRate += (st / dt - u.yawRate) * Math.min(1, dt * 10); m.rotation.y = u.yaw; m.rotation.x = 0;
-  // ---- velocita liscia e accelerazione: guidano inclinazione, passo e rimbalzi
-  u.spd += (mv / dt - u.spd) * Math.min(1, dt * 8); const acc = (u.spd - u.spdPrev) / dt; u.spdPrev = u.spd;
-  const sf = cl(u.spd / 1.8, 0, 1); u.ph += mv * 5.2; const ph = u.ph, sw = Math.sin(ph);   // gambe lunghe: passo piu largo e lento di quello del demone
-  const stepIdx = Math.floor(ph / Math.PI);
-  if (stepIdx !== u.stepIdx) { u.stepIdx = stepIdx; kick('bounce', -1.3 * sf); kick('jaw', 2.4 * sf); kick('head', (Math.random() - 0.5) * 3 * sf); }   // ogni passo: scossone
-  // ---- attacco: carica, affondo, morso, recupero (1,1 s)
-  u.atkT = atk ? u.atkT + dt : 0;
-  const p = (u.atkT % 1.1) / 1.1, wind = atk && p < 0.38, strike = atk && p >= 0.38 && p < 0.52, lunge = strike ? Math.sin((p - 0.38) / 0.14 * Math.PI) : 0;
+  const st = cl(dy, -(A.on ? 9 : 6) * dt, (A.on ? 9 : 6) * dt); u.yaw += st; u.yawRate += (st / dt - u.yawRate) * Math.min(1, dt * 10); m.rotation.y = u.yaw; m.rotation.x = 0;
+  // ---- andatura (modulo comune in world-3d.js): col crescere della velocita il passo si allunga, il busto si lancia in avanti, la colonna ondeggia, le braccia si agitano
+  const L = t3Gait(u, e, mv, dt, T3GC.ghoul, t, -T3.gl2.ay0), sf = L.sf, rn = L.rn;
+  if (L.step) { kick('bounce', -1.3 * sf * (0.7 + 0.5 * rn)); kick('jaw', 2.4 * sf); kick('head', (Math.random() - 0.5) * 3 * sf * (0.7 + 0.6 * rn)); }   // ogni passo: scossone
+  if (A.shot && A.kind === 'gun') kick('rec', 9);   // rinculo del fucile
   t3Flinch(u, e, dt, kick);   // colpito: rinculo e urlo (un colpo secco), o sussulto leggero se il danno e continuo (rissa tra mostri)
   u.hp = e.hp; u.hurt = Math.max(0, u.hurt - dt);
+  // ---- attacco (modulo comune): fendenti, mazzate, affondi, sputi, lanci, scariche e colpi di fucile, ognuno coi suoi fotogrammi chiave
+  const aP = sp('a_P', A.P, 70, 9), aQ = sp('a_Q', A.Q, 60, 8), aT = sp('twist', A.T, 55, 7), aR = sp('a_R', A.R, 60, 8), aH = sp('a_H', A.H, 90, 9), aZ = sp('a_Z', A.Z, 90, 11), rec = sp('rec', 0, 120, 9);
+  const legK = aw * (1 - 0.6 * sf), tre = A.X * aw * Math.sin(t * 38);
   // ---- busto
-  const pitch = sp('pitch', 0.3 + (u.mo.bend || 0) * 1.3 + sf * 0.18 + cl(acc * 0.05, -0.25, 0.3) + (wind ? -0.45 : 0) + (strike ? 0.55 : 0) + (sum ? -0.4 : 0) + (cow ? 0.5 : 0), 70, 9);
-  const bounce = sp('bounce', 0, 80, 6), roll = sp('roll', -u.yawRate * 0.05 + sw * 0.07 * sf + (u.mo.limp ? (-0.08 + sw * 0.08) * sf : 0), 60, 8);
-  const twist = sp('twist', Math.cos(ph) * 0.22 * sf + (wind ? 0.5 : 0) + (strike ? -0.7 : 0), 55, 7);          // il torace ruota contro il bacino
-  const chestP = sp('chestP', 0.1 + (wind ? -0.25 : 0) + (strike ? 0.35 : 0) + Math.sin(t * 2.3) * 0.03 * (1 - sf), 60, 8), br = Math.sin(t * 2.6 + sf * 3) * 0.5 + 0.5;
+  const pitch = sp('pitch', 0.3 + (u.mo.bend || 0) * 1.3 + L.lean + cl(L.acc * 0.05, -0.25, 0.3) + (sum ? -0.4 : 0), 70, 9) + aw * (aP - rec * 0.15);
+  const bounce = sp('bounce', 0, 80, 6), roll = sp('roll', -u.yawRate * 0.05 + L.rollS + (u.mo.limp ? (-0.08 + L.sw * 0.08) * sf : 0), 60, 8) + aw * aR + tre * 0.02;
+  const twist = L.twist + aw * aT;   // il torace ruota contro il bacino
+  const chestP = sp('chestP', 0.1 + Math.sin(t * 2.3) * 0.03 * (1 - sf), 60, 8) + aw * aQ, br = Math.sin(t * 2.6 + sf * 3) * 0.5 + 0.5;
   pp.pitch = pitch; pp.roll = roll; pp.twist = twist; pp.chestP = chestP; pp.br = br; pp.hunch = (u.mo.hunch !== undefined ? u.mo.hunch - 5 : 0) * 0.03;   // schiena curva: la testa scende in avanti
-  pp.hy0 = 0; const dip = Math.max(0, -bounce) * 0.3;   // rimbalzo del passo: le ginocchia cedono e il bacino scende da solo (i piedi restano per terra)
-  if (cow) m.rotation.z = Math.sin(t * 40) * 0.03; else m.rotation.z = 0;
-  if (lunge) { m.position.x += Math.sin(u.yaw) * lunge * 0.14; m.position.z += Math.cos(u.yaw) * lunge * 0.14; }
+  pp.w0 = L.w0; pp.w1 = L.w1; pp.w2 = L.w2; pp.pelY = L.pelY - 0.3 * aw * aT; pp.pelR = L.pelR; pp.hx0 = L.hx0; pp.hy0 = L.hy0;
+  const dip = Math.max(0, -bounce) * 0.3;   // rimbalzo del passo: le ginocchia cedono e il bacino scende da solo (i piedi restano per terra)
+  m.rotation.z = (A.X > 0.01 && aw > 0.2) ? Math.sin(t * 40) * 0.03 * A.X : 0;
+  if (Math.abs(aZ) > 0.002) { const zz = aZ * 0.16 * u.sc; m.position.x += Math.sin(u.yaw) * zz; m.position.z += Math.cos(u.yaw) * zz; }   // affondo
   // ---- testa: resta stabile rispetto al mondo, anticipa le curve, annusa da ferma, scatta quando morde
-  pp.hp = sp('head', -(pitch + chestP) * 0.7 + 0.12 + (wind ? -0.3 : 0) + (strike ? 0.5 : 0) + (u.hurt > 0 ? -0.5 : 0) + bounce * 0.12, 90, 9);
-  pp.hy = sp('headY', cl(u.yawRate * 0.07, -0.5, 0.5) + Math.sin(t * 0.8) * 0.12 * (1 - sf), 80, 8); pp.hr = sp('headR', Math.sin(t * 1.1) * 0.1 - roll * 0.8, 70, 8);
-  // ---- bocca: la mascella e una molla pigra che sbatte a ogni passo; urla se colpito, si spalanca e scatta nel morso
-  const jt = u.hurt > 0 ? 0.8 : sum ? 0.85 : wind ? 0.35 + p * 1.2 : strike ? (p < 0.47 ? 0.95 : -0.05) : 0.1 + Math.sin(t * 3.1) * 0.04 + sf * 0.12;
-  pp.jaw = sp('jaw', jt, 160, 9);
-  // ---- braccia: oscillano al contrario delle gambe con ritardo; si alzano per colpire, tremano quando evoca; le dita si chiudono a artiglio
+  pp.hp = sp('head', -(pitch + chestP) * 0.7 + 0.12 + L.hp + aw * aH + (u.hurt > 0 ? -0.5 : 0) + bounce * 0.12, 90, 9);
+  pp.hy = sp('headY', cl(u.yawRate * 0.07, -0.5, 0.5) + Math.sin(t * 0.8) * 0.12 * (1 - sf) + L.hy, 80, 8); pp.hr = sp('headR', Math.sin(t * 1.1) * 0.1 - roll * 0.8 + L.hr, 70, 9);
+  // ---- bocca: la mascella e una molla pigra che sbatte a ogni passo (di corsa si spalanca e batte); urla se colpito, si spalanca e scatta nel morso
+  pp.jaw = sp('jaw', u.hurt > 0 ? 0.8 : sum ? 0.85 : L.jaw * (1 - aw) + A.J * aw, 160, 9);
+  // ---- braccia: contrarie alle gambe (di corsa si piegano e si agitano larghe), in attacco seguono i fotogrammi chiave; le dita si chiudono a artiglio
   for (let i = 0; i < 2; i++) {
-    const aim = u.gun && atk, tg = aim ? (i ? -1.5 : -1.2) : sum ? -2.6 + Math.sin(t * 22) * 0.12 : cow ? -2.7 : atk ? (wind ? (i ? -2.7 : -1.9) : strike ? (i ? 0.1 : -0.6) : -0.7) : (i ? sw : -sw) * 0.85 * sf - 0.15 - 0.1 * Math.sin(t * 1.4 + i);
-    pp['arm' + i] = sp('arm' + i, tg, atk ? 220 : 55, atk ? 14 : 6); pp['abd' + i] = 0.02 + sf * 0.04 + 0.03 * Math.sin(t * 1.7 + i);
-    pp['elb' + i] = sp('elb' + i, aim ? -0.15 : -0.35 - ((i ? sw : -sw) > 0 ? 0.6 * sf : 0.1 * sf) - (wind ? 1 : 0) + (strike ? 0.9 : 0), 90, 8);
-    pp['fc' + i] = sp('fc' + i, (i && u.hasW) ? 1 : 0.3 + 0.12 * sf + (atk ? 0.35 : 0) + (strike ? 0.25 : 0), 40, 7);
+    const aa = sp('a_A' + i, A['A' + i], 200, 14) + tre * 0.05 - (i && A.kind === 'gun' ? rec * 0.28 : 0), ae = sp('a_E' + i, A['E' + i], 120, 10), ab = sp('a_B' + i, A['B' + i], 120, 10), ag = sum ? -2.6 + Math.sin(t * 22) * 0.12 : null;
+    pp['arm' + i] = ag !== null ? sp('a_S' + i, ag, 120, 12) : L.arm[i] * (1 - aw) + aa * aw; pp['elb' + i] = sp('elbL' + i, L.elb[i], 90, 8) * (1 - aw) + ae * aw; pp['abd' + i] = L.abd[i] * (1 - aw) + ab * aw;
+    pp['shy' + i] = L.shy[i] * (1 - aw) + cl(-aa * 0.12, -0.15, 0.3) * aw;
+    pp['fc' + i] = sp('fc' + i, (i && u.hasW) ? 1 : L.fc * (1 - aw) + A['F' + i] * aw, 40, 7);
   }
-  // ---- gambe: anca, ginocchio che si piega quando il piede si solleva (durante la fase di oscillazione in avanti), punta che segue
+  // ---- gambe: anca, ginocchio che si piega quando il piede si solleva (durante la fase di oscillazione in avanti), punta che segue; in attacco passo e ginocchia piegate
   for (let i = 0; i < 2; i++) {
-    const o = i ? Math.PI : 0, a = Math.sin(ph + o), lift = Math.max(0, -Math.cos(ph + o)), lk = u.mo.limp && i ? 0.4 : 1;   // zoppia: la gamba sinistra si trascina (anca positiva = gamba indietro: il piede si solleva mentre torna avanti)
-    pp['hip' + i] = sp('hip' + i, a * 0.7 * sf * lk + (cow ? 0.5 : 0) + (wind ? -0.1 : 0) + (strike ? (i ? 0.5 : -0.2) : 0), 140, 14);
-    pp['knee' + i] = 0.12 + lift * 0.95 * sf * lk + (cow ? 0.7 : 0) + (wind ? 0.35 : 0) + dip + (u.mo.limp && i ? 0.3 * Math.max(0, sw) * sf : 0); pp['ank' + i] = -lift * 0.2 * sf; pp['toe' + i] = 0;   // piede sollevato: la punta si alza (non punta a terra)
+    pp['hip' + i] = L.hip[i] + legK * sp('a_L' + i, A['L' + i], 140, 14) + (cow ? 0.5 : 0);
+    pp['knee' + i] = L.knee[i] + dip + legK * sp('a_K' + i, A['K' + i], 120, 12) + (cow ? 0.7 : 0); pp['ank' + i] = L.ank[i]; pp['toe' + i] = 0;   // piede sollevato: la punta si alza (non punta a terra)
   }
   l2GPose(u, pp);
-  eyeFx(atk || sum);
+  eyeFx(A.on || sum);
 }
 
 // il ghoul del piano 2: quello dal modello 3D (Parasite_livello_2.glb); se non si riesce a costruirlo si usa quello procedurale

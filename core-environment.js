@@ -504,6 +504,19 @@ function loadFloor(prog) {
       if (cfg.pillars) for (const r of rooms) if (r.w > 8 && r.h > 8)
         for (let j = r.y + 2; j < r.y + r.h - 2; j += 3) for (let i = r.x + 2; i < r.x + r.w - 2; i += 3)
           if ((i - r.cx) ** 2 + (j - r.cy) ** 2 > 2) g[j * N + i] = 2;
+      if (cfg.pillars) {   // piano 3: l'ingresso di ogni corridoio resta libero (nessun tronco davanti alla bocca del passaggio, per quattro celle in linea e una di lato)
+        const inRoom = (x, y) => rooms.some(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
+        for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
+          if (g[y * N + x] !== 0 || inRoom(x, y)) continue;
+          for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            if (!inRoom(x + a, y + b) || g[(y + b) * N + x + a] === 1) continue;
+            for (let k = 1; k <= 4; k++) for (let sd = -1; sd <= 1; sd++) {
+              const cx = x + a * k - b * sd, cy = y + b * k + a * sd;
+              if (cx > 0 && cy > 0 && cx < N - 1 && cy < N - 1 && g[cy * N + cx] === 2) g[cy * N + cx] = 0;
+            }
+          }
+        }
+      }
     }
     start = rooms[0];
     if (cfg.boss) break;
@@ -545,12 +558,23 @@ function loadFloor(prog) {
   blk.set(map); if (typeof world1Carve === 'function') world1Carve(f); props.length = 0; chands.length = 0; fires.length = 0; nebulas.length = 0; decals.clear(); debris.length = 0; rubble.length = 0;
   const sroom = stairs && rooms.find(r => stairs.x >= r.x && stairs.x < r.x + r.w && stairs.y >= r.y && stairs.y < r.y + r.h);
   const used = [];
+  const mouthFree = new Set();   // piano 3: celle davanti agli ingressi dei corridoi, dove non si mette nulla di solido (casse, bauli, arredi)
+  if (f === 3) {
+    const inRoom = (x, y) => rooms.some(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
+    for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
+      if (map[y * N + x] !== 0 || inRoom(x, y)) continue;
+      for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (!inRoom(x + a, y + b) || map[(y + b) * N + x + a] !== 0) continue;
+        for (let k = 1; k <= 3; k++) for (let sd = -1; sd <= 1; sd++) mouthFree.add((y + b * k + a * sd) * N + x + a * k - b * sd);
+      }
+    }
+  }
   for (const r of rooms) {
     if (r === start || r === sroom) continue;
     const n = Math.min(14, ri(1, Math.max(2, Math.round(r.w * r.h / 50))));
     for (let k = 0; k < n; k++) {
       const x = ri(r.x + 1, r.x + r.w - 2), y = ri(r.y + 1, r.y + r.h - 2), c = y * N + x;
-      if (blk[c] || liq[c] || used.some(u => Math.abs(u[0] - x) < 3 && Math.abs(u[1] - y) < 3)) continue;
+      if (blk[c] || liq[c] || mouthFree.has(c) || used.some(u => Math.abs(u[0] - x) < 3 && Math.abs(u[1] - y) < 3)) continue;
       used.push([x, y]); blk[c] = 9;
       props.push({ type: 'crate', x: x + 0.5, y: y + 0.5, hp: 60, open: false, cell: c });
     }
@@ -560,7 +584,7 @@ function loadFloor(prog) {
     const r = rooms[ri(0, rooms.length - 1)];
     if (r === start || r === sroom) continue;
     const x = ri(r.x + 1, r.x + r.w - 2), y = ri(r.y + 1, r.y + r.h - 2), c = y * N + x;
-    if (blk[c] || liq[c] || used.some(u => Math.abs(u[0] - x) < 3 && Math.abs(u[1] - y) < 3)) continue;
+    if (blk[c] || liq[c] || mouthFree.has(c) || used.some(u => Math.abs(u[0] - x) < 3 && Math.abs(u[1] - y) < 3)) continue;
     used.push([x, y]); blk[c] = 9;
     props.push({ type: 'crate', x: x + 0.5, y: y + 0.5, hp: 60, open: false, cell: c });
   }
@@ -591,7 +615,7 @@ function loadFloor(prog) {
     const k = decoPick(f, dkind, droom.get(r), kindCap); if (k < 0) break;
     const D = DECOR[f][k];
     const x = ri(r.x + 1, r.x + r.w - 2), y = ri(r.y + 1, r.y + r.h - 2), c = y * N + x;
-    if (blk[c] || liq[c]) continue;
+    if (blk[c] || liq[c] || (D.solid && mouthFree.has(c))) continue;
     if (r === start && Math.hypot(x - start.cx, y - start.cy) < 3.5) continue;
     if (f === 4 && Math.hypot(x + 0.5 - 28.5, y + 0.5 - 23.5) < 3) continue;   // keep the boss spot clear
     // two solid things keep a free cell between them (so they never wall a passage); anything low only needs its own cell

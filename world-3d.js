@@ -2853,14 +2853,16 @@ function t3WR(u, i, rx, ry, rz) {   // ruota l'osso i di (rx, ry, rz) negli assi
 function t3WDefPose() { return { pitch: 0.3, chestP: 0.1, twist: 0, roll: 0, hunch: 0, hp: 0.12, hy: 0, hr: 0, jaw: 0.1, arm0: -0.15, arm1: -0.15, elb0: -0.35, elb1: -0.35, abd0: 0, abd1: 0, hip0: 0, hip1: 0, knee0: 0.05, knee1: 0.05, ank0: 0, ank1: 0, toe0: 0, toe1: 0, hy0: 0, br: 0, cloth: 0.1, noDy: false }; }
 function t3WPose(u, p) {   // applica la posa p a tutto lo scheletro (indice 0 = lato destro del mostro, 1 = sinistro, come le braccia/gambe del demone procedurale)
   const G = T3.glb, I = G.I, sk = u.sk;
-  t3WR(u, I.Spine, p.pitch * 0.55, -p.twist * 0.2, p.roll * 0.5);
-  t3WR(u, I.Spine1, p.pitch * 0.25 + p.chestP * 0.5, p.twist * 0.5, p.roll * 0.3);
-  t3WR(u, I.Spine2, p.pitch * 0.2 + p.chestP * 0.5 + p.hunch, p.twist * 0.5, p.roll * 0.3);
+  t3WR(u, 0, p.pelP || 0, p.pelY || 0, p.pelR || 0);   // bacino: gira e s'inclina a ogni passo
+  t3WR(u, I.Spine, p.pitch * 0.55, -p.twist * 0.2, p.roll * 0.5 + (p.w0 || 0));   // w0, w1, w2: onda laterale della colonna (ogni tratto in ritardo sul precedente)
+  t3WR(u, I.Spine1, p.pitch * 0.25 + p.chestP * 0.5, p.twist * 0.5, p.roll * 0.3 + (p.w1 || 0));
+  t3WR(u, I.Spine2, p.pitch * 0.2 + p.chestP * 0.5 + p.hunch, p.twist * 0.5, p.roll * 0.3 + (p.w2 || 0));
   sk[I.Spine2].scale.set(1 + p.br * 0.02, 1 + p.br * 0.03, 1 + p.br * 0.02);   // respiro
   t3WR(u, I.Neck, p.hp * 0.5, p.hy * 0.6, p.hr * 0.5); t3WR(u, I.Head, p.hp * 0.5, p.hy * 0.4, p.hr * 0.5);
   t3WR(u, I.Jaw, Math.max(-0.1, p.jaw), 0, 0);
   for (let i = 0; i < 2; i++) {
     const s = i ? 1 : -1, sd = i ? 'Left' : 'Right', h = p['hip' + i], k = p['knee' + i];
+    t3WR(u, I[sd + 'Shoulder'], 0, -s * (p['shy' + i] || 0), s * (p['shz' + i] || 0));   // spalla: avanza con il braccio che va avanti
     t3WR(u, I[sd + 'Arm'], p['arm' + i], 0, -s * (1.309 - p['abd' + i]));   // braccio: prima si abbassa dalla posa a T (75 gradi), poi oscilla avanti/indietro
     t3WR(u, I[sd + 'ForeArm'], 0, s * p['elb' + i], 0);   // gomito: cerniera che si piega in avanti
     t3WR(u, I[sd + 'UpLeg'], h, 0, 0); t3WR(u, I[sd + 'Leg'], k, 0, 0); t3WR(u, I[sd + 'Foot'], -(h + k) + p['ank' + i], 0, 0); t3WR(u, I[sd + 'ToeBase'], p['toe' + i], 0, 0);   // il piede resta piatto
@@ -2868,7 +2870,7 @@ function t3WPose(u, p) {   // applica la posa p a tutto lo scheletro (indice 0 =
   for (let c = 1; c <= 4; c++) { const w = p.cloth * (1 + (c - 1) * 0.3); t3WR(u, I['FrontCloth' + c], w, 0, 0); t3WR(u, I['BackCloth' + c], w * 0.8, 0, 0); }   // perizoma che dondola
   const rc = (lg, h, k) => lg.t1[1] * Math.cos(h) - lg.t1[2] * Math.sin(h) + lg.t2[1] * Math.cos(h + k) - lg.t2[2] * Math.sin(h + k);
   const dy = p.noDy ? 0 : G.ay0 - Math.min(rc(G.legs.Left, p.hip1, p.knee1), rc(G.legs.Right, p.hip0, p.knee0));   // il bacino scende quanto serve perche il piede d'appoggio resti per terra
-  sk[0].position.set(G.hips[0], G.hips[1] + dy + p.hy0, G.hips[2]);
+  sk[0].position.set(G.hips[0] + (p.hx0 || 0), G.hips[1] + dy + p.hy0, G.hips[2]);
 }
 
 function t3MobW(e) {
@@ -2923,6 +2925,216 @@ function t3Flinch(u, e, dt, kick) {
   const k = hit ? 1 : 0.4; u.fAcc = 0; u.fT = 0.5;
   kick('pitch', -5 * k); kick('head', -9 * k); kick('jaw', 7 * k); kick('twist', 3 * k * (Math.random() < 0.5 ? 1 : -1)); u.hurt = hit ? 0.5 : 0.25;
 }
+/* ======================================================================
+   ANDATURA E ATTACCHI COMUNI (demone del piano 1, ghoul del piano 2, strega del piano 3)
+   t3Gait: la corsa. Ogni mostro cammina e corre con lo stesso schema, che cambia col crescere della velocita: passo piu lungo, ginocchia piu alte,
+   fase di volo, busto piu inclinato, bacino che gira e si abbassa da un lato, colonna che ondeggia a onda (ogni tratto in ritardo sul precedente),
+   braccia che pompano (o si agitano, nel ghoul), testa che rimbalza. Le oscillazioni dipendono direttamente dalla fase del passo (nessuna molla:
+   restano sincronizzate coi piedi). Va anche all'indietro e di lato (retrocede, schiva) senza muovere le gambe come se camminasse avanti.
+   t3Atk: gli attacchi. Un fotogramma chiave per ogni tipo di colpo: fendente (lame), mazzata dall'alto (mazze, martelli, asce), affondo (lance, tridenti),
+   colpo al suolo del colosso, sputo di plasma, lancio, scarica elettrica, arma da fuoco con rinculo, dardo magico della strega. I colpi a distanza
+   partono dal momento del rilascio vero (la carica si vede nell'ultimo mezzo secondo prima dello sparo).
+   ====================================================================== */
+const T3GC = {   // carattere dell'andatura per tipo di mostro
+  demon: { k0: 6.2, sc0: 1, hip: 0.8, hipR: 0.3, kl: 0.95, klR: 0.7, k00: 0.05, arm: 0.85, armR: 0.5, lean: 0.18, leanR: 0.32, flail: 0.2, tw: 0.22, twR: 0.3, wave: 0.05, waveR: 0.14, jawR: 0.35 },
+  ghoul: { k0: 5.2, sc0: 0.95, hip: 0.7, hipR: 0.3, kl: 0.95, klR: 0.75, k00: 0.12, arm: 0.85, armR: 0.6, lean: 0.18, leanR: 0.38, flail: 0.42, tw: 0.22, twR: 0.35, wave: 0.07, waveR: 0.18, jawR: 0.5 },
+  witch: { k0: 5.6, sc0: 1, ref: 1.5, rLo: 1.25, rSp: 1.75, hip: 0.5, hipR: 0.28, kl: 0.7, klR: 0.6, k00: 0.04, arm: 0.45, armR: 0.3, lean: 0.08, leanR: 0.22, flail: 0.05, tw: 0.1, twR: 0.22, wave: 0.035, waveR: 0.1, jawR: 0 }
+};
+function t3Gait(u, e, mv, dt, C, t, legLen) {
+  const cl = (v, a, b) => v < a ? a : v > b ? b : v, mo = u.mo || {};
+  const L = u.L || (u.L = { hip: [0, 0], knee: [0, 0], ank: [0, 0], arm: [0, 0], elb: [0, 0], abd: [0, 0], shy: [0, 0] });
+  u.spd += (mv / dt - u.spd) * Math.min(1, dt * 8); const acc = (u.spd - u.spdPrev) / dt; u.spdPrev = u.spd;
+  if (u.gf === undefined) { u.gf = 1; u.gs = 0; }
+  if (mv > 0.002 && u.gx !== undefined && Math.hypot(e.x - u.gx, e.y - u.gy) < 0.6) {   // verso del movimento rispetto a dove guarda il corpo (avanti, indietro o di lato)
+    const th = Math.atan2(e.x - u.gx, e.y - u.gy) - u.yaw, k = Math.min(1, dt * 12);
+    u.gf += (Math.cos(th) - u.gf) * k; u.gs += (Math.sin(th) - u.gs) * k;
+  }
+  u.gx = e.x; u.gy = e.y;
+  const sf = cl(u.spd / (C.ref || 1.8), 0, 1), rn = cl((u.spd - (C.rLo || 1.5)) / (C.rSp || 2.0), 0, 1);   // sf: da fermo a passo veloce; rn: da passo veloce a scatto
+  const back = u.gf < -0.3, side = back ? 0 : cl((Math.abs(u.gs) - 0.45) / 0.45, 0, 1), am = sf * (back ? 0.8 : 1) * (1 - 0.4 * side);
+  const kS = Math.pow(Math.max(0.3, u.sc / (C.sc0 || 1)), 0.6);   // i grossi fanno passi piu lunghi (meno passi per metro)
+  u.ph += (back ? -1 : 1) * mv * C.k0 / kS / (1 + 0.5 * rn);   // il passo si allunga con la velocita
+  const ph = u.ph, sw = Math.sin(ph), cw = Math.cos(ph), si = Math.floor(ph / Math.PI);
+  L.step = si !== u.stepIdx; u.stepIdx = si; L.sf = sf; L.rn = rn; L.acc = acc; L.sw = sw; L.cw = cw; L.am = am;
+  // gambe: anca, ginocchio (si piega nella fase di oscillazione in avanti), caviglia (spinta della punta)
+  const hA = C.hip + C.hipR * rn, kA = C.kl + C.klR * rn;
+  for (let i = 0; i < 2; i++) {
+    const o = i ? Math.PI : 0, a = Math.sin(ph + o), cs = Math.cos(ph + o), lift = Math.max(0, -cs), lk = mo.limp && i ? 0.4 : 1;   // zoppia: la gamba sinistra si trascina
+    L.hip[i] = (a * hA - 0.14 * rn) * am * lk;
+    L.knee[i] = C.k00 + Math.pow(lift, 0.85) * kA * am * lk + (mo.limp && i ? 0.3 * Math.max(0, sw) * sf : 0);
+    L.ank[i] = -lift * 0.2 * am + 0.45 * rn * am * Math.max(0, cs) * Math.max(0, a);
+  }
+  // braccia: contrarie alle gambe; correndo si piegano a gomito e pompano (nel ghoul si aprono e si agitano), le spalle seguono
+  const sa = (C.arm + C.armR * rn) * am;
+  for (let i = 0; i < 2; i++) {
+    const sg = i ? sw : -sw, o = i ? Math.PI : 0, fw = Math.max(0, -sg);
+    L.arm[i] = sg * sa - 0.15 - 0.1 * Math.sin(t * 1.4 + i) * (1 - 0.7 * sf) - 0.35 * rn * am;
+    L.elb[i] = -(0.35 + 0.1 * am + 0.5 * am * fw + 0.8 * rn * am);
+    L.abd[i] = 0.04 + 0.05 * sf + 0.04 * Math.sin(t * 1.7 + i) + C.flail * rn * am * (0.6 + 0.4 * Math.cos(ph + o));
+    L.shy[i] = -sg * 0.16 * am * (1 + rn);
+  }
+  // busto: inclinazione, torsione contro il bacino, bacino che gira e si abbassa dal lato della gamba in volo, colonna a onda
+  const kT = C.tw / 0.22, At = (C.tw + C.twR * rn) * am, Ar = (0.04 + 0.08 * rn) * am * kT, Aw = (C.wave + C.waveR * rn) * am;
+  L.lean = (C.lean * sf + C.leanR * rn) * (back ? -0.5 : 1) + 0.04 * rn * Math.sin(2 * ph + 0.8);
+  L.twist = At * sw; L.pelY = -At * 0.45 * sw; L.pelR = -Ar * cw;
+  L.w0 = Aw * 0.6 * Math.cos(ph - 0.45); L.w1 = Aw * 0.85 * Math.cos(ph - 0.9); L.w2 = Aw * 1.1 * Math.cos(ph - 1.35);
+  L.rollS = -u.gs * 0.1 * sf * (back ? 0 : 1);   // di lato si inclina nel verso in cui va
+  // fase di volo: alla massima apertura delle gambe il bacino non scende (i piedi si staccano da terra)
+  const ll = legLen || 0.45;
+  L.hy0 = rn * 0.32 * ll * (1 - Math.cos(Math.min(1.25, hA * am + 0.14))) * sw * sw;
+  L.hx0 = -0.012 * (sf + rn) * am * cw;
+  L.hr = -(L.pelR + L.w0 + L.w1 + L.w2) * 0.8; L.hy = -0.22 * sw * am; L.hp = -0.12 * rn;
+  L.jaw = 0.1 + Math.sin(t * 3.1) * 0.04 + sf * 0.12 + C.jawR * rn * (0.5 + 0.5 * Math.sin(2 * ph));
+  L.fc = 0.3 + 0.12 * sf - 0.1 * rn;
+  L.cloth = 0.1 + 0.18 * sf + Math.sin(ph * 2 - 0.7) * 0.1 * sf + 0.25 * rn;
+  return L;
+}
+
+// ---- attacchi: fotogrammi chiave [tempo 0..1, valori]. Chiavi: A/E/B = braccio (avanti-indietro), gomito, apertura laterale (0 destro, 1 sinistro: quello con l'arma);
+// P/Q/T/R = inclinazione del busto, del petto, torsione, inclinazione laterale; J mascella; H testa; L/K anca e ginocchio (in piu rispetto alla camminata);
+// Z affondo in avanti; F dita; S/SZ inclinazione del bastone (strega); X tremito. I valori mancanti prendono quelli a riposo (T3KD).
+const T3KS = ['A0', 'A1', 'E0', 'E1', 'B0', 'B1', 'P', 'Q', 'T', 'R', 'J', 'H', 'L0', 'L1', 'K0', 'K1', 'Z', 'F0', 'F1', 'S', 'SZ', 'X'];
+const T3KD = { A0: -0.3, A1: -0.3, E0: -0.4, E1: -0.4, B0: 0.05, B1: 0.05, P: 0, Q: 0, T: 0, R: 0, J: 0.1, H: 0, L0: 0, L1: 0, K0: 0, K1: 0, Z: 0, F0: 0.3, F1: 0.3, S: 0.02, SZ: 0.03, X: 0 };
+const T3KF = {
+  rest: [[0, {}]],
+  // mazzata dall'alto (mazze, martelli, asce, flagelli): le braccia salgono sopra la testa, il busto si inarca, poi cade tutto in avanti e le ginocchia cedono
+  smash: [
+    [0.00, { A0: -0.5, A1: -0.55, E0: -0.8, E1: -0.8, J: 0.2 }],
+    [0.34, { A0: -2.5, A1: -2.6, E0: -0.5, E1: -0.4, B0: 0.25, B1: 0.2, P: -0.5, Q: -0.3, T: 0.45, J: 1.0, H: -0.35, L0: 0.2, K0: 0.3, K1: 0.3, F0: 0.1 }],
+    [0.46, { A0: -2.55, A1: -2.65, E0: -0.5, E1: -0.4, B0: 0.25, B1: 0.2, P: -0.55, Q: -0.3, T: 0.5, J: 1.0, H: -0.35, L0: 0.2, K0: 0.3, K1: 0.3, F0: 0.1 }],
+    [0.54, { A0: -0.6, A1: -0.15, E0: -0.4, E1: -0.3, P: 0.55, Q: 0.45, T: -0.6, J: -0.05, H: 0.5, L0: -0.55, L1: 0.35, K0: 0.65, K1: 0.5, Z: 1 }],
+    [0.66, { A0: -0.6, A1: -0.2, E0: -0.4, E1: -0.3, P: 0.6, Q: 0.5, T: -0.55, J: 0.1, H: 0.5, L0: -0.5, L1: 0.3, K0: 0.6, K1: 0.45, Z: 0.8 }],
+    [0.88, { A0: -1.0, A1: -1.0, E0: -0.7, E1: -0.7, P: 0.2, Q: 0.1, T: -0.2, J: 0.3, K0: 0.3, K1: 0.3 }],
+    [1.00, { A0: -0.5, A1: -0.55, E0: -0.8, E1: -0.8, J: 0.2 }]
+  ],
+  // fendente (lame): il braccio si apre di lato come per caricare il colpo, poi attraversa il corpo in diagonale mentre il busto ruota
+  slash: [
+    [0.00, { A0: -0.5, A1: -0.4, E0: -0.9, E1: -0.8, B1: 0.1 }],
+    [0.30, { A0: -0.9, A1: 0.6, E0: -1.0, E1: -0.5, B0: 0.5, B1: 1.2, T: 0.75, R: -0.12, P: -0.1, Q: -0.15, J: 0.9, H: -0.2, L0: 0.2, K0: 0.2, K1: 0.25 }],
+    [0.46, { A0: -0.7, A1: -1.5, E0: -0.8, E1: -0.15, B0: 0.2, B1: 0.2, T: -0.85, R: 0.12, P: 0.45, Q: 0.3, J: -0.05, H: 0.35, L0: -0.55, L1: 0.3, K0: 0.4, K1: 0.3, Z: 0.8 }],
+    [0.62, { A0: -0.6, A1: -0.9, E0: -0.8, E1: -0.4, B1: 0.05, T: -0.55, P: 0.3, Q: 0.2, L0: -0.4, L1: 0.2, K0: 0.3, Z: 0.4 }],
+    [1.00, { A0: -0.5, A1: -0.4, E0: -0.9, E1: -0.8, B1: 0.1 }]
+  ],
+  // affondo (lance, tridenti): il gomito si piega indietro, un passo avanti e il braccio parte dritto
+  thrust: [
+    [0.00, { A0: -0.5, A1: -0.9, E0: -1.0, E1: -1.2 }],
+    [0.32, { A0: -1.0, A1: 0.15, E0: -1.2, E1: -1.95, B1: 0.2, T: 0.5, P: -0.15, Q: -0.1, J: 0.8, H: -0.1, L0: 0.15, L1: -0.1, K0: 0.25, K1: 0.3, Z: -0.5 }],
+    [0.46, { A0: -0.6, A1: -1.45, E0: -0.9, E1: -0.05, B1: 0.1, T: -0.5, P: 0.5, Q: 0.25, J: 0.9, H: 0.3, L0: -0.85, L1: 0.5, K0: 0.35, K1: 0.15, Z: 1 }],
+    [0.62, { A0: -0.6, A1: -1.45, E0: -0.9, E1: -0.05, B1: 0.1, T: -0.5, P: 0.5, Q: 0.25, J: 0.9, H: 0.3, L0: -0.85, L1: 0.5, K0: 0.35, K1: 0.15, Z: 0.9 }],
+    [0.86, { A0: -0.5, A1: -1.0, E0: -1.0, E1: -1.0, T: -0.1, P: 0.15, L0: -0.3, L1: 0.2, K0: 0.2, Z: 0.2 }],
+    [1.00, { A0: -0.5, A1: -0.9, E0: -1.0, E1: -1.2 }]
+  ],
+  // colosso: braccia in alto e poi pugno sul pavimento (la carica dura quanto la carica vera, e = 0..0,5; l'impatto e slamHit)
+  slam: [
+    [0.00, {}],
+    [0.38, { A0: -2.6, A1: -2.65, E0: -0.4, E1: -0.4, B0: 0.3, B1: 0.3, P: -0.55, Q: -0.4, H: -0.4, J: 1.0, K0: 0.35, K1: 0.35, F0: 0.1, X: 0.6 }],
+    [0.50, { A0: -2.6, A1: -2.65, E0: -0.4, E1: -0.4, B0: 0.3, B1: 0.3, P: -0.6, Q: -0.45, H: -0.4, J: 1.0, K0: 0.4, K1: 0.4, F0: 0.1, X: 1 }]
+  ],
+  slamHit: [
+    [0.00, { A0: -0.15, A1: -0.1, E0: -0.3, E1: -0.3, P: 1.0, Q: 0.6, H: 0.6, J: 0.3, K0: 0.95, K1: 0.9, L0: 0.45, L1: 0.4, Z: 0.6 }],
+    [0.45, { A0: -0.2, A1: -0.15, E0: -0.35, E1: -0.35, P: 0.85, Q: 0.5, H: 0.5, J: 0.25, K0: 0.8, K1: 0.75, L0: 0.4, L1: 0.35, Z: 0.4 }],
+    [1.00, {}]
+  ],
+  // sputo di plasma (mostri): la testa si getta indietro e la mascella si apre piano, poi scatta in avanti con la bocca spalancata
+  spit: [
+    [0.00, {}],
+    [0.40, { A0: -0.4, A1: -0.5, E0: -0.5, E1: -0.5, B0: 0.45, B1: 0.45, P: -0.55, Q: -0.4, T: 0.15, H: -0.65, J: 0.35, K0: 0.2, K1: 0.2, F0: 0.15 }],
+    [0.50, { A0: -0.9, A1: -0.9, E0: -0.4, E1: -0.4, B0: 0.3, B1: 0.3, P: 0.55, Q: 0.4, H: 0.6, J: 1.1, K0: 0.3, K1: 0.2, L0: -0.25, Z: 0.5, F0: 0.1 }],
+    [0.70, { A0: -0.7, A1: -0.7, E0: -0.5, E1: -0.5, B0: 0.2, B1: 0.2, P: 0.4, Q: 0.3, H: 0.4, J: 0.9, K0: 0.2, Z: 0.3 }],
+    [1.00, { J: 0.15 }]
+  ],
+  // lancio dall'alto con il braccio con l'arma (il sinistro): braccio indietro, torsione, passo, scatto in avanti
+  throw: [
+    [0.00, {}],
+    [0.40, { A0: -1.0, A1: 1.1, E0: -0.6, E1: -0.9, B0: 0.4, B1: 0.7, P: -0.25, Q: -0.2, T: 0.85, R: -0.1, H: -0.15, J: 0.6, L0: -0.35, L1: 0.35, K0: 0.2, K1: 0.45, Z: -0.3 }],
+    [0.50, { A0: -0.4, A1: -2.3, E0: -0.5, E1: -0.15, B0: 0.1, B1: 0.15, P: 0.5, Q: 0.35, T: -0.8, R: 0.1, H: 0.3, J: 0.4, L0: -0.6, L1: 0.4, K0: 0.45, K1: 0.3, Z: 0.7 }],
+    [0.72, { A0: -0.4, A1: -1.2, E0: -0.5, E1: -0.4, P: 0.3, Q: 0.2, T: -0.5, H: 0.2, L0: -0.4, L1: 0.3, K0: 0.3, K1: 0.2, Z: 0.3 }],
+    [1.00, {}]
+  ],
+  // scarica elettrica: gambe larghe, braccia tese in avanti con le dita aperte, tutto il corpo trema finche dura il raggio
+  zap: [
+    [0.00, {}],
+    [0.40, { A0: -1.2, A1: -1.1, E0: -0.5, E1: -0.5, B0: 0.2, B1: 0.2, P: -0.2, H: -0.2, J: 0.5, T: 0.2, K0: 0.25, K1: 0.25, F0: 0, S: 0.6, X: 0.4 }],
+    [0.50, { A0: -1.6, A1: -1.55, E0: -0.08, E1: -0.08, B0: 0.1, B1: 0.1, P: 0.15, Q: 0.15, H: 0.15, J: 0.85, L0: -0.35, L1: 0.3, K0: 0.3, K1: 0.3, F0: 0, Z: 0.2, S: 1.15, X: 1 }],
+    [0.88, { A0: -1.6, A1: -1.55, E0: -0.08, E1: -0.08, B0: 0.1, B1: 0.1, P: 0.15, Q: 0.15, H: 0.15, J: 0.85, L0: -0.35, L1: 0.3, K0: 0.3, K1: 0.3, F0: 0, Z: 0.2, S: 1.15, X: 1 }],
+    [1.00, { A0: -0.9, A1: -0.9, E0: -0.4, E1: -0.4, J: 0.3 }]
+  ],
+  // arma da fuoco: si porta su, gambe a compasso, rinculo a ogni colpo (lo da l'animazione con la molla rec)
+  gun: [
+    [0.00, {}],
+    [0.35, { A0: -1.0, A1: -1.35, E0: -0.4, E1: -0.2, B0: 0.1, T: -0.15, H: -0.1, F0: 0.5, J: 0.2 }],
+    [0.50, { A0: -1.2, A1: -1.5, E0: -0.15, E1: -0.15, P: 0.1, T: -0.25, H: -0.05, L0: -0.35, L1: 0.3, K0: 0.2, K1: 0.2, J: 0.3, F0: 0.5 }],
+    [1.00, { A0: -0.7, A1: -0.9, E0: -0.4, E1: -0.4 }]
+  ],
+  // strega: dardo (bastone alzato e poi puntato, l'altra mano spinge), raffica a due mani, mazzata col bastone
+  bolt: [
+    [0.00, { A0: -0.3, A1: -0.45, E0: -0.4, E1: -1.0 }],
+    [0.38, { A0: -0.6, A1: -1.7, E0: -1.0, E1: -0.7, B0: 0.55, B1: 0.15, P: -0.2, Q: -0.2, T: 0.3, H: -0.15, S: -0.6, K0: 0.15, K1: 0.15, F0: 0.15, L0: 0.1 }],
+    [0.50, { A0: -1.45, A1: -1.6, E0: -0.15, E1: -0.3, B0: 0.1, B1: 0.1, P: 0.3, Q: 0.2, T: -0.4, H: 0.2, S: 1.15, L0: -0.3, L1: 0.25, K0: 0.2, K1: 0.2, F0: 0, Z: 0.4 }],
+    [0.75, { A0: -1.0, A1: -1.3, E0: -0.4, E1: -0.5, P: 0.2, T: -0.2, S: 0.8, K0: 0.1, K1: 0.1, F0: 0.2 }],
+    [1.00, { A0: -0.3, A1: -0.45, E0: -0.4, E1: -1.0 }]
+  ],
+  blast: [
+    [0.00, { A0: -0.3, A1: -0.45, E0: -0.4, E1: -1.0 }],
+    [0.40, { A0: -0.9, A1: -1.4, E0: -0.9, E1: -0.8, B0: 0.4, B1: 0.2, P: -0.2, Q: -0.2, T: 0.15, H: -0.2, S: -0.4, K0: 0.15, K1: 0.15, F0: 0.1, X: 0.5 }],
+    [0.50, { A0: -1.55, A1: -1.5, E0: -0.1, E1: -0.2, B0: 0.1, B1: 0.1, P: 0.25, Q: 0.2, H: 0.15, S: 1.2, L0: -0.3, L1: 0.25, K0: 0.2, K1: 0.2, F0: 0, Z: 0.4, X: 0.6 }],
+    [0.80, { A0: -1.55, A1: -1.5, E0: -0.1, E1: -0.2, B0: 0.1, B1: 0.1, P: 0.2, Q: 0.15, H: 0.1, S: 1.1, L0: -0.3, L1: 0.25, K0: 0.2, K1: 0.2, F0: 0, Z: 0.2, X: 0.4 }],
+    [1.00, { A0: -0.3, A1: -0.45, E0: -0.4, E1: -1.0 }]
+  ],
+  bash: [
+    [0.00, { A0: -0.4, A1: -0.8, E0: -0.8, E1: -1.1 }],
+    [0.34, { A0: -1.0, A1: -2.1, E0: -0.9, E1: -0.8, B0: 0.3, B1: 0.15, P: -0.3, Q: -0.2, T: 0.5, H: -0.2, S: -0.9, K0: 0.2, K1: 0.2 }],
+    [0.50, { A0: -0.6, A1: -0.6, E0: -0.5, E1: -0.4, P: 0.5, Q: 0.35, T: -0.6, H: 0.3, S: 1.25, L0: -0.45, L1: 0.3, K0: 0.4, K1: 0.3, Z: 0.8 }],
+    [0.66, { A0: -0.6, A1: -0.7, E0: -0.5, E1: -0.5, P: 0.4, Q: 0.3, T: -0.5, H: 0.3, S: 1.0, L0: -0.4, L1: 0.25, K0: 0.35, K1: 0.25, Z: 0.6 }],
+    [0.88, { A0: -0.4, A1: -1.0, E0: -0.8, E1: -1.0, P: 0.15, S: 0.4, Z: 0.2 }],
+    [1.00, { A0: -0.4, A1: -0.8, E0: -0.8, E1: -1.1 }]
+  ],
+  cower: [[0, { A0: -2.6, A1: -2.5, E0: -0.4, E1: -0.4, B0: 0.3, B1: 0.3, P: 0.5, Q: 0.2, H: 0.4, K0: 0.7, K1: 0.7, L0: 0.5, L1: 0.5, J: 0.3, X: 1 }]]
+};
+function t3KMirror(kf) {   // scambia destra e sinistra (la strega lancia con la mano libera, quella destra)
+  return kf.map(([tm, o]) => { const n = {}; for (const k in o) { const m = k.length === 2 && /^[AEBLKF][01]$/.test(k) ? k[0] + (1 - +k[1]) : k; n[m] = (k === 'T' || k === 'R' || k === 'SZ') ? -o[k] : o[k]; } return [tm, n]; });
+}
+T3KF.throwR = t3KMirror(T3KF.throw);
+const T3DUR = { spit: 0.6, throw: 0.55, throwR: 0.55, zap: 0.9, gun: 0.55, bolt: 0.5, blast: 0.5 };   // durata dopo il rilascio (s)
+const T3PER = { smash: 1.25, slash: 0.8, thrust: 1.0, bash: 1.05 };   // durata di un colpo ripetuto (s)
+const T3MEL = { club: 'smash', hammer: 'smash', mace: 'smash', flail: 'smash', axe2: 'smash', rifle: 'smash', shotgun: 'smash', cleaver: 'slash', scimitar: 'slash', sword: 'slash', trident: 'thrust', halberd: 'thrust', spear: 'thrust' };
+function t3Key(kf, tm, out) {
+  let i = 0; while (i < kf.length - 1 && tm >= kf[i + 1][0]) i++;
+  const a = kf[i], b = kf[Math.min(i + 1, kf.length - 1)], span = b[0] - a[0], f = span > 1e-6 ? Math.max(0, Math.min(1, (tm - a[0]) / span)) : 1, s = f * f * (3 - 2 * f);
+  for (const k of T3KS) { const va = a[1][k] !== undefined ? a[1][k] : T3KD[k], vb = b[1][k] !== undefined ? b[1][k] : T3KD[k]; out[k] = va + (vb - va) * s; }
+}
+// Quale colpo sta dando il mostro e a che punto e. Ritorna A (riusato): on, kind, t, shot (colpo partito in questo fotogramma) e tutte le chiavi di T3KS.
+function t3Atk(u, e, dt, dist) {
+  const A = u.A || (u.A = { on: false, kind: null, t: 0, shot: false }), cl = (v, a, b) => v < a ? a : v > b ? b : v;
+  if (u.wk === undefined) { const vr = VARS[e.type] && VARS[e.type][e.v | 0]; u.wk = (vr && vr[0]) || ''; }
+  const ab = e.abil, wit = e.type === 'witch', sl = e.sl > 0;
+  if (u.pSl && !sl) u.slamT = 0.7;   // il colpo al suolo e appena partito: impatto e recupero
+  u.pSl = sl; if (u.slamT > 0) u.slamT -= dt;
+  const rk = ab === 'plasma' ? (wit ? 'blast' : 'spit') : ab === 'throw' ? (wit ? 'throwR' : 'throw') : ab === 'elec' ? 'zap' : ab === 'gun' ? 'gun' : wit ? 'bolt' : null;
+  let kind = null, mode = 0, tm = 0;   // mode: 1 ciclo continuo, 2 tempo dal rilascio, 3 fotogramma deciso da fuori
+  if (e.state === 'cower') { kind = 'cower'; mode = 3; }
+  else if (e.type === 'demon' && e.tc === 'slam' && sl) { kind = 'slam'; mode = 3; tm = 0.5 * (1 - cl(e.sl / 0.75, 0, 1)); }
+  else if (u.slamT > 0) { kind = 'slamHit'; mode = 3; tm = 1 - u.slamT / 0.7; }
+  else if (e.type === 'demon' && e.tc === 'skirm' && e.ts === 'hit') { kind = 'slash'; mode = 3; tm = 0.92 * (1 - cl(e.tt / 0.4, 0, 1)); }   // fendente rapido del demone lama
+  else if (ab && e.burst > 0) { kind = 'gun'; mode = 3; tm = 0.5; }
+  else if (ab && e.zap > 0) { kind = 'zap'; mode = 2; }
+  else if (rk && e.cast > 0) { kind = rk; mode = 2; }
+  else if (e.state === 'attack') { kind = wit ? 'bash' : (T3MEL[u.wk] || 'smash'); mode = 1; }
+  else if (rk && e.shotT > 0 && e.shotT < 0.45 && dist > 1.6 && dist < (ab ? ABIL[ab][1] : 12)) { kind = rk; mode = 3; tm = 0.5 * (1 - e.shotT / 0.45); }   // sta per sparare: la carica si vede prima
+  A.shot = false;
+  const bst = ab && e.burst > 0 ? e.burst : 0; u.bT = bst > 0 ? 0.7 : Math.max(0, (u.bT || 0) - dt);   // raffica del fucile: un colpo a ogni cartuccia
+  const key = kind + ':' + mode;
+  if (key !== u.aKey) { u.aKey = key; u.aT = 0; if (kind === 'gun' && mode === 2 && !(u.bT > 0)) A.shot = true; } else u.aT += dt;   // (il fucile a canne mozze spara all'inizio del tempo di rilascio)
+  if (bst < (u.pB || 0)) A.shot = true; u.pB = bst;
+  if (kind) {
+    if (mode === 1) { const per = T3PER[kind] / (cl(0.8 + 0.2 * (e.sp || 1), 0.85, 1.35) * (e.rage ? 1.25 : 1)); tm = (u.aT % per) / per; }
+    else if (mode === 2) tm = 0.5 + 0.5 * Math.min(1, u.aT / (T3DUR[kind] || 0.5));
+    t3Key(T3KF[kind], tm, A);
+  } else t3Key(T3KF.rest, 0, A);
+  A.on = !!kind; A.kind = kind; A.t = tm;
+  return A;
+}
+
 function t3AnimW(m, e, mv, d2) {   // stesse molle e stessi tempi di t3Anim, ma applicati allo scheletro del modello
   const u = m.userData, dt = Math.min(0.05, T3.dt || 0.016), t = tNow + u.seed, cl = (v, a, b) => Math.max(a, Math.min(b, v)), pp = u.pp;
   if (!e.alive && !u.deadEyes) { u.deadEyes = true; u.eyes.forEach(([a, b]) => { a.visible = false; b.visible = false; }); }
@@ -2941,7 +3153,7 @@ function t3AnimW(m, e, mv, d2) {   // stesse molle e stessi tempi di t3Anim, ma 
     if (!u.dead) { u.dead = true; kick('fall', -3); u.eyes.forEach(([a, b]) => { a.visible = false; b.visible = false; }); }
     m.rotation.y = u.yaw; m.rotation.x = -sp('fall', 1.45, 38, 5); m.position.y += 0.2 * Math.min(1, e.deathTimer / 0.5);   // il corpo del modello e piu spesso: sollevato di 20 cm resta appoggiato a terra invece di affondare
     const bn = !!e.burned;   // morto bruciato: i muscoli si contraggono, braccia alzate e gomiti piegati, gambe raccolte
-    pp.noDy = true; pp.hy0 = 0; pp.pitch = sp('dB', bn ? 0.35 : 0.1, 30, 5); pp.chestP = 0.1; pp.twist = 0; pp.roll = 0; pp.hunch = 0; pp.br = 0; pp.cloth = 0.1;
+    pp.noDy = true; pp.hy0 = 0; pp.hx0 = 0; pp.w0 = 0; pp.w1 = 0; pp.w2 = 0; pp.pelY = 0; pp.pelR = 0; pp.shy0 = 0; pp.shy1 = 0; pp.pitch = sp('dB', bn ? 0.35 : 0.1, 30, 5); pp.chestP = 0.1; pp.twist = 0; pp.roll = 0; pp.hunch = 0; pp.br = 0; pp.cloth = 0.1;
     for (let i = 0; i < 2; i++) {
       pp['hip' + i] = sp('dl' + i, bn ? 1.25 + i * 0.2 : 0.9 + i * 0.35, 40, 5); pp['knee' + i] = sp('dk' + i, bn ? 1.75 : 1.1, 40, 5); pp['ank' + i] = 0; pp['toe' + i] = 0;
       pp['arm' + i] = sp('arm' + i, bn ? -1.5 + i * 0.1 : (i ? -0.2 : 0.5), 18, 3); pp['elb' + i] = sp('elb' + i, bn ? -1.9 : -0.5, 18, 3); pp['abd' + i] = 0;
@@ -2950,51 +3162,49 @@ function t3AnimW(m, e, mv, d2) {   // stesse molle e stessi tempi di t3Anim, ma 
     t3WPose(u, pp); return;
   }
   pp.noDy = false;
-  const atk = e.state === 'attack', sum = e.state === 'summon', cow = e.state === 'cower';
+  const dist = Math.sqrt(d2), A = t3Atk(u, e, dt, dist), aw = sp('aw', A.on ? 1 : 0, 110, 14), cow = A.kind === 'cower';
   // ---- girata progressiva: il mostro non scatta, ruota; la testa anticipa e il corpo si inclina in curva
   let dy = u.hd - u.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-  const st = cl(dy, -(atk ? 9 : 6) * dt, (atk ? 9 : 6) * dt); u.yaw += st; u.yawRate += (st / dt - u.yawRate) * Math.min(1, dt * 10); m.rotation.y = u.yaw; m.rotation.x = 0;
-  // ---- velocita liscia e accelerazione: guidano inclinazione, passo e rimbalzi
-  u.spd += (mv / dt - u.spd) * Math.min(1, dt * 8); const acc = (u.spd - u.spdPrev) / dt; u.spdPrev = u.spd;
-  const sf = cl(u.spd / 1.8, 0, 1); u.ph += mv * 6.2; const ph = u.ph, sw = Math.sin(ph);   // passo piu fitto del demone procedurale: le gambe del modello sono piu corte
-  const stepIdx = Math.floor(ph / Math.PI);
-  if (stepIdx !== u.stepIdx) { u.stepIdx = stepIdx; kick('bounce', -1.3 * sf); kick('jaw', 2.4 * sf); kick('head', (Math.random() - 0.5) * 3 * sf); }   // ogni passo: scossone
-  // ---- attacco: carica, affondo, morso, recupero (1,1 s)
-  u.atkT = atk ? u.atkT + dt : 0;
-  const p = (u.atkT % 1.1) / 1.1, wind = atk && p < 0.38, strike = atk && p >= 0.38 && p < 0.52, lunge = strike ? Math.sin((p - 0.38) / 0.14 * Math.PI) : 0;
+  const st = cl(dy, -(A.on ? 9 : 6) * dt, (A.on ? 9 : 6) * dt); u.yaw += st; u.yawRate += (st / dt - u.yawRate) * Math.min(1, dt * 10); m.rotation.y = u.yaw; m.rotation.x = 0;
+  // ---- andatura (modulo comune): velocita, fase del passo, gambe, braccia, onda della colonna, bacino
+  const L = t3Gait(u, e, mv, dt, T3GC.demon, t, -T3.glb.ay0), sf = L.sf, rn = L.rn;
+  if (L.step) { kick('bounce', -1.3 * sf * (0.7 + 0.5 * rn)); kick('jaw', 2.4 * sf); kick('head', (Math.random() - 0.5) * 3 * sf * (0.7 + 0.6 * rn)); }   // ogni passo: scossone
+  if (A.shot && A.kind === 'gun') kick('rec', 9);   // rinculo dell'arma da fuoco
   t3Flinch(u, e, dt, kick);   // colpito: rinculo e urlo (un colpo secco), o sussulto leggero se il danno e continuo (rissa tra mostri)
   u.hp = e.hp; u.hurt = Math.max(0, u.hurt - dt);
+  // ---- attacco (modulo comune): ogni tipo di colpo ha i suoi fotogrammi chiave; le molle li ammorbidiscono e danno il seguito del movimento
+  const aP = sp('a_P', A.P, 70, 9), aQ = sp('a_Q', A.Q, 60, 8), aT = sp('twist', A.T, 55, 7), aR = sp('a_R', A.R, 60, 8), aH = sp('a_H', A.H, 90, 9), aZ = sp('a_Z', A.Z, 90, 11), rec = sp('rec', 0, 120, 9);
+  const legK = aw * (1 - 0.6 * sf), tre = A.X * aw * Math.sin(t * 38);
   // ---- busto
-  const pitch = sp('pitch', 0.3 + (u.mo.bend || 0) * 1.3 + sf * 0.18 + cl(acc * 0.05, -0.25, 0.3) + (wind ? -0.45 : 0) + (strike ? 0.55 : 0) + (sum ? -0.4 : 0) + (cow ? 0.5 : 0), 70, 9);
-  const bounce = sp('bounce', 0, 80, 6), roll = sp('roll', -u.yawRate * 0.05 + sw * 0.07 * sf + (u.mo.limp ? (-0.08 + sw * 0.08) * sf : 0), 60, 8);
-  const twist = sp('twist', Math.cos(ph) * 0.22 * sf + (wind ? 0.5 : 0) + (strike ? -0.7 : 0), 55, 7);          // il torace ruota contro il bacino
-  const chestP = sp('chestP', 0.1 + (wind ? -0.25 : 0) + (strike ? 0.35 : 0) + Math.sin(t * 2.3) * 0.03 * (1 - sf), 60, 8), br = Math.sin(t * 2.6 + sf * 3) * 0.5 + 0.5;
+  const pitch = sp('pitch', 0.3 + (u.mo.bend || 0) * 1.3 + L.lean + cl(L.acc * 0.05, -0.25, 0.3), 70, 9) + aw * (aP - rec * 0.15);
+  const bounce = sp('bounce', 0, 80, 6), roll = sp('roll', -u.yawRate * 0.05 + L.rollS + (u.mo.limp ? (-0.08 + L.sw * 0.08) * sf : 0), 60, 8) + aw * aR + tre * 0.02;
+  const twist = L.twist + aw * aT;   // il torace ruota contro il bacino
+  const chestP = sp('chestP', 0.1 + Math.sin(t * 2.3) * 0.03 * (1 - sf), 60, 8) + aw * aQ, br = Math.sin(t * 2.6 + sf * 3) * 0.5 + 0.5;
   pp.pitch = pitch; pp.roll = roll; pp.twist = twist; pp.chestP = chestP; pp.br = br; pp.hunch = (u.mo.hunch || 0) * 0.02;   // schiena curva: la testa scende in avanti
-  pp.hy0 = 0; const dip = Math.max(0, -bounce) * 0.3;   // rimbalzo del passo: le ginocchia cedono e il bacino scende da solo (i piedi restano per terra)
-  if (cow) m.rotation.z = Math.sin(t * 40) * 0.03; else m.rotation.z = 0;
-  if (lunge) { m.position.x += Math.sin(u.yaw) * lunge * 0.14; m.position.z += Math.cos(u.yaw) * lunge * 0.14; }
+  pp.w0 = L.w0; pp.w1 = L.w1; pp.w2 = L.w2; pp.pelY = L.pelY - 0.3 * aw * aT; pp.pelR = L.pelR; pp.hx0 = L.hx0; pp.hy0 = L.hy0;
+  const dip = Math.max(0, -bounce) * 0.3;   // rimbalzo del passo: le ginocchia cedono e il bacino scende da solo (i piedi restano per terra)
+  m.rotation.z = (A.X > 0.01 && aw > 0.2) ? Math.sin(t * 40) * 0.03 * A.X : 0;
+  if (Math.abs(aZ) > 0.002) { const zz = aZ * 0.16 * u.sc; m.position.x += Math.sin(u.yaw) * zz; m.position.z += Math.cos(u.yaw) * zz; }   // affondo
   // ---- testa: resta stabile rispetto al mondo, anticipa le curve, annusa da ferma, scatta quando morde
-  pp.hp = sp('head', -(pitch + chestP) * 0.7 + 0.12 + (wind ? -0.3 : 0) + (strike ? 0.5 : 0) + (u.hurt > 0 ? -0.5 : 0) + bounce * 0.12, 90, 9);
-  pp.hy = sp('headY', cl(u.yawRate * 0.07, -0.5, 0.5) + Math.sin(t * 0.8) * 0.12 * (1 - sf), 80, 8); pp.hr = sp('headR', Math.sin(t * 1.1) * 0.1 - roll * 0.8, 70, 8);
-  // ---- bocca: la mascella e una molla pigra che sbatte a ogni passo; urla se colpito, si spalanca e scatta nel morso
-  const jt = u.hurt > 0 ? 0.8 : sum ? 0.85 : wind ? 0.35 + p * 1.2 : strike ? (p < 0.47 ? 0.95 : -0.05) : 0.1 + Math.sin(t * 3.1) * 0.04 + sf * 0.12;
-  pp.jaw = sp('jaw', jt, 160, 9);
-  // ---- braccia: oscillano al contrario delle gambe con ritardo; si alzano per colpire, tremano quando evoca
+  pp.hp = sp('head', -(pitch + chestP) * 0.7 + 0.12 + L.hp + aw * aH + (u.hurt > 0 ? -0.5 : 0) + bounce * 0.12, 90, 9);
+  pp.hy = sp('headY', cl(u.yawRate * 0.07, -0.5, 0.5) + Math.sin(t * 0.8) * 0.12 * (1 - sf) + L.hy, 80, 8); pp.hr = sp('headR', Math.sin(t * 1.1) * 0.1 * (1 - sf) - roll * 0.8 + L.hr, 70, 9);
+  // ---- bocca: la mascella e una molla pigra che sbatte a ogni passo (e a ogni respiro di corsa); urla se colpito, si spalanca e scatta nel morso
+  pp.jaw = sp('jaw', u.hurt > 0 ? 0.8 : L.jaw * (1 - aw) + A.J * aw, 160, 9);
+  // ---- braccia: contrarie alle gambe (correndo pompano), in attacco seguono i fotogrammi chiave
   for (let i = 0; i < 2; i++) {
-    const aim = u.gun && atk, tg = aim ? (i ? -1.5 : -1.2) : sum ? -2.6 + Math.sin(t * 22) * 0.12 : cow ? -2.7 : atk ? (wind ? (i ? -2.7 : -1.9) : strike ? (i ? 0.1 : -0.6) : -0.7) : (i ? sw : -sw) * 0.85 * sf - 0.15 - 0.1 * Math.sin(t * 1.4 + i);
-    pp['arm' + i] = sp('arm' + i, tg, atk ? 220 : 55, atk ? 14 : 6); pp['abd' + i] = 0.04 + sf * 0.05 + 0.04 * Math.sin(t * 1.7 + i);
-    pp['elb' + i] = sp('elb' + i, aim ? -0.15 : -0.35 - ((i ? sw : -sw) > 0 ? 0.6 * sf : 0.1 * sf) - (wind ? 1 : 0) + (strike ? 0.9 : 0), 90, 8);
+    const aa = sp('a_A' + i, A['A' + i], 200, 14) + tre * 0.05 - (i && A.kind === 'gun' ? rec * 0.28 : 0), ae = sp('a_E' + i, A['E' + i], 120, 10), ab = sp('a_B' + i, A['B' + i], 120, 10);
+    pp['arm' + i] = L.arm[i] * (1 - aw) + aa * aw; pp['elb' + i] = sp('elbL' + i, L.elb[i], 90, 8) * (1 - aw) + ae * aw; pp['abd' + i] = L.abd[i] * (1 - aw) + ab * aw;
+    pp['shy' + i] = L.shy[i] * (1 - aw) + cl(-aa * 0.12, -0.15, 0.3) * aw;
   }
-  // ---- gambe: anca, ginocchio che si piega quando il piede si solleva, punta che segue
+  // ---- gambe: anca, ginocchio che si piega quando il piede si solleva, punta che segue; in attacco si aggiungono passo e ginocchia piegate
   for (let i = 0; i < 2; i++) {
-    const o = i ? Math.PI : 0, a = Math.sin(ph + o), lift = Math.max(0, Math.cos(ph + o)), lk = u.mo.limp && i ? 0.4 : 1;   // zoppia: la gamba sinistra si trascina
-    pp['hip' + i] = sp('hip' + i, a * 0.8 * sf * lk + (cow ? 0.5 : 0) + (wind ? -0.1 : 0) + (strike ? (i ? 0.5 : -0.2) : 0), 140, 14);
-    pp['knee' + i] = 0.05 + lift * 0.95 * sf * lk + (cow ? 0.7 : 0) + (wind ? 0.35 : 0) + dip + (u.mo.limp && i ? 0.3 * Math.max(0, sw) * sf : 0); pp['ank' + i] = -lift * 0.2 * sf; pp['toe' + i] = 0;   // piede sollevato: la punta si alza (non punta a terra)   // zoppia: la gamba sinistra cede a ogni passo
+    pp['hip' + i] = L.hip[i] + legK * sp('a_L' + i, A['L' + i], 140, 14);
+    pp['knee' + i] = L.knee[i] + dip + legK * sp('a_K' + i, A['K' + i], 120, 12) + (cow ? 0.2 : 0); pp['ank' + i] = L.ank[i]; pp['toe' + i] = 0;
   }
   // ---- perizoma: ritardo e ondeggio col passo
-  pp.cloth = 0.1 + 0.18 * sf + Math.sin(ph * 2 - 0.7) * 0.1 * sf + bounce * 0.15;
+  pp.cloth = L.cloth + bounce * 0.15 + aw * 0.15;
   t3WPose(u, pp);
-  eyeFx(atk || sum);
+  eyeFx(A.on);
 }
 
 window.addEventListener('load', () => { try { t3GlbLoad(); } catch (err) { } });   // avvia subito la lettura del modello: le texture sono pronte prima del primo demone

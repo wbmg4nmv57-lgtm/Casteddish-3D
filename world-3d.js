@@ -664,7 +664,12 @@ function hwMat(fam, v, kb) {   // materiale creato solo quando serve
   let c = HW.base[kb].c, e = null;
   if (fam !== 'clean') { const f = hwFeat(fam, v, kb); c = f.c; e = f.e; }
   c = hwHiRes(c, 31 * kb + 7 * v + fam.length);
-  m = new THREE.MeshStandardMaterial({ map: hwTex(c), roughness: fam === 'flesh' ? 0.5 : 0.95, emissive: e ? 0xffffff : 0x000000, emissiveMap: e ? hwTex(e) : null, emissiveIntensity: 0.7 });
+  const ex = { emissive: e ? 0xffffff : 0x000000, emissiveMap: e ? hwTex(e) : null, emissiveIntensity: 0.7 };
+  try {   // rilievo e lucidita ricavati dalla texture (come il piano 3): la pietra umida e la carne riflettono le luci, la pietra secca e sporca no
+    const PB = { clean: { r0: 0.8, rk: 0.5, ns: 1.0 }, ruin: { r0: 0.88, rk: 0.45, ns: 1.35 }, damp: { r0: 0.5, rk: -0.55, ns: 1.1 }, flesh: { r0: 0.36, rk: 0.3, ns: 0.9 }, cracks: { r0: 0.82, rk: 0.4, ns: 1.6 }, shadow: { r0: 0.9, rk: 0.3, ns: 0.7 } };
+    m = gfxMat(hwTex(c), c, PB[fam] || PB.clean, ex);
+  } catch (err) { console.error('Rilievo delle pareti non disponibile:', err); m = null; }
+  if (!m) m = new THREE.MeshStandardMaterial(Object.assign({ map: hwTex(c), roughness: fam === 'flesh' ? 0.5 : 0.95 }, ex));
   if (e) HW.pulse.push(m);
   HW.mats.set(key, m); return m;
 }
@@ -2126,6 +2131,120 @@ function t3WallMark(cx, cy, face, along, z, type, size) {
 }
 
 // ---------- il livello: muri, pavimento, soffitto, scale ----------
+/* ======================================================================
+   GRAFICA COMUNE AI PIANI 1 E 2 (gli stessi trucchi del piano 3)
+   Il piano 3 ha texture "vere" (colore + rilievo + lucidita) e ombre di contatto negli angoli. Qui lo stesso effetto per i piani 1 e 2,
+   senza cambiare le texture gia disegnate: da ogni texture a colori si ricavano
+   (1) la mappa delle normali: fughe, crepe, mattonelle e venature prendono rilievo e la luce delle torce e della mano li colpisce di striscio;
+   (2) la mappa della lucidita: le parti scure e sporche restano opache, le parti pulite e umide riflettono le luci (riflessi puntiformi);
+   (3) ombre di contatto: una sfumatura scura sul pavimento, sul soffitto e sui muri dove si incontrano, e negli angoli (occlusione ambientale);
+   (4) tono leggermente diverso da una cella all'altra del pavimento e del soffitto (niente piu griglia uguale ovunque).
+   Le mappe si calcolano a poco a poco, un pezzetto per volta, quindi il livello parte subito (le superfici sono piatte per un istante, poi prendono il rilievo).
+   ====================================================================== */
+const GFXCFG = {   // metti 0 per spegnere un effetto, valori piu alti per forzarlo
+  normal: 1.0,   // rilievo delle superfici (mappe delle normali): 0 = piatto, 2 = molto marcato
+  gloss: 1.0,    // lucidita: 0.5 = quasi tutto opaco, 1.5 = molto lucido (riflessi piu grandi e vivi)
+  ao: 1.0,       // ombre di contatto negli angoli e alla base dei muri: 0 = niente, 1.5 = molto scure
+  tint: 1.0,     // variazione di tono da una cella all'altra di pavimento e soffitto: 0 = tutte uguali
+  size: (typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '')) ? 256 : 512   // risoluzione delle mappe: sul telefono si dimezza (calcolo piu veloce, meno memoria)
+};
+const GFX_JOBS = []; let GFX_RUN = false;
+function gfxFlat(r, g, b) { const c = document.createElement('canvas'); c.width = c.height = 4; const x = c.getContext('2d'); x.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')'; x.fillRect(0, 0, 4, 4); return c; }
+function gfxTex(cv) { const t = new THREE.Texture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.needsUpdate = true; return t; }
+// Lavoro a pezzetti: ogni giro dura pochi millisecondi, il gioco non si ferma.
+function* gfxJob(J) {
+  const o = J.o, n = Math.min(GFXCFG.size, o.max || 512), cv = document.createElement('canvas'); cv.width = cv.height = n;
+  const g = cv.getContext('2d'); g.imageSmoothingEnabled = true; g.drawImage(J.src, 0, 0, n, n);
+  const d = g.getImageData(0, 0, n, n).data, M = n * n; let h = new Float32Array(M), b = new Float32Array(M);
+  for (let i = 0; i < M; i++) h[i] = (0.3 * d[i * 4] + 0.59 * d[i * 4 + 1] + 0.11 * d[i * 4 + 2]) / 255;   // altezza = luminosita (le fughe e le crepe sono scure = sono incavi)
+  yield;
+  for (let pass = 0; pass < (o.blur === undefined ? 1 : o.blur); pass++) {   // sfocatura 3x3 con giro attorno ai bordi: toglie il granello fine e lascia le forme grandi
+    for (let y = 0; y < n; y++) { const r = y * n; for (let x = 0; x < n; x++) b[r + x] = (h[r + (x + n - 1) % n] + h[r + x] + h[r + (x + 1) % n]) / 3; if ((y & 127) === 127) yield; }
+    for (let y = 0; y < n; y++) { const r = y * n, r0 = ((y + n - 1) % n) * n, r1 = ((y + 1) % n) * n; for (let x = 0; x < n; x++) h[r + x] = (b[r0 + x] + b[r + x] + b[r1 + x]) / 3; if ((y & 127) === 127) yield; }
+  }
+  const hn = n >> 1, nc = document.createElement('canvas'), rc = document.createElement('canvas'); nc.width = nc.height = n; rc.width = rc.height = hn;   // la lucidita varia piano: mezza risoluzione, un quarto della memoria
+  const ng = nc.getContext('2d'), rg = rc.getContext('2d'), nm = ng.createImageData(n, n), rm = rg.createImageData(hn, hn), no = nm.data, ro = rm.data;
+  const k = (o.ns === undefined ? 1 : o.ns) * GFXCFG.normal * 3.2 * n / 512, gl = Math.max(0.3, GFXCFG.gloss), r0 = o.r0 === undefined ? 0.85 : o.r0, rk = o.rk === undefined ? 0.35 : o.rk;
+  for (let y = 0; y < n; y++) {
+    const yc = y * n, y0 = ((y + n - 1) % n) * n, y1 = ((y + 1) % n) * n;
+    for (let x = 0; x < n; x++) {
+      const x0 = (x + n - 1) % n, x1 = (x + 1) % n, gx = (h[yc + x1] - h[yc + x0]) * k, gy = (h[y1 + x] - h[y0 + x]) * k, il = 1 / Math.sqrt(gx * gx + gy * gy + 1), i = (yc + x) * 4;
+      no[i] = (-gx * il * 0.5 + 0.5) * 255; no[i + 1] = (gy * il * 0.5 + 0.5) * 255; no[i + 2] = (il * 0.5 + 0.5) * 255; no[i + 3] = 255;   // stesse formule del piano 3
+      if (!((x | y) & 1)) { const j = ((y >> 1) * hn + (x >> 1)) * 4, rr = Math.max(0.15, Math.min(1, (r0 + (0.5 - h[yc + x]) * rk) / gl)) * 255;   // rk > 0: il sporco e opaco; rk < 0: lo scuro e bagnato e lucido
+        ro[j] = ro[j + 1] = ro[j + 2] = rr; ro[j + 3] = 255; }
+    }
+    if ((y & 63) === 63) yield;
+  }
+  ng.putImageData(nm, 0, 0); rg.putImageData(rm, 0, 0);
+  J.T.normal.image = nc; J.T.normal.needsUpdate = true; J.T.rough.image = rc; J.T.rough.needsUpdate = true;
+}
+function gfxPump() {
+  const t0 = performance.now();
+  try { while (GFX_JOBS.length && performance.now() - t0 < 7) { const J = GFX_JOBS[0]; if (!J.it) J.it = gfxJob(J); if (J.it.next().done) GFX_JOBS.shift(); } }
+  catch (err) { console.error('Mappe delle superfici non disponibili:', err); GFX_JOBS.shift(); }
+  if (GFX_JOBS.length) setTimeout(gfxPump, 12); else GFX_RUN = false;
+}
+// Mappe normale + lucidita ricavate dalla texture a colori src (canvas). o: { r0: lucidita di base (0 = specchio, 1 = opaco), rk: quanto il chiaro/scuro cambia la lucidita (negativo = lo scuro e bagnato), ns: forza del rilievo, blur: passate di sfocatura }
+function gfxMaps(src, o) {
+  o = o || {};
+  const gl = Math.max(0.3, GFXCFG.gloss), g8 = Math.round(Math.max(0.15, Math.min(1, (o.r0 === undefined ? 0.85 : o.r0) / gl)) * 255);
+  const T = { normal: gfxTex(gfxFlat(128, 128, 255)), rough: gfxTex(gfxFlat(g8, g8, g8)) };   // finche non sono pronte: superficie piatta e di lucidita media
+  GFX_JOBS.push({ src, o, T }); if (!GFX_RUN) { GFX_RUN = true; setTimeout(gfxPump, 0); }
+  return T;
+}
+// Materiale con colore + normali + lucidita. map: la texture a colori gia pronta; src: il canvas da cui ricavare le mappe; extra: altre proprieta del materiale
+function gfxMat(map, src, o, extra) {
+  o = o || {}; const T = gfxMaps(src, o);
+  return new THREE.MeshStandardMaterial(Object.assign({ map, normalMap: T.normal, normalScale: new THREE.Vector2(1, 1), roughnessMap: T.rough, roughness: 1, metalness: o.metal || 0 }, extra || {}));
+}
+// ---- ombre di contatto: strisce nere sfumate (trasparenti) dove pavimento, soffitto e muri si incontrano e negli angoli ----
+function gfxAOTex() {
+  if (T3.aoTex) return T3.aoTex;
+  const c = document.createElement('canvas'); c.width = 64; c.height = 16; const g = c.getContext('2d'), peak = [0.3, 0.45, 0.6, 0.75];   // quattro righe di forza diversa (il quadrato sceglie la riga con la V)
+  for (let r = 0; r < 4; r++) for (let x = 0; x < 64; x++) { const u = x / 63, a = peak[r] * Math.pow(1 - u, 2.2); g.fillStyle = 'rgba(0,0,0,' + a.toFixed(4) + ')'; g.fillRect(x, r * 4, 1, 4); }
+  const t = new THREE.CanvasTexture(c); t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  return (T3.aoTex = t);
+}
+// W: { N, wall(x, y), open(x, y), fy(cella), cy(cella), rows: { f, c, b, t, k } } rows: forza (0..3) di pavimento, soffitto, base del muro, cima del muro, angoli
+function gfxAO(root, W) {
+  if (!(GFXCFG.ao > 0)) return;
+  const N = W.N, P = [], U = [], I = [], R = W.rows, D = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const quad = (a, b, c, d, row) => {   // a-b: bordo scuro, c-d: bordo chiaro
+    const o = P.length / 3, v = (row + 0.5) / 4;
+    P.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2]); U.push(0, v, 0, v, 1, v, 1, v); I.push(o, o + 1, o + 2, o, o + 2, o + 3);
+  };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    if (!W.open(x, y)) continue;
+    const c = y * N + x, fy = W.fy(c) + 0.004, cy = W.cy(c) - 0.004;
+    for (const [dx, dy] of D) {
+      if (!W.wall(x + dx, y + dy)) continue;
+      const horiz = dx !== 0, plane = horiz ? x + (dx > 0 ? 1 : 0) : y + (dy > 0 ? 1 : 0), inw = horiz ? -dx : -dy;
+      const pt = (t, s, yy) => horiz ? [plane + inw * s, yy, y + t] : [x + t, yy, plane + inw * s];   // t lungo il muro (0..1), s verso l'interno della stanza
+      quad(pt(0, 0, fy), pt(1, 0, fy), pt(1, 0.55, fy), pt(0, 0.55, fy), R.f);                        // pavimento
+      quad(pt(0, 0, cy), pt(1, 0, cy), pt(1, 0.55, cy), pt(0, 0.55, cy), R.c);                        // soffitto
+      quad(pt(0, 0.004, fy), pt(1, 0.004, fy), pt(1, 0.004, fy + 0.6), pt(0, 0.004, fy + 0.6), R.b);   // base del muro
+      quad(pt(0, 0.004, cy), pt(1, 0.004, cy), pt(1, 0.004, cy - 0.42), pt(0, 0.004, cy - 0.42), R.t); // cima del muro
+      for (const [ex, ey] of D) {   // angolo interno: dall'altra parte c'e un secondo muro
+        if (horiz ? ey === 0 : ex === 0) continue;
+        if (!W.wall(x + ex, y + ey)) continue;
+        const t0 = (horiz ? ey : ex) > 0 ? 1 : 0, t1 = t0 ? 0.62 : 0.38;
+        quad(pt(t0, 0.004, fy), pt(t0, 0.004, cy), pt(t1, 0.004, cy), pt(t1, 0.004, fy), R.k);
+      }
+    }
+  }
+  if (!P.length) return;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I);
+  const mat = new THREE.MeshBasicMaterial({ color: 0x000000, map: gfxAOTex(), transparent: true, opacity: Math.min(1, GFXCFG.ao), depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const m = new THREE.Mesh(g, mat); m.renderOrder = 3; m.frustumCulled = false; root.add(m);
+}
+// tono diverso per ogni cella (pavimento e soffitto sono blocchi istanziati: un colore per istanza moltiplica la texture)
+function gfxTint(im, cells, N, seed) {
+  if (!(GFXCFG.tint > 0) || !im.setColorAt) return;
+  const col = new THREE.Color();
+  cells.forEach((c, k) => { const v = 1 + (hwHash(c % N, (c / N) | 0, seed) - 0.5) * 0.3 * GFXCFG.tint, w = 1 + (hwHash(c % N, (c / N) | 0, seed + 1) - 0.5) * 0.08 * GFXCFG.tint; col.setRGB(v * w, v, v / w); im.setColorAt(k, col); });
+  if (im.instanceColor) im.instanceColor.needsUpdate = true;
+}
+
 function t3Build() {
   const sc = T3.scene, P = PAL[0];
   if (T3.root) sc.remove(T3.root);
@@ -2142,11 +2261,19 @@ function t3Build() {
   };
   // pavimento e soffitto: un blocco per cella, cosi ogni cella ha la sua altezza (gradini, cantina, sala alta)
   const cellsOpen = []; for (let i = 0; i < N * N; i++) if (map[i] === 0 || W1.rail[i]) cellsOpen.push(i);
-  const slab = (buf, hOf, off) => {
-    const mat = new THREE.MeshStandardMaterial({ map: buf ? tile(buf, 1) : null, color: buf ? 0xffffff : 0x333333, roughness: 1 }), im = new THREE.InstancedMesh(t3Box(1, 3, 1), mat, cellsOpen.length), m4 = new THREE.Matrix4();
-    cellsOpen.forEach((c, k) => { m4.setPosition((c % N) + 0.5, hOf(c) + off, ((c / N) | 0) + 0.5); im.setMatrixAt(k, m4); }); root.add(im);
+  const slab = (buf, hOf, off, isCeil) => {
+    let mat = null;
+    if (buf) {   // texture a 512 con rilievo e lucidita (come il piano 3) invece dei 128 punti a scalini di prima
+      try {
+        const cv = document.createElement('canvas'); cv.width = cv.height = TS; cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(buf.buffer, buf.byteOffset, buf.length * 4).slice(), TS, TS), 0, 0);
+        const hi = hwHiRes(cv, isCeil ? 97 : 83); mat = gfxMat(hwTex(hi), hi, isCeil ? { r0: 0.92, rk: 0.3, ns: 0.9 } : { r0: 0.66, rk: 0.6, ns: 1.1 });
+      } catch (err) { console.error('Rilievo del pavimento non disponibile:', err); mat = null; }
+    }
+    if (!mat) mat = new THREE.MeshStandardMaterial({ map: buf ? tile(buf, 1) : null, color: buf ? 0xffffff : 0x333333, roughness: 1 });
+    const im = new THREE.InstancedMesh(t3Box(1, 3, 1), mat, cellsOpen.length), m4 = new THREE.Matrix4();
+    cellsOpen.forEach((c, k) => { m4.setPosition((c % N) + 0.5, hOf(c) + off, ((c / N) | 0) + 0.5); im.setMatrixAt(k, m4); }); gfxTint(im, cellsOpen, N, isCeil ? 21 : 22); root.add(im);
   };
-  slab(floorBuf, c => W1.H[c], -1.5); slab(ceilBuf, c => W1.C[c], 1.5);
+  slab(floorBuf, c => W1.H[c], -1.5, false); slab(ceilBuf, c => W1.C[c], 1.5, true);
   // muri: solo quelli che toccano uno spazio libero, un InstancedMesh per tipo di texture
   const open = (x, y) => x >= 0 && y >= 0 && x < N && y < N && (map[y * N + x] === 0 || W1.rail[y * N + x] === 1);
   const by = {};
@@ -2170,6 +2297,11 @@ function t3Build() {
     root.add(im);
   }
   if (hwDone) { try { hwDecor(root, hw); } catch (err) { console.error('Decorazioni murali non disponibili:', err); } }   // torce a braccio, segni di sangue, catene, ganci...
+  try {   // ombre di contatto: angoli, base e cima dei muri, bordi di pavimento e soffitto (nel piano 1 le stanze sono scure: ombre piu forti)
+    const inN = (x, y) => x >= 0 && y >= 0 && x < N && y < N;
+    gfxAO(root, { N, rows: { f: 2, c: 2, b: 2, t: 1, k: 1 }, fy: c => W1.H[c], cy: c => W1.C[c],
+      wall: (x, y) => !inN(x, y) || (map[y * N + x] > 0 && !W1.rail[y * N + x]), open: (x, y) => map[y * N + x] === 0 && !W1.rail[y * N + x] });
+  } catch (err) { console.error('Ombre di contatto non disponibili:', err); }
   // scale: otto gradini veri che salgono verso il portale
   if (stairs) {
     const g = new THREE.Group(), y0 = stairs.y - 0.5;

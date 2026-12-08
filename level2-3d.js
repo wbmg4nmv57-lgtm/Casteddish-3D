@@ -230,7 +230,10 @@ function l2Mat(key, make, o) {
   let m = L2.mats[key];
   if (!m) {
     const t = make(), tx = l2Tex(t.cv); o = o || {};
-    m = new THREE.MeshStandardMaterial({ map: tx, bumpMap: tx, bumpScale: t.bump * (o.bump || 1), roughness: o.rough || 0.95, metalness: o.metal || 0 });
+    try {   // rilievo vero (mappa delle normali) e lucidita variabile dalla texture, come il piano 3: piastrelle e metallo riflettono le luci, intonaco e mattoni no
+      m = gfxMat(tx, t.cv, { r0: o.rough || 0.95, rk: o.rk === undefined ? 0.3 : o.rk, ns: Math.max(0.5, Math.min(2.2, (t.bump || 1) * (o.bump || 1) * 0.9)), metal: o.metal || 0 });
+    } catch (err) { console.error('Rilievo delle superfici non disponibile:', err); m = null; }
+    if (!m) m = new THREE.MeshStandardMaterial({ map: tx, bumpMap: tx, bumpScale: t.bump * (o.bump || 1), roughness: o.rough || 0.95, metalness: o.metal || 0 });
     L2.mats[key] = m;
   }
   return m;
@@ -627,9 +630,9 @@ function t3Build2() {
     const fk = th ? th.fl : (hwHash(x >> 2, y >> 2, 8) < 0.15 ? 2 : 0), ck = th ? th.ce : (hwHash(x >> 2, y >> 2, 9) < 0.2 ? 1 : 0);
     (fl.get(fk) || fl.set(fk, []).get(fk)).push(i); (ce.get(ck) || ce.set(ck, []).get(ck)).push(i);
   }
-  const slab = (mat, cells, yy) => { const im = new THREE.InstancedMesh(sb, mat, cells.length); cells.forEach((c, k) => { m4.setPosition((c % N) + 0.5, yy, ((c / N) | 0) + 0.5); im.setMatrixAt(k, m4); }); root.add(im); };
-  for (const [k, cells] of fl) slab(l2FloorMat(k), cells, -1.5);
-  for (const [k, cells] of ce) slab(l2CeilMat(k), cells, 2.5);   // il blocco del soffitto va da y=1 a y=4: la faccia sotto e il soffitto vero
+  const slab = (mat, cells, yy, seed) => { const im = new THREE.InstancedMesh(sb, mat, cells.length); cells.forEach((c, k) => { m4.setPosition((c % N) + 0.5, yy, ((c / N) | 0) + 0.5); im.setMatrixAt(k, m4); }); gfxTint(im, cells, N, seed); root.add(im); };
+  for (const [k, cells] of fl) slab(l2FloorMat(k), cells, -1.5, 22);
+  for (const [k, cells] of ce) slab(l2CeilMat(k), cells, 2.5, 21);   // il blocco del soffitto va da y=1 a y=4: la faccia sotto e il soffitto vero
   // muri: solo quelli che toccano uno spazio libero
   const open = (x, y) => x >= 0 && y >= 0 && x < N && y < N && map[y * N + x] === 0;
   T3.wbox = T3.wbox || (() => { const g = t3Box(1, 6, 1), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * 6); return g; })();   // muro alto 6, texture ripetuta ogni unita
@@ -645,6 +648,10 @@ function t3Build2() {
     const im = new THREE.InstancedMesh(T3.wbox, dm, doors.length / 2); for (let i = 0; i < doors.length; i += 2) { m4.setPosition(doors[i] + 0.5, 1, doors[i + 1] + 0.5); im.setMatrixAt(i / 2, m4); } root.add(im);
   }
   try { l2Dec(root, lv); } catch (err) { console.error('Decorazioni murali del piano 2 non disponibili:', err); }
+  try {   // ombre di contatto: angoli, base e cima dei muri, bordi di pavimento e soffitto (le stanze del piano 2 sono chiare: ombre piu morbide)
+    gfxAO(root, { N, rows: { f: 1, c: 1, b: 1, t: 1, k: 1 }, fy: () => 0, cy: () => 1,
+      wall: (x, y) => x < 0 || y < 0 || x >= N || y >= N || map[y * N + x] !== 0, open: (x, y) => map[y * N + x] === 0 });
+  } catch (err) { console.error('Ombre di contatto non disponibili:', err); }
   try { l2Clutter(root, lv); } catch (err) { console.error('Dettagli del piano 2 non disponibili:', err); }
   // le lampade appese: la luce sta sotto la lampada; i tubi sfarfallano, le cupole no
   const cI = new Map(); for (const q of torches) if (q.k === 1.3) cI.set((q.y | 0) * N + (q.x | 0), q);

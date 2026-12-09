@@ -2146,7 +2146,8 @@ const GFXCFG = {   // metti 0 per spegnere un effetto, valori piu alti per forza
   gloss: 1.0,    // lucidita: 0.5 = quasi tutto opaco, 1.5 = molto lucido (riflessi piu grandi e vivi)
   ao: 1.0,       // ombre di contatto negli angoli e alla base dei muri: 0 = niente, 1.5 = molto scure
   tint: 1.0,     // variazione di tono da una cella all'altra di pavimento e soffitto: 0 = tutte uguali
-  size: (typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '')) ? 256 : 512   // risoluzione delle mappe: sul telefono si dimezza (calcolo piu veloce, meno memoria)
+  size: (typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '')) ? 256 : 512,   // risoluzione delle mappe: sul telefono si dimezza (calcolo piu veloce, meno memoria)
+  atl: (typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '')) ? 384 : 512   // punti per unita di muro nelle texture continue: sul telefono 384 (un quarto di memoria in meno)
 };
 const GFX_JOBS = []; let GFX_RUN = false;
 function gfxFlat(r, g, b) { const c = document.createElement('canvas'); c.width = c.height = 4; const x = c.getContext('2d'); x.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')'; x.fillRect(0, 0, 4, 4); return c; }
@@ -2176,7 +2177,7 @@ function* gfxJob(J) {
     if ((y & 63) === 63) yield;
   }
   ng.putImageData(nm, 0, 0); rg.putImageData(rm, 0, 0);
-  J.T.normal.image = nc; J.T.normal.needsUpdate = true; J.T.rough.image = rc; J.T.rough.needsUpdate = true;
+  if (J.sink) J.sink(nc, rc); else { J.T.normal.image = nc; J.T.normal.needsUpdate = true; J.T.rough.image = rc; J.T.rough.needsUpdate = true; }
 }
 function gfxPump() {
   const t0 = performance.now();
@@ -2245,9 +2246,266 @@ function gfxTint(im, cells, N, seed) {
   if (im.instanceColor) im.instanceColor.needsUpdate = true;
 }
 
+// ======================================================================
+//  SUPERFICI CONTINUE (piani 1 e 2): muri, pavimenti e soffitti come mesh uniche in coordinate del MONDO.
+//  Prima ogni cella era un blocco a se: la texture ripartiva da capo a ogni cella, la famiglia di texture cambiava da una cella all'altra
+//  (a caso) e il riflesso si spezzava nelle giunzioni. Adesso:
+//  - ogni tratto di muro dritto (un "tratto" = celle di muro vicine, stessa parete, stessa stanza) e UNA superficie: la texture scorre da una cella
+//    all'altra, i mattoni e le fughe continuano, le normali (rilievo) e la lucidita anche;
+//  - il materiale si sceglie per stanza (tema) e per tratto, non per cella: dentro una stanza c'e un solo "carattere" di pietra; cambia agli angoli e
+//    alle porte, dove e naturale che cambi;
+//  - ogni materiale e un ATLANTE di tessere (stessa pietra, macchie diverse): lo shader sceglie a caso una tessera per ogni unita di parete e le sfuma
+//    ai bordi (14% di dissolvenza), quindi non c'e piu una sequenza che si ripete ogni cella; se lo shader non parte, si vede la prima tessera e basta;
+//  - sopra, un colore per vertice (rumore 3D continuo: macchie grandi di chiaro e scuro, sporco in basso, fuliggine in alto, muffa o carne secondo il tema)
+//    che scorre attorno agli angoli senza interruzioni;
+//  - pavimento e soffitto: una mesh unica con le texture in coordinate del mondo (continue da una cella all'altra) e variazione di tono liscia.
+// ======================================================================
+const GFXS = { atlases: [], mats: [], geos: [], err: false, fail: false, reverted: false };
+(function () {   // se lo shader non compila (GPU vecchia, ecc.) lo si sente qui e si torna alla versione senza shader
+  const e = console.error;
+  console.error = function () { try { if (/WebGLProgram|WebGLShader|shader error|couldn't compile/i.test(String(arguments[0]))) GFXS.err = true; } catch (x) { } return e.apply(console, arguments); };
+})();
+function gfxH3(x, y, z, s) {
+  let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(z | 0, 1274126177) ^ Math.imul((s | 0) + 1, 2246822519);
+  h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296;
+}
+function gfxVn3(x, y, z, s) {   // rumore di valore 3D liscio (continuo anche attorno agli angoli)
+  const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z), fx = x - ix, fy = y - iy, fz = z - iz, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy), sz = fz * fz * (3 - 2 * fz);
+  const a = (i, j, k) => gfxH3(ix + i, iy + j, iz + k, s);
+  const x00 = a(0, 0, 0) + (a(1, 0, 0) - a(0, 0, 0)) * sx, x10 = a(0, 1, 0) + (a(1, 1, 0) - a(0, 1, 0)) * sx, x01 = a(0, 0, 1) + (a(1, 0, 1) - a(0, 0, 1)) * sx, x11 = a(0, 1, 1) + (a(1, 1, 1) - a(0, 1, 1)) * sx;
+  const y0 = x00 + (x10 - x00) * sy, y1 = x01 + (x11 - x01) * sy; return y0 + (y1 - y0) * sz;
+}
+function gfxFbm3(x, y, z, s) { return 0.56 * gfxVn3(x, y, z, s) + 0.29 * gfxVn3(x * 2.03, y * 2.03, z * 2.03, s + 7) + 0.15 * gfxVn3(x * 4.1, y * 4.1, z * 4.1, s + 13); }
+const gfxSm = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// ---- atlante: N tessere affiancate (ognuna S x S), con mappe delle normali e della lucidita sullo stesso schema ----
+function gfxAtlas(N, S, emi) {
+  const mk = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; if (f) { const g = c.getContext('2d'); g.fillStyle = f; g.fillRect(0, 0, w, h); } return c; };
+  const A = { N, S, src: new Array(N).fill(-1), map: mk(N * S, S, '#222'), nrm: mk(N * S, S, 'rgb(128,128,255)'), rgh: mk(N * (S >> 1), S >> 1, 'rgb(205,205,205)'), emi: emi ? mk(N * S, S, '#000') : null, dead: false };
+  A.tMap = gfxTex(A.map); A.tNrm = gfxTex(A.nrm); A.tRgh = gfxTex(A.rgh); A.tEmi = emi ? gfxTex(A.emi) : null;
+  GFXS.atlases.push(A); return A;
+}
+function gfxPut(A, i, color, pbr, emis) {   // la prima tessera riempie tutte le caselle (niente buchi mentre le altre si preparano); le altre sostituiscono la loro
+  if (A.dead) return;
+  const S = A.S, g = A.map.getContext('2d'), first = A.src.every(v => v < 0), slots = first ? A.src.map((_, k) => k) : [i];
+  for (const k of slots) {
+    g.drawImage(color, k * S, 0, S, S); A.src[k] = i;
+    if (A.emi) { const ge = A.emi.getContext('2d'); ge.fillStyle = '#000'; ge.fillRect(k * S, 0, S, S); if (emis) ge.drawImage(emis, k * S, 0, S, S); }
+  }
+  A.tMap.needsUpdate = true; if (A.tEmi) A.tEmi.needsUpdate = true;
+  GFX_JOBS.push({ src: color, o: pbr || {}, sink: (nc, rc) => {
+    if (A.dead) return;
+    for (let k = 0; k < A.N; k++) if (A.src[k] === i) { A.nrm.getContext('2d').drawImage(nc, k * S, 0, S, S); A.rgh.getContext('2d').drawImage(rc, k * (S >> 1), 0, S >> 1, S >> 1); }
+    A.tNrm.needsUpdate = true; A.tRgh.needsUpdate = true;
+  } });
+  if (!GFX_RUN) { GFX_RUN = true; setTimeout(gfxPump, 0); }
+}
+function gfxLater(fn, ms) { setTimeout(() => { try { fn(); } catch (err) { console.error('Superfici: passo rimandato non riuscito:', err); } }, ms); }
+
+// ---- shader: sceglie una tessera dell'atlante per ogni unita di parete (u intero) e sfuma la fine di ogni unita nella tessera dopo ----
+const GFX_GLSL = [
+  'uniform float gfxN;', 'uniform vec4 gfxCum;', 'uniform float gfxSeed;',
+  'float gfxPick( float c ) {',
+  '	float r = fract( sin( c * 12.9898 + gfxSeed * 78.233 ) * 43758.5453 );',
+  '	float i = ( r < gfxCum.x ) ? 0.0 : ( ( r < gfxCum.y ) ? 1.0 : ( ( r < gfxCum.z ) ? 2.0 : 3.0 ) );',
+  '	return min( i, gfxN - 1.0 );', '}',
+  'vec4 gfxTex( sampler2D s, vec2 uv ) {',
+  '	vec2 dx = dFdx( uv ), dy = dFdy( uv );',
+  '	float c = floor( uv.x ), f = clamp( uv.x - c, 0.003, 0.997 ), v = fract( uv.y );',
+  '	vec2 gx = vec2( dx.x / gfxN, dx.y ), gy = vec2( dy.x / gfxN, dy.y );',
+  '	vec4 a = textureGrad( s, vec2( ( gfxPick( c ) + f ) / gfxN, v ), gx, gy );',
+  '	float k = smoothstep( 0.86, 1.0, f );',
+  '	if ( k > 0.0 ) a = mix( a, textureGrad( s, vec2( ( gfxPick( c + 1.0 ) + f ) / gfxN, v ), gx, gy ), k );',
+  '	return a;', '}'
+].join('\n');
+function gfxPatch(mat, A, cum, seed) {
+  try {
+    const C = THREE.ShaderChunk; if (!C || !C.map_fragment || !C.normal_fragment_maps || !C.roughnessmap_fragment) return false;
+    const re = (n) => new RegExp('texture2D\\(\\s*' + n + '\\s*,\\s*vUv\\s*\\)', 'g');
+    const m2 = C.map_fragment.replace(re('map'), 'gfxTex( map, vUv )'), n2 = C.normal_fragment_maps.replace(re('normalMap'), 'gfxTex( normalMap, vUv )'), r2 = C.roughnessmap_fragment.replace(re('roughnessMap'), 'gfxTex( roughnessMap, vUv )');
+    if (m2 === C.map_fragment || n2 === C.normal_fragment_maps || r2 === C.roughnessmap_fragment) return false;   // le chunk di questa versione non sono quelle previste: niente shader
+    const e2 = C.emissivemap_fragment ? C.emissivemap_fragment.replace(re('emissiveMap'), 'gfxTex( emissiveMap, vUv )') : null;
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.gfxN = { value: A.N }; sh.uniforms.gfxCum = { value: new THREE.Vector4(cum[0], cum[1], cum[2], 1) }; sh.uniforms.gfxSeed = { value: seed };
+      let f = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GFX_GLSL).replace('#include <map_fragment>', m2).replace('#include <normal_fragment_maps>', n2).replace('#include <roughnessmap_fragment>', r2);
+      if (e2) f = f.replace('#include <emissivemap_fragment>', e2);
+      sh.fragmentShader = f;
+    };
+    return true;
+  } catch (err) { return false; }
+}
+function gfxFallback(mat, A) {   // senza shader: le tessere si vedono in sequenza fissa (una per unita di parete, poi si ricomincia); la texture continua comunque da una cella all'altra
+  mat.onBeforeCompile = function () { };
+  for (const t of [A.tMap, A.tNrm, A.tRgh, A.tEmi]) if (t) t.repeat.set(1 / A.N, 1);
+}
+function gfxAtlasMat(A, cum, seed, extra) {
+  const mat = new THREE.MeshStandardMaterial(Object.assign({ map: A.tMap, normalMap: A.tNrm, normalScale: new THREE.Vector2(1, 1), roughnessMap: A.tRgh, roughness: 1, metalness: 0, vertexColors: true },
+    A.tEmi ? { emissive: 0xffffff, emissiveMap: A.tEmi, emissiveIntensity: 0.7 } : {}, extra || {}));
+  mat.userData.gfx = { A, on: false };
+  if (!GFXS.fail && gfxPatch(mat, A, cum, seed)) mat.userData.gfx.on = true; else gfxFallback(mat, A);
+  GFXS.mats.push(mat); return mat;
+}
+function gfxGuard() {   // chiamata a ogni fotogramma: se lo shader non e partito si torna alla versione semplice
+  if (!GFXS.err || GFXS.reverted) return;
+  GFXS.reverted = true; GFXS.fail = true; console.warn('Superfici: lo shader delle texture continue non parte su questo dispositivo, uso la versione semplice.');
+  for (const m of GFXS.mats) if (m.userData.gfx && m.userData.gfx.on) { gfxFallback(m, m.userData.gfx.A); m.userData.gfx.on = false; m.needsUpdate = true; }
+}
+function gfxDispose() {   // al cambio piano: libera atlanti, materiali e geometrie del piano appena lasciato
+  for (const A of GFXS.atlases) { A.dead = true; for (const t of [A.tMap, A.tNrm, A.tRgh, A.tEmi]) if (t) t.dispose(); A.map = A.nrm = A.rgh = A.emi = null; }
+  for (const m of GFXS.mats) m.dispose();
+  for (const g of GFXS.geos) g.dispose();
+  GFXS.atlases.length = GFXS.mats.length = GFXS.geos.length = 0; GFX_JOBS.length = 0;
+}
+
+// ---- geometria unita ----
+function gfxBuf(mat) { return { mat, P: [], N: [], U: [], C: [], I: [] }; }
+function gfxQuad(B, p, n, uv, col) {
+  const o = B.P.length / 3;
+  for (let k = 0; k < 4; k++) { B.P.push(p[k][0], p[k][1], p[k][2]); B.N.push(n[0], n[1], n[2]); B.U.push(uv[k][0], uv[k][1]); B.C.push(col[k][0], col[k][1], col[k][2]); }
+  const ax = p[1][0] - p[0][0], ay = p[1][1] - p[0][1], az = p[1][2] - p[0][2], bx = p[2][0] - p[0][0], by = p[2][1] - p[0][1], bz = p[2][2] - p[0][2];
+  if ((ay * bz - az * by) * n[0] + (az * bx - ax * bz) * n[1] + (ax * by - ay * bx) * n[2] >= 0) B.I.push(o, o + 1, o + 2, o, o + 2, o + 3); else B.I.push(o, o + 2, o + 1, o, o + 3, o + 2);
+}
+function gfxMesh(root, B) {
+  if (!B.I.length) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(B.P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(B.N, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(B.U, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(B.C, 3)); g.setIndex(B.I);
+  const m = new THREE.Mesh(g, B.mat); root.add(m); GFXS.geos.push(g); return m;
+}
+const GFX_DIR = [[1, 0], [-1, 0], [0, 1], [0, -1]], GFX_NRM = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
+// W: { N, seed, wall(x,y), open(x,y), fy(c), cy(c), group(f), mat(run) -> { id, mat }, col(X,Y,Z,f,run) -> [r,g,b] }
+function gfxWalls(root, W) {
+  const N = W.N, faces = [];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    if (!W.wall(x, y)) continue;
+    for (let d = 0; d < 4; d++) { const nx = x + GFX_DIR[d][0], ny = y + GFX_DIR[d][1]; if (W.open(nx, ny)) faces.push({ x, y, d, nx, ny, c: ny * N + nx, a: d < 2 ? y : x }); }
+  }
+  const lines = new Map();
+  for (const f of faces) { const k = f.d * 65536 + (f.d < 2 ? f.x : f.y); let l = lines.get(k); if (!l) lines.set(k, l = []); l.push(f); }
+  const bufs = new Map(), st = { faces: faces.length, runs: 0, quads: 0 };
+  for (const arr of lines.values()) {
+    arr.sort((p, q) => p.a - q.a);
+    let run = null;
+    for (const f of arr) {
+      const g = W.group(f);
+      if (!run || f.a !== run.last + 1 || g !== run.g) {   // un tratto nuovo: qui cambia il materiale e la fase della texture
+        run = { g, last: f.a, d: f.d, x0: f.x, y0: f.y, first: f, n: st.runs++ }; run.m = W.mat(run); run.off = gfxH3(f.x, f.y, f.d, W.seed) * 64;
+      }
+      run.last = f.a;
+      let B = bufs.get(run.m.id); if (!B) bufs.set(run.m.id, B = gfxBuf(run.m.mat));
+      const fy = W.fy(f.c), cy = W.cy(f.c), nr = Math.max(3, Math.round((cy - fy) * 3)), nc = 2, n = GFX_NRM[f.d];
+      const vt = (t, yy) => {
+        const X = f.d === 0 ? f.x + 1 : f.d === 1 ? f.x : f.x + t, Z = f.d === 2 ? f.y + 1 : f.d === 3 ? f.y : f.y + t;
+        return [X, yy, Z, (f.d < 2 ? f.y : f.x) + t + run.off, yy];   // u: lungo il muro, in unita del mondo (continua da una cella all'altra); v: altezza assoluta
+      };
+      for (let i = 0; i < nc; i++) for (let j = 0; j < nr; j++) {
+        const t0 = i / nc, t1 = (i + 1) / nc, y0 = fy + (cy - fy) * j / nr, y1 = fy + (cy - fy) * (j + 1) / nr, q = [vt(t0, y0), vt(t1, y0), vt(t1, y1), vt(t0, y1)];
+        gfxQuad(B, q.map(v => [v[0], v[1], v[2]]), n, q.map(v => [v[3], v[4]]), q.map(v => W.col(v[0], v[1], v[2], f, run))); st.quads++;
+      }
+    }
+  }
+  for (const B of bufs.values()) gfxMesh(root, B);
+  return st;
+}
+// W: { N, cells[], fy(c), cy(c), fmat(c) -> { id, mat }, cmat(c), fcol(X,Y,Z), ccol(X,Y,Z) }; i gradini (altezze diverse tra celle vicine) hanno la loro alzata
+function gfxFloors(root, W) {
+  const N = W.N, has = new Uint8Array(N * N), bufs = new Map(), st = { quads: 0, risers: 0 };
+  for (const c of W.cells) has[c] = 1;
+  const get = (m) => { let B = bufs.get(m.id); if (!B) bufs.set(m.id, B = gfxBuf(m.mat)); return B; };
+  for (const c of W.cells) {
+    const x = c % N, z = (c / N) | 0, fy = W.fy(c), cy = W.cy(c), fm = W.fmat(c), cm = W.cmat(c), Bf = get(fm), Bc = get(cm);
+    const cr = [[x, z], [x + 1, z], [x + 1, z + 1], [x, z + 1]];
+    gfxQuad(Bf, cr.map(p => [p[0], fy, p[1]]), [0, 1, 0], cr.map(p => [p[0], p[1]]), cr.map(p => W.fcol(p[0], fy, p[1]))); st.quads++;
+    gfxQuad(Bc, cr.map(p => [p[0], cy, p[1]]), [0, -1, 0], cr.map(p => [p[0], p[1]]), cr.map(p => W.ccol(p[0], cy, p[1]))); st.quads++;
+    for (let d = 0; d < 4; d++) {
+      const nx = x + GFX_DIR[d][0], nz = z + GFX_DIR[d][1]; if (nx < 0 || nz < 0 || nx >= N || nz >= N || !has[nz * N + nx]) continue;
+      const nc2 = nz * N + nx, e0 = d === 0 ? [x + 1, z] : d === 1 ? [x, z] : d === 2 ? [x, z + 1] : [x, z], ax = d < 2 ? [0, 1] : [1, 0], n = GFX_NRM[d];
+      const rise = (B, ya, yb, col) => {   // alzata sul bordo tra le due celle, da ya a yb, rivolta verso la cella vicina
+        const p = [[e0[0], ya, e0[1]], [e0[0] + ax[0], ya, e0[1] + ax[1]], [e0[0] + ax[0], yb, e0[1] + ax[1]], [e0[0], yb, e0[1]]];
+        gfxQuad(B, p, n, p.map(q => [q[0] * ax[0] + q[2] * ax[1], q[1]]), p.map(q => col(q[0], q[1], q[2]))); st.risers++;
+      };
+      if (fy - W.fy(nc2) > 0.02) rise(Bf, W.fy(nc2), fy, W.fcol);
+      if (W.cy(nc2) - cy > 0.02) rise(Bc, cy, W.cy(nc2), W.ccol);
+    }
+  }
+  for (const B of bufs.values()) gfxMesh(root, B);
+  return st;
+}
+
+// ---------------- piano 1: superfici continue (muri, pavimento, soffitto) ----------------
+// Il materiale si sceglie per STANZA (tema) e per TRATTO di muro, non per cella: dentro una stanza c'e un solo carattere di pietra. Ogni materiale e un atlante:
+// la pietra pulita + le sue macchie (muffa, crepe, carne...) sullo stesso disegno dei mattoni, cosi le tessere si sfumano senza spezzare le fughe.
+const HW_PB = { clean: { r0: 0.8, rk: 0.5, ns: 1.0 }, ruin: { r0: 0.88, rk: 0.45, ns: 1.35 }, damp: { r0: 0.5, rk: -0.55, ns: 1.1 }, flesh: { r0: 0.36, rk: 0.3, ns: 0.9 }, cracks: { r0: 0.82, rk: 0.4, ns: 1.6 }, shadow: { r0: 0.9, rk: 0.3, ns: 0.7 } };
+function hwTile(fam, v, kb) {   // una tessera di pietra (512 punti, una unita di muro): la stessa che prima si incollava a ogni cella
+  HW.tiles = HW.tiles || new Map();
+  const key = fam + ':' + v + ':' + kb; let t = HW.tiles.get(key); if (t) return t;
+  let c = HW.base[kb].c, e = null;
+  if (fam !== 'clean') { const f = hwFeat(fam, v, kb); c = f.c; e = f.e; }
+  t = { c: hwHiRes(c, 31 * kb + 7 * v + fam.length), e }; HW.tiles.set(key, t); return t;
+}
+function hwThemeW(key) {   // pesi delle famiglie di pietra: del tema della stanza (72%) e del generico dei corridoi (28%)
+  if (key === 'skull') return { ruin: 1 };
+  if (key === 'col') return { clean: 0.65, damp: 0.35 };
+  const w = {}, add = (tab, k) => { let s = 0; for (const e of tab) s += e[1]; for (const e of tab) w[e[0]] = (w[e[0]] || 0) + k * e[1] / s; };
+  if (key === 'G') add(HW_GEN, 1); else { add(HW_THEME[+key.slice(1)].fam, 0.72); add(HW_GEN, 0.28); }
+  return w;
+}
+function hwAtlasFor(key) {
+  HW.atl = HW.atl || new Map(); let r = HW.atl.get(key); if (r) return r;
+  const w = hwThemeW(key), fs = Object.keys(w).filter(f => f !== 'clean' && w[f] > 0.02).sort((a, b) => w[b] - w[a]);
+  const F1 = fs[0] || 'ruin', F2 = fs[1] || null, pc = Math.max(0.3, Math.min(0.78, w.clean || 0)), rest = 1 - pc, w1 = w[F1] || 0.1, w2 = F2 ? w[F2] : 0, r1 = F2 ? w1 / (w1 + w2) : 1, p1 = rest * r1 / 2;
+  const cum = [pc, pc + p1, F2 ? pc + 2 * p1 : 1], kb = key === 'G' ? 0 : key === 'skull' ? 1 : key === 'col' ? 2 : (+key.slice(1) * 5 + 1) % 3;
+  const tiles = [['clean', 0], [F1, 0], [F1, 1]]; if (F2) tiles.push([F2, 0]);
+  const ak = F1 + ':' + (F2 || '-') + ':' + kb; HW.atlK = HW.atlK || new Map(); let A = HW.atlK.get(ak);
+  if (!A) {
+    const ts = tiles.map(([fam, v]) => hwTile(fam, v, kb));
+    A = gfxAtlas(tiles.length, GFXCFG.atl, ts.some(t => t.e)); HW.atlK.set(ak, A);
+    ts.forEach((t, i) => gfxPut(A, i, t.c, HW_PB[tiles[i][0]], t.e));
+  }
+  const mat = gfxAtlasMat(A, cum, 3 + (kb + 1) * 5 + key.length);
+  if (A.tEmi) HW.pulse.push(mat);   // le crepe incandescenti battono come un cuore
+  r = { id: key, mat, w }; HW.atl.set(key, r); return r;
+}
+function hwWallCol(X, Y, Z, f, run) {   // colore per vertice: chiaro e scuro a grandi macchie (continuo attorno agli angoli), sporco in basso, fuliggine in alto, muffa e carne secondo il tema
+  const w = run.m.w, h = Y - W1.H[f.c], base = gfxSm(0.5, 0, h);
+  let b = 0.76 + 0.46 * gfxFbm3(X * 0.21, Y * 0.5, Z * 0.21, 11); b *= 1 - 0.32 * base * base; b *= 1 - 0.2 * gfxSm(0.55, 1, h);
+  let r = b, g = b, bl = b;
+  const dm = w.damp || 0, fl = w.flesh || 0, dk = (w.shadow || 0) + (w.ruin || 0) * 0.5;
+  if (dm > 0.04) { const m = Math.max(0, Math.min(1, (gfxFbm3(X * 0.32, Y * 0.9, Z * 0.32, 23) - 0.42) * 3.2)) * (0.35 + 0.65 * base) * Math.min(1, dm * 2.2); r *= 1 - 0.3 * m; g *= 1 - 0.07 * m; bl *= 1 - 0.34 * m; }
+  if (fl > 0.04) { const m = Math.max(0, Math.min(1, (gfxFbm3(X * 0.26, Y * 0.7, Z * 0.26, 29) - 0.45) * 3)) * Math.min(1, fl * 2); r *= 1 + 0.2 * m; g *= 1 - 0.3 * m; bl *= 1 - 0.28 * m; }
+  if (dk > 0.05) { const m = gfxFbm3(X * 0.18, Y * 0.4, Z * 0.18, 37) * Math.min(1, dk * 1.4); const k = 1 - 0.3 * m; r *= k; g *= k; bl *= k; }
+  return [r, g, bl];
+}
+function hwSurfaces(root, cells) {
+  const L = HW.lvl, inN = (x, y) => x >= 0 && y >= 0 && x < N && y < N;
+  HW.atl = new Map(); HW.atlK = new Map(); HW.pulse = HW.pulse.filter(m => !(m.userData && m.userData.gfx));
+  const W = {
+    N, seed: 5,
+    wall: (x, y) => { const t = map[y * N + x]; return t > 0 && t !== 5 && !W1.rail[y * N + x]; },   // la porta delle scale (5) resta il blocco di prima
+    open: (x, y) => inN(x, y) && (map[y * N + x] === 0 || W1.rail[y * N + x] === 1),
+    fy: c => W1.H[c], cy: c => W1.C[c],
+    group: f => L.roomAt[f.c],   // cambia stanza: cambia tratto (i tipi di muro 2, 3 e 4 sono solo varianti casuali: non spezzano il tratto, ci pensano il tema e il colore per vertice)
+    mat: run => { const rid = L.roomAt[run.first.c]; return hwAtlasFor(rid >= 0 ? 'T' + L.theme[rid] : 'G'); },
+    col: hwWallCol
+  };
+  const sw = gfxWalls(root, W);
+  const fcol = (X, Y, Z) => { const b = 0.8 + 0.36 * gfxFbm3(X * 0.18, 0, Z * 0.18, 41) + (gfxH3(X * 2, 5, Z * 2, 43) - 0.5) * 0.08; return [b, b, b * 0.97]; };
+  const ccol = (X, Y, Z) => { const b = 0.78 + 0.34 * gfxFbm3(X * 0.16, 0, Z * 0.16, 47) + (gfxH3(X * 2, 6, Z * 2, 49) - 0.5) * 0.08; return [b, b, b * 0.98]; };
+  const tileMat = (buf, isCeil) => {
+    const cv = document.createElement('canvas'); cv.width = cv.height = TS; cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(buf.buffer, buf.byteOffset, buf.length * 4).slice(), TS, TS), 0, 0);
+    const hi = hwHiRes(cv, isCeil ? 97 : 83), m = gfxMat(hwTex(hi), hi, isCeil ? { r0: 0.92, rk: 0.3, ns: 0.9 } : { r0: 0.66, rk: 0.6, ns: 1.1 }, { vertexColors: true });
+    GFXS.mats.push(m); return { id: isCeil ? 'c' : 'f', mat: m };
+  };
+  const fm = floorBuf ? tileMat(floorBuf, false) : { id: 'f', mat: new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 1, vertexColors: true }) };
+  const cm = ceilBuf ? tileMat(ceilBuf, true) : { id: 'c', mat: new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 1, vertexColors: true }) };
+  const sf = gfxFloors(root, { N, cells, fy: c => W1.H[c], cy: c => W1.C[c], fmat: () => fm, cmat: () => cm, fcol, ccol });
+  return { walls: sw, floors: sf };
+}
+
 function t3Build() {
   const sc = T3.scene, P = PAL[0];
   if (T3.root) sc.remove(T3.root);
+  gfxDispose();   // libera le superfici continue del piano lasciato
   const root = T3.root = new THREE.Group(); sc.add(root);
   for (const m of [T3.mobs, T3.prj, T3.eprj, T3.pick, T3.prop, T3.bars, T3.deb]) m.clear();
   T3.shards.length = T3.puffs.length = T3.rubs.length = 0;
@@ -2273,7 +2531,6 @@ function t3Build() {
     const im = new THREE.InstancedMesh(t3Box(1, 3, 1), mat, cellsOpen.length), m4 = new THREE.Matrix4();
     cellsOpen.forEach((c, k) => { m4.setPosition((c % N) + 0.5, hOf(c) + off, ((c / N) | 0) + 0.5); im.setMatrixAt(k, m4); }); gfxTint(im, cellsOpen, N, isCeil ? 21 : 22); root.add(im);
   };
-  slab(floorBuf, c => W1.H[c], -1.5, false); slab(ceilBuf, c => W1.C[c], 1.5, true);
   // muri: solo quelli che toccano uno spazio libero, un InstancedMesh per tipo di texture
   const open = (x, y) => x >= 0 && y >= 0 && x < N && y < N && (map[y * N + x] === 0 || W1.rail[y * N + x] === 1);
   const by = {};
@@ -2285,7 +2542,15 @@ function t3Build() {
   let hw = null, hwDone = false;
   try { hw = hwPrepare(); hwLevel(); } catch (err) { hw = null; console.error('Pareti horror non disponibili, uso i muri di prima:', err); }
   T3.wbox = T3.wbox || (() => { const g = t3Box(1, 6, 1), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * 6); return g; })();   // muro alto 6, texture ripetuta ogni unita
-  if (hw) { try { hwWalls(root, by); hwDone = true; } catch (err) { console.error('Pareti horror non disponibili, uso i muri di prima:', err); } }
+  let surfDone = false;
+  if (hw) {   // muri, pavimento e soffitto come superfici continue (texture in coordinate del mondo, materiale per stanza e per tratto di muro)
+    try { const sg = new THREE.Group(); hwSurfaces(sg, cellsOpen); root.add(sg); surfDone = hwDone = true; }
+    catch (err) { console.error('Superfici continue non disponibili, uso i blocchi di prima:', err); gfxDispose(); }
+  }
+  if (!surfDone) {   // ripiego: un blocco per cella, come prima
+    slab(floorBuf, c => W1.H[c], -1.5, false); slab(ceilBuf, c => W1.C[c], 1.5, true);
+    if (hw) { try { hwWalls(root, by); hwDone = true; } catch (err) { console.error('Pareti horror non disponibili, uso i muri di prima:', err); } }
+  }
   for (const t in by) {
     if (hwDone && t !== '5') continue;   // le pareti horror hanno gia preso tutti i tipi di muro tranne la porta delle scale
     const tx = wallTex[t]; if (!tx) continue;
@@ -4382,6 +4647,7 @@ function t3FxLights() {
 }
 
 function t3Sync() {
+  gfxGuard();   // se lo shader delle texture continue non parte, si torna alla versione semplice
   const cam = T3.cam, px = player.x, py = player.y, P = PAL[curFloor] || PAL[0], st = ++T3.stamp, C = (curFloor === 1 && typeof L2CFG !== 'undefined') ? L2CFG : (curFloor === 3 && typeof L3CFG !== 'undefined') ? L3CFG : T3CFG;   // C: luminosita del piano in corso
   const nowMs = performance.now(); T3.dt = Math.min(0.05, (nowMs - (T3.lastMs || nowMs)) / 1000) || 0.016; T3.lastMs = nowMs;
   const k = shake && shake.t > 0 ? shake.a * shake.t / shake.max * 0.004 : 0, r = () => (Math.random() - 0.5) * k;

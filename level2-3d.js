@@ -94,7 +94,7 @@ const L2_WP = [
   { up: [224, 222, 212], lo: [58, 108, 104], rail: [206, 204, 194] }     // bianco sporco sopra, verde acqua sotto
 ];
 function l2PlasterTex(v) {
-  const R = hwRng(9100 + v * 313), P = L2_WP[v % 4], f1 = l2Fld(R, 3), f2 = l2Fld(R, 6), f4 = l2Fld(R, 4), f5 = l2Fld(R, 5), br = l2BrickField(R, 32, 14), S = L2P;
+  const R = hwRng(9100 + v * 313 + L2SB), P = L2_WP[v % 4], f1 = l2Fld(R, 3), f2 = l2Fld(R, 6), f4 = l2Fld(R, 4), f5 = l2Fld(R, 5), br = l2BrickField(R, 32, 14), S = L2P;
   const cv = l2Pass((x, y, c) => {
     const i = y * S + x, yy = y / S, gr = R() - 0.5; let src = P.up, k = 1, up = false, lo = false;
     if (y < 11) k = y > 9 ? 0.66 : y > 7 ? 1.08 : 0.92;
@@ -127,7 +127,7 @@ function l2PlasterTex(v) {
 
 // ---------------- piastrelle di bagno / cucina: fughe sporche, pezzi caduti, crepe, muffa e una fascia colorata ----------------
 function l2TileWallTex(v) {
-  const R = hwRng(9300 + v * 211), T = 16, S = L2P, cs = document.createElement('canvas'); cs.width = cs.height = S; const gb = cs.getContext('2d');
+  const R = hwRng(9300 + v * 211 + L2SB), T = 16, S = L2P, cs = document.createElement('canvas'); cs.width = cs.height = S; const gb = cs.getContext('2d');
   const cols = [[208, 214, 210], [188, 204, 192], [214, 204, 182]][v % 3], band = [[40, 78, 70], [60, 70, 100], [100, 52, 44]][v % 3];
   const f4 = l2Fld(R, 4), f5 = l2Fld(R, 5), f1 = l2Fld(R, 3);
   gb.fillStyle = '#5a564c'; gb.fillRect(0, 0, S, S);
@@ -149,7 +149,7 @@ function l2TileWallTex(v) {
 
 // ---------------- mattoni a vista: dove l'intonaco e caduto, con sali, fuliggine e muschio in basso ----------------
 function l2BrickWallTex(v) {
-  const R = hwRng(9500 + v * 173), br = l2BrickField(R, v ? 40 : 32, v ? 17 : 14), f1 = l2Fld(R, 3), f2 = l2Fld(R, 6), f5 = l2Fld(R, 5), base = v ? [128, 70, 54] : [150, 82, 60], S = L2P;
+  const R = hwRng(9500 + v * 173 + L2SB), br = l2BrickField(R, v ? 40 : 32, v ? 17 : 14), f1 = l2Fld(R, 3), f2 = l2Fld(R, 6), f5 = l2Fld(R, 5), base = v ? [128, 70, 54] : [150, 82, 60], S = L2P;
   const cv = l2Pass((x, y, c) => {
     const i = y * S + x, bl = br[i], a1 = l2At(f1, x, y), a2 = l2At(f2, x, y), gr = R() - 0.5;
     if (bl < 0.31) { c[0] = 116 + gr * 16; c[1] = 110 + gr * 16; c[2] = 100 + gr * 14; } else { c[0] = base[0] * bl * 1.35 + gr * 20; c[1] = base[1] * bl * 1.35 + gr * 14; c[2] = base[2] * bl * 1.35 + gr * 12; }
@@ -165,7 +165,7 @@ function l2BrickWallTex(v) {
 
 // ---------------- lamiera ondulata arrugginita (muri di tipo 2): ondulazioni verticali, vernice scrostata, ruggine, rivetti ----------------
 function l2MetalTex(v) {
-  const R = hwRng(9700 + v * 97), f1 = l2Fld(R, 3), f2 = l2Fld(R, 7), f3 = l2Fld(R, 5), paint = v ? [98, 112, 92] : [84, 104, 120], S = L2P;
+  const R = hwRng(9700 + v * 97 + L2SB), f1 = l2Fld(R, 3), f2 = l2Fld(R, 7), f3 = l2Fld(R, 5), paint = v ? [98, 112, 92] : [84, 104, 120], S = L2P;
   const cv = l2Pass((x, y, c) => {
     const w = Math.cos(x / 16 * 6.2832), a1 = l2At(f1, x, y), a2 = l2At(f2, x, y), a3 = l2At(f3, x, y), gr = R() - 0.5;
     c[0] = 128 + w * 34 + gr * 14; c[1] = 124 + w * 32 + gr * 14; c[2] = 116 + w * 30 + gr * 14;
@@ -611,10 +611,67 @@ function l2Clutter(root, lv) {
   if (wet.i.length) { const wm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.8, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }); root.add(l2Mesh(wet, wm)); }
 }
 
+// ---------------- piano 2: superfici continue (muri, pavimento, soffitto) ----------------
+// Ogni tratto di muro dritto ha una famiglia (intonaco, piastrelle, mattoni, metallo) scelta per stanza (tema), non per cella, e una variante per tema.
+// Il materiale e un atlante di 2 tessere (stessa famiglia e stessi colori, macchie e crepe diverse, disegnate con semi diversi): lo shader le alterna a caso
+// una per unita di parete e le sfuma, quindi la sequenza non si ripete mai uguale. Il pavimento e il soffitto dei corridoi sono sempre dello stesso tipo
+// (prima c'erano chiazze di tipo diverso ogni 4 celle, a caso); cambiano per stanza, dove ha senso.
+let L2SB = 0;   // variante del seme delle texture dei muri: 0 = la tessera originale, 1 = un'altra tessera della stessa famiglia
+function l2WallTile(fam, v, seed) {
+  L2.tiles = L2.tiles || new Map(); const key = fam + v + ':' + seed; let t = L2.tiles.get(key); if (t) return t;
+  L2SB = seed * 1777;
+  try { t = fam === 'tile' ? l2TileWallTex(v) : fam === 'brick' ? l2BrickWallTex(v) : fam === 'metal' ? l2MetalTex(v) : l2PlasterTex(v); } finally { L2SB = 0; }
+  L2.tiles.set(key, t); return t;
+}
+const L2_PB = { plaster: { r0: 0.93, rk: 0.3 }, tile: { r0: 0.5, rk: 0.3 }, brick: { r0: 0.95, rk: 0.3 }, metal: { r0: 0.62, rk: 0.3, metal: 0.35 } };
+function l2WallAtlas(fam, v) {
+  L2.atl = L2.atl || new Map(); const key = fam + v; let r = L2.atl.get(key); if (r) return r;
+  const pb = (t) => Object.assign({}, L2_PB[fam], { ns: Math.max(0.5, Math.min(2.2, (t.bump || 1) * 0.9)) }), t0 = l2WallTile(fam, v, 0), A = gfxAtlas(2, GFXCFG.atl, false);
+  gfxPut(A, 0, t0.cv, pb(t0));
+  gfxLater(() => { if (A.dead) return; const t1 = l2WallTile(fam, v, 1); gfxPut(A, 1, t1.cv, pb(t1)); }, 300 + 500 * L2.atl.size);   // la seconda tessera si prepara subito dopo, una alla volta (non blocca il gioco)
+  const mat = gfxAtlasMat(A, [0.5, 1, 1], 7 + v + fam.length, fam === 'metal' ? { metalness: 0.35 } : {});
+  r = { id: key, mat }; L2.atl.set(key, r); return r;
+}
+function l2WallCol(X, Y, Z) {   // chiaro e scuro a grandi macchie (continuo attorno agli angoli), sporco in basso, aloni d'acqua che scendono dall'alto
+  let b = 0.86 + 0.28 * gfxFbm3(X * 0.19, Y * 0.35, Z * 0.19, 51); const base = gfxSm(0.45, 0, Y); b *= 1 - 0.22 * base * base;
+  b *= 1 - 0.2 * Math.min(1, Math.max(0, gfxFbm3(X * 0.55, Y * 0.12, Z * 0.55, 53) - 0.55) * 2.6 * gfxSm(0.3, 1, Y));
+  return [b, b, b * 0.99];
+}
+function l2Surfaces(root, lv) {
+  const inN = (x, y) => x >= 0 && y >= 0 && x < N && y < N;
+  L2.atl = new Map(); L2.fmc = new Map();
+  const W = {
+    N, seed: 9,
+    wall: (x, y) => { const t = map[y * N + x]; return t > 0 && t !== 5; },   // la porta delle scale (5) resta il blocco di prima
+    open: (x, y) => inN(x, y) && map[y * N + x] === 0,
+    fy: () => 0, cy: () => 1,
+    group: f => lv.roomAt[f.c],   // cambia stanza: cambia tratto (il metallo non e piu una cella a caso: viene dal tema, come il magazzino)
+    mat: run => {
+      const rid = lv.roomAt[run.first.c], ti = rid >= 0 ? lv.theme[rid] : -1, th = ti >= 0 ? L2_TH[ti] : null, hh = hwHash(run.x0, run.y0, 3);
+      const fam = th ? hwPickW(th.wall, hh) : (hh < 0.08 ? 'brick' : 'plaster'), nv = fam === 'plaster' ? 4 : fam === 'tile' ? 3 : 2;
+      return l2WallAtlas(fam, (hwHash(ti + 2, fam.length * 7, 9) * nv) | 0);   // una variante per tema: dentro uno stesso tema i colori sono coerenti
+    },
+    col: (X, Y, Z) => l2WallCol(X, Y, Z)
+  };
+  const sw = gfxWalls(root, W), cells = [];
+  for (let i = 0; i < N * N; i++) if (map[i] === 0) cells.push(i);
+  const kind = (c, ce) => { const r = lv.roomAt[c]; return r >= 0 ? (ce ? L2_TH[lv.theme[r]].ce : L2_TH[lv.theme[r]].fl) : 0; };
+  const mat = (k, ce) => {   // copia del materiale gia pronto (stesse texture) con i colori per vertice: l'originale resta com'e per il ripiego
+    const key = (ce ? 'c' : 'f') + k; let r = L2.fmc.get(key);
+    if (!r) { const m = (ce ? l2CeilMat(k) : l2FloorMat(k)).clone(); m.vertexColors = true; GFXS.mats.push(m); L2.fmc.set(key, r = { id: key, mat: m }); }
+    return r;
+  };
+  const fcol = (X, Y, Z) => { const b = 0.88 + 0.26 * gfxFbm3(X * 0.17, 0, Z * 0.17, 61) + (gfxH3(X * 2, 5, Z * 2, 63) - 0.5) * 0.06; return [b, b, b]; };
+  const ccol = (X, Y, Z) => { const b = 0.9 + 0.22 * gfxFbm3(X * 0.15, 0, Z * 0.15, 67) + (gfxH3(X * 2, 6, Z * 2, 69) - 0.5) * 0.05; return [b, b, b]; };
+  const sf = gfxFloors(root, { N, cells, fy: () => 0, cy: () => 1, fmat: c => mat(kind(c, false), false), cmat: c => mat(kind(c, true), true), fcol, ccol });
+  return { walls: sw, floors: sf };
+}
+
 function t3Build2() {
   const sc = T3.scene;
   try { l2GLoad(); } catch (err) { }   // inizia a leggere il modello del ghoul: le texture sono pronte prima che ne compaia uno
   if (T3.root) sc.remove(T3.root);
+  gfxDispose();   // libera le superfici continue del piano lasciato
   const root = T3.root = new THREE.Group(); sc.add(root);
   for (const m of [T3.mobs, T3.prj, T3.eprj, T3.pick, T3.prop, T3.bars, T3.deb]) m.clear();
   T3.shards.length = T3.puffs.length = T3.rubs.length = 0; T3.chd = []; T3.torchMats = []; L2.bub = null;
@@ -622,10 +679,13 @@ function t3Build2() {
   sc.fog = new THREE.FogExp2(fog, L2CFG.fog); T3.gl.setClearColor(fog);
   T3.l2m = T3.l2m || { lit: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.15 }) };
   const lv = l2Level(), sb = t3Box(1, 3, 1), m4 = new THREE.Matrix4();
+  let surfDone = false;
+  try { const sg = new THREE.Group(); l2Surfaces(sg, lv); root.add(sg); surfDone = true; }   // muri, pavimento e soffitto come superfici continue
+  catch (err) { console.error('Superfici continue non disponibili, uso i blocchi di prima:', err); gfxDispose(); }
   // pavimenti e soffitti: un blocco per cella, raggruppati per materiale
   const fl = new Map(), ce = new Map();
   for (let i = 0; i < N * N; i++) {
-    if (map[i] !== 0) continue;
+    if (surfDone || map[i] !== 0) continue;
     const r = lv.roomAt[i], th = r >= 0 ? L2_TH[lv.theme[r]] : null, x = i % N, y = (i / N) | 0;
     const fk = th ? th.fl : (hwHash(x >> 2, y >> 2, 8) < 0.15 ? 2 : 0), ck = th ? th.ce : (hwHash(x >> 2, y >> 2, 9) < 0.2 ? 1 : 0);
     (fl.get(fk) || fl.set(fk, []).get(fk)).push(i); (ce.get(ck) || ce.set(ck, []).get(ck)).push(i);
@@ -640,6 +700,7 @@ function t3Build2() {
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const t = map[y * N + x]; if (t === 0 || !(open(x + 1, y) || open(x - 1, y) || open(x, y + 1) || open(x, y - 1))) continue;
     if (t === 5) { doors.push(x, y); continue; }
+    if (surfDone) continue;
     const mat = l2WallFor(lv, t, x, y); let l = grp.get(mat); if (!l) grp.set(mat, l = []); l.push(x, y);
   }
   for (const [mat, list] of grp) { const im = new THREE.InstancedMesh(T3.wbox, mat, list.length / 2); for (let i = 0; i < list.length; i += 2) { m4.setPosition(list[i] + 0.5, 1, list[i + 1] + 0.5); im.setMatrixAt(i / 2, m4); } root.add(im); }

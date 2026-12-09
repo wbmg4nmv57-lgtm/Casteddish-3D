@@ -940,6 +940,7 @@ function l3CauldronStep(F, t, dt) {
 
 // ---------------- il livello ----------------
 function t3Build3() {
+  if (typeof gfxDispose === 'function') gfxDispose();   // libera le superfici continue dei piani 1 e 2
   const sc = T3.scene;
   if (T3.root) sc.remove(T3.root);
   const root = T3.root = new THREE.Group(); sc.add(root);

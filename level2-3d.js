@@ -1200,6 +1200,8 @@ function t3AnimG(m, e, mv, d2) {   // animazione del ghoul 3D: stesse molle e st
   // ---- MORTE: cade all'indietro con rimbalzo, ginocchia che cedono, braccia e mascella molli
   if (!e.alive) {
     if (!u.dead) { u.dead = true; kick('fall', -3); u.eyes.forEach(([a, b]) => { a.visible = false; b.visible = false; }); }
+    if (u.rd === undefined) { try { u.rd = rdStart(T3.gl2, m, u, e, 0.95); } catch (err) { u.rd = null; console.error('Ragdoll non disponibile, uso la caduta di prima:', err); } }
+    if (u.rd) { m.rotation.y = u.yaw; m.rotation.x = 0; rdUpdate(u.rd, dt); return; }   // ragdoll: ogni arto, il busto e la testa seguono la propria fisica coi limiti articolari
     m.rotation.y = u.yaw; m.rotation.x = -sp('fall', 1.45, 38, 5); m.position.y += 0.125 * u.sc * Math.min(1, e.deathTimer / 0.5);   // la schiena del modello (cappuccio e gobba) e spessa: sollevato un po' resta appoggiato a terra invece di affondare
     const bn = !!e.burned;   // morto bruciato: i muscoli si contraggono, braccia alzate e gomiti piegati, gambe raccolte
     pp.noDy = true; pp.hy0 = 0; pp.hx0 = 0; pp.w0 = 0; pp.w1 = 0; pp.w2 = 0; pp.pelY = 0; pp.pelR = 0; pp.shy0 = 0; pp.shy1 = 0; pp.pitch = sp('dB', bn ? 0.35 : 0.1, 30, 5); pp.chestP = 0.1; pp.twist = 0; pp.roll = 0; pp.hunch = 0; pp.br = 0;

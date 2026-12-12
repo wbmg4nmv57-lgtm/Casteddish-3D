@@ -18,7 +18,7 @@
    sopra si disegnano i dettagli fini. Nascono solo quando servono e restano in cache.
    ====================================================================== */
 const L3 = { mats: {}, tex: {}, ready: false, lan: [], wisps: [], sway: [], pulse: [], cauld: [], chunks: [], dt: 1 };
-const L3CFG = { ambient: 0.19, hand: 1.0, torch: 1.75, fog: 0.165, wisps: 46 * L3X, witchLight: 1.5, detail: (typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '')) ? 0.55 : 1 };   // luminosita del piano 3: alza o abbassa questi numeri. witchLight: la luce che il bastone della strega butta intorno. detail: quanti dettagli 3D (rampicanti, erba, rocce...) nascono; 1 = tutti, 0.55 = telefono, abbassalo se il livello va a scatti
+const L3CFG = { ambient: 0.19, hand: 1.0, torch: 1.75, fog: 0.2, fogColor: [0.11, 0.17, 0.14], fogWet: [0.07, 0.1, 0.08], view: 15, mobView: 18, wisps: 46 * L3X, witchLight: 1.5, detail: (typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '')) ? 0.55 : 1 };   // luminosita del piano 3: alza o abbassa questi numeri. witchLight: la luce che il bastone della strega butta intorno. detail: quanti dettagli 3D (rampicanti, erba, rocce...) nascono; 1 = tutti, 0.55 = telefono, abbassalo se il livello va a scatti. fog: quanto e fitta la foschia (piu alto = piu fitta); fogColor: il suo colore (rosso, verde, blu da 0 a 1; fogWet: quanto si schiarisce vicino all'acqua). view: oltre queste celle non si disegna il terreno (la foschia lo nasconde comunque, quindi e meno lavoro per il processore); mobView: lo stesso per streghe, oggetti e arredi
 const L3S = 512, L3P = 256;
 const L3D = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const l3Cv = () => hwCv(L3S, L3S);
@@ -947,8 +947,9 @@ function t3Build3() {
   for (const m of [T3.mobs, T3.prj, T3.eprj, T3.pick, T3.prop, T3.bars, T3.deb]) m.clear();
   T3.shards.length = T3.puffs.length = T3.rubs.length = 0; T3.chd = []; T3.torchMats = [];
   L3.lan = []; L3.wisps = []; L3.pulse = []; L3.water = null; L3.fogLayers = []; L3.puffs = []; L3.fogGrid = null; L3.fogK = 0; L3.cauld = []; L3.chunks = [];
-  const fog = new THREE.Color(0.045, 0.1, 0.075);
+  const fog = new THREE.Color(L3CFG.fogColor[0], L3CFG.fogColor[1], L3CFG.fogColor[2]);
   sc.fog = new THREE.FogExp2(fog, L3CFG.fog); T3.gl.setClearColor(fog);
+  if (typeof T3R !== 'undefined') { if (!T3.l3R) T3.l3R = [T3R.make, T3R.keep]; T3R.make = L3CFG.mobView * L3CFG.mobView; T3R.keep = (L3CFG.mobView + 4) * (L3CFG.mobView + 4); }   // con la foschia piu fitta i modelli lontani non si vedono: nascono piu vicino (si rimettono com'erano in l3Restore)
   if (!T3.l3col) T3.l3orig = [T3.amb.color.getHex(), T3.hand.color.getHex()];   // i colori di prima, per rimetterli quando si lascia il piano
   T3.amb.color.setHex(0xa6d6bc); T3.hand.color.setHex(0xdcf0cc); T3.l3col = true;   // luce ambiente verdina; viene rimessa com'era se si lascia il piano (l3Restore)
   l3WitchLights();
@@ -1399,13 +1400,14 @@ function t3Chand3(c) {
 function l3Restore() {   // si lascia il piano 3: le luci tornano com'erano e quelle delle streghe si spengono
   if (T3.l3orig) { T3.amb.color.setHex(T3.l3orig[0]); T3.hand.color.setHex(T3.l3orig[1]); }
   if (T3.wl) for (const l of T3.wl) l.intensity = 0;
+  if (T3.l3R && typeof T3R !== 'undefined') { T3R.make = T3.l3R[0]; T3R.keep = T3.l3R[1]; }
   T3.l3col = false;
 }
 function t3Sync3() {
   const t = tNow, px = player.x, py = player.y, pk = powerK, vec = T3.l3v || (T3.l3v = new THREE.Vector3());
   if (L3.swayU) L3.swayU.value = t;   // il vento dei rampicanti appesi
-  for (const c of L3.chunks) {   // zone da 8x8: non si disegnano oltre 20 celle (la nebbia le nasconde) ne quelle dietro le spalle del giocatore (le istanze in r128 non sono tagliate dal motore)
-    const dx = c.x - px, dz = c.z - py, d2 = dx * dx + dz * dz, v = d2 < 400 && (d2 < 64 || dx * (player.dirX || 0) + dz * (player.dirY || 0) > 0.25 * Math.sqrt(d2));
+  for (const c of L3.chunks) {   // zone da 8x8: non si disegnano oltre L3CFG.view celle (la foschia le nasconde) ne quelle dietro le spalle del giocatore (le istanze in r128 non sono tagliate dal motore)
+    const dx = c.x - px, dz = c.z - py, d2 = dx * dx + dz * dz, v = d2 < L3CFG.view * L3CFG.view && (d2 < 64 || dx * (player.dirX || 0) + dz * (player.dirY || 0) > 0.25 * Math.sqrt(d2));
     if (v !== c.vis) { c.vis = v; for (const m of c.ms) m.visible = v; }
   }
   // calderoni: solo entro 15 celle si anima il liquido; il piu vicino (entro 10) da' anche la luce del fuoco
@@ -1435,7 +1437,7 @@ function t3Sync3() {
     const cx = px - 0.5, cz = py - 0.5, x0 = Math.floor(cx), z0 = Math.floor(cz), fx = cx - x0, fz = cz - z0, G = (x, z) => (x >= 0 && z >= 0 && x < N && z < N) ? L3.fogGrid[z * N + x] : 0;
     const tg = (G(x0, z0) * (1 - fx) + G(x0 + 1, z0) * fx) * (1 - fz) + (G(x0, z0 + 1) * (1 - fx) + G(x0 + 1, z0 + 1) * fx) * fz;
     L3.fogK += (tg - L3.fogK) * Math.min(1, (T3.dt || 0.016) * 1.6); const f = T3.scene.fog, k = L3.fogK;
-    f.density = L3CFG.fog * (1 + 0.55 * k); f.color.setRGB(0.045 + 0.06 * k, 0.1 + 0.09 * k, 0.075 + 0.075 * k); T3.gl.setClearColor(f.color);
+    f.density = L3CFG.fog * (1 + 0.55 * k); f.color.setRGB(L3CFG.fogColor[0] + L3CFG.fogWet[0] * k, L3CFG.fogColor[1] + L3CFG.fogWet[1] * k, L3CFG.fogColor[2] + L3CFG.fogWet[2] * k); T3.gl.setClearColor(f.color);
   }
   for (const c of chands) {   // lanterne appese: oscillano piano e la fiamma sfarfalla
     const m = T3.prop.get(c); if (!m || !m.userData.chand3) continue; const u = m.userData, f = 0.8 + 0.2 * Math.sin(t * 11 + u.sd) * Math.sin(t * 6.3 + u.sd * 2);

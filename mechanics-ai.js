@@ -409,7 +409,7 @@ function spawnPair() {
    ====================================================================== */
 
 // ---- Friendly fire: the shots of a monster hit whoever stands in their way, and the two start fighting each other to the death ----
-const FF_CHANCE = 1, FF_TIME = 600;   // ogni colpo amico scatena la rissa, che dura finche uno dei due muore (o finche non riescono a raggiungersi)
+const FF_CHANCE = 0.2, FF_TIME = 600;   // FF_CHANCE = probabilita (0.2 = 20%) che un colpo amico scateni la rissa; se scatta dura finche uno dei due muore (o finche non riescono a raggiungersi). 1 = sempre, 0 = mai
 function infight(a, b) {   // bosses keep their own AI and never take part
   if (!a || !b || a === b || !a.alive || !b.alive || TYPES[a.type].boss || TYPES[b.type].boss) return;
   let began = false;

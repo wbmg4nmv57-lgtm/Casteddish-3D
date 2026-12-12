@@ -502,7 +502,7 @@ function loadFloor(prog) {
         cor(rooms[i], rooms[b], cfg.cw);
       }
       for (let k = 0; k < rooms.length >> 2; k++) cor(rooms[ri(0, rooms.length - 1)], rooms[ri(0, rooms.length - 1)], cfg.cw);
-      if (cfg.pillars) for (const r of rooms) if (r.w > 8 && r.h > 8)
+      if (cfg.pillars) for (const r of rooms)   // piano 3: alberi in tutte le stanze, non solo in quelle grandi
         for (let j = r.y + 2; j < r.y + r.h - 2; j += 3) for (let i = r.x + 2; i < r.x + r.w - 2; i += 3)
           if ((i - r.cx) ** 2 + (j - r.cy) ** 2 > 2) g[j * N + i] = 2;
       if (cfg.pillars) {   // piano 3: l'ingresso di ogni corridoio resta libero (nessun tronco davanti alla bocca del passaggio, per quattro celle in linea e una di lato)
@@ -515,6 +515,31 @@ function loadFloor(prog) {
               const cx = x + a * k - b * sd, cy = y + b * k + a * sd;
               if (cx > 0 && cy > 0 && cx < N - 1 && cy < N - 1 && g[cy * N + cx] === 2) g[cy * N + cx] = 0;
             }
+          }
+        }
+        // nessuna stanza resta (quasi) spoglia: gli ingressi dei corridoi e il centro libero tolgono diversi tronchi, quindi si rimettono quelli mancanti
+        // (almeno 4 per stanza, in celle isolate lontane dagli ingressi, cosi i passaggi restano liberi)
+        const mouthZone = new Set();
+        for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
+          if (g[y * N + x] !== 0 || inRoom(x, y)) continue;
+          for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            if (!inRoom(x + a, y + b) || g[(y + b) * N + x + a] === 1) continue;
+            for (let k = 1; k <= 4; k++) for (let sd = -1; sd <= 1; sd++) mouthZone.add((y + b * k + a * sd) * N + x + a * k - b * sd);
+          }
+        }
+        for (const r of rooms) {
+          let have = 0;
+          for (let j = r.y; j < r.y + r.h; j++) for (let i = r.x; i < r.x + r.w; i++) if (g[j * N + i] === 2) have++;
+          if (have >= 4) continue;
+          const cand = [];
+          for (let j = r.y + 1; j <= r.y + r.h - 2; j++) for (let i = r.x + 1; i <= r.x + r.w - 2; i++)
+            if ((i - r.cx) ** 2 + (j - r.cy) ** 2 > 2 && !mouthZone.has(j * N + i)) cand.push(j * N + i);
+          cand.sort(() => srand() - 0.5);
+          for (const c of cand) {
+            if (have >= 4) break;
+            let free = true;
+            for (let dy = -1; dy <= 1 && free; dy++) for (let dx = -1; dx <= 1; dx++) if (g[c + dy * N + dx] !== 0) { free = false; break; }
+            if (free) { g[c] = 2; have++; }
           }
         }
       }

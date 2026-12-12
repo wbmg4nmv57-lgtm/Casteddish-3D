@@ -18,7 +18,7 @@
    sopra si disegnano i dettagli fini. Nascono solo quando servono e restano in cache.
    ====================================================================== */
 const L3 = { mats: {}, tex: {}, ready: false, lan: [], wisps: [], sway: [], pulse: [], cauld: [], chunks: [], dt: 1 };
-const L3CFG = { ambient: 0.19, hand: 1.0, torch: 1.75, fog: 0.165, wisps: 46, witchLight: 1.5, detail: (typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '')) ? 0.55 : 1 };   // luminosita del piano 3: alza o abbassa questi numeri. witchLight: la luce che il bastone della strega butta intorno. detail: quanti dettagli 3D (rampicanti, erba, rocce...) nascono; 1 = tutti, 0.55 = telefono, abbassalo se il livello va a scatti
+const L3CFG = { ambient: 0.19, hand: 1.0, torch: 1.75, fog: 0.165, wisps: 46 * L3X, witchLight: 1.5, detail: (typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '')) ? 0.55 : 1 };   // luminosita del piano 3: alza o abbassa questi numeri. witchLight: la luce che il bastone della strega butta intorno. detail: quanti dettagli 3D (rampicanti, erba, rocce...) nascono; 1 = tutti, 0.55 = telefono, abbassalo se il livello va a scatti
 const L3S = 512, L3P = 256;
 const L3D = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const l3Cv = () => hwCv(L3S, L3S);

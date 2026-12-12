@@ -18,16 +18,17 @@ const RENDER_WIDTH = 512, RENDER_HEIGHT = 256;
 canvas.width = RENDER_WIDTH; canvas.height = RENDER_HEIGHT;
 miniCanvas.width = 256; miniCanvas.height = 256;
 
-// Piano 1 e piano 2: area e contenuti x4 (mappa 96x96 invece di 48x48, stanze nello stesso stile); le chiavi restano 3.
+// Piano 1, piano 2 e piano 3 (palude): area e contenuti x4 (mappa 96x96 invece di 48x48, stanze nello stesso stile); le chiavi restano 3.
 // Gli altri piani restano 48x48: N cambia a ogni piano (loadFloor) e gli array sono dimensionati per NMAX.
 // FM[f] e il moltiplicatore dei contenuti del piano f (stanze, bauli, arredi, nemici, oggetti da raccogliere).
-const L1X = 4, L2X = 4, NMAX = 96, FM = [L1X, L2X, 1, 1, 1];
+// Attenzione: f e l'indice interno del piano (0 dungeon, 1 edificio, 2 castello, 3 palude, 4 fabbrica), non l'ordine nel menu.
+const L1X = 4, L2X = 4, L3X = 4, NMAX = 96, FM = [L1X, L2X, 1, L3X, 1];
 let N = 48, MAP_WIDTH = N, MAP_HEIGHT = N;
 const CFG = [
   { rooms: 16 * L1X, min: 6, max: 10, cw: 1 },
   { rooms: 24 * L2X, min: 5, max: 7, cw: 2 },
   { maze: true },
-  { rooms: 9, min: 8, max: 12, cw: 1, pillars: true, liq: 1 },
+  { rooms: 9 * L3X, min: 8, max: 12, cw: 1, pillars: true, liq: 1 },
   { boss: true, liq: 2 }
 ];
 const PAL = [
@@ -460,7 +461,7 @@ function buildTextures(f) {
 
 function loadFloor(prog) {
   const f = FLOOR_ORDER[prog]; progress = prog; curFloor = f; doorOpen = false;
-  N = MAP_WIDTH = MAP_HEIGHT = f <= 1 ? NMAX : 48;   // i piani 1 e 2 sono 96x96, gli altri 48x48
+  N = MAP_WIDTH = MAP_HEIGHT = (f <= 1 || f === 3) ? NMAX : 48;   // i piani 1, 2 e 3 (palude) sono 96x96, gli altri 48x48
   const cfg = CFG[f];
   let g, start;
   for (let tries = 0; tries < 40; tries++) {
@@ -580,7 +581,7 @@ function loadFloor(prog) {
     }
   }
   // Top up crates/chests, then pick the chests and hide the keys in three of them
-  for (let t = 0; t < 400 && props.length < (f === 4 ? 14 : 12); t++) {
+  for (let t = 0; t < 400 && props.length < (f === 4 ? 14 : f === 3 ? 12 * FM[f] : 12); t++) {
     const r = rooms[ri(0, rooms.length - 1)];
     if (r === start || r === sroom) continue;
     const x = ri(r.x + 1, r.x + r.w - 2), y = ri(r.y + 1, r.y + r.h - 2), c = y * N + x;
@@ -590,7 +591,7 @@ function loadFloor(prog) {
   }
   if (f < 4) {
     const order = props.map((q, i) => i).sort(() => srand() - 0.5);
-    const want = Math.min(9 * FM[f], Math.max(3, Math.floor(props.length * 0.6)));   // bauli x4 ai piani 1 e 2; le chiavi restano 3 (slice sotto)
+    const want = Math.min(9 * FM[f], Math.max(3, Math.floor(props.length * 0.6)));   // bauli x4 ai piani 1, 2 e 3; le chiavi restano 3 (slice sotto)
     let nch = 0;
     for (const i of order) if (nch < want) { props[i].type = 'chest'; props[i].hp = 1e9; blk[props[i].cell] = CHEST_CELL; nch++; }
     props.filter(q => q.type === 'chest').sort(() => srand() - 0.5).slice(0, 3).forEach(q => { q.key = true; });
@@ -605,7 +606,7 @@ function loadFloor(prog) {
   const srKeep = sr; sr = 52711 + f * 977;
   const dused = used.slice(), dcount = new Map(), droom = new Map(), dkind = new Array(DECOR[f].length).fill(0);
   let nd = 0;
-  const decoTotal = [52 * L1X, 56 * L2X, 40, 54, 50][f], capDiv = [12, 12, 8, 12, 20][f], capMax = [8, 5, 7, 10, 48][f];
+  const decoTotal = [52 * L1X, 56 * L2X, 40, 54 * L3X, 50][f], capDiv = [12, 12, 8, 12, 20][f], capMax = [8, 5, 7, 10, 48][f];
   const kindCap = Math.ceil(decoTotal / DECOR[f].length);   // no piece more than a few times per floor
   for (let t = 0; t < 4000 * FM[f] && nd < decoTotal; t++) {
     const r = rooms[t % rooms.length];
@@ -672,7 +673,7 @@ function loadFloor(prog) {
   else {
     // Spread the enemies out: far from the start (nobody reaches you at once) and never bunched together
     const placed = [];
-    for (let i = 0; i < Math.round([50 * L1X, 60 * L2X, 70, 65][f] * DIFF.count); i++) {
+    for (let i = 0; i < Math.round([50 * L1X, 60 * L2X, 70, 65 * L3X][f] * DIFF.count); i++) {
       let q = null;
       for (const [minD, sp] of [[22, 4], [20, 3.2], [20, 2.6], [20, 2.2], [16, 2]]) {
         for (let t = 0; t < 120 && !q; t++) {
@@ -689,7 +690,7 @@ function loadFloor(prog) {
   for (let i = 0; i < (f === 4 ? 8 : 6 * FM[f]); i++) { const q = pc(); pickups.push({ kind: 'med', x: q[0], y: q[1], taken: false }); }
   for (let i = 0; i < 4 * FM[f]; i++) { const q = pc(); pickups.push({ kind: 'ammo', w: 1 + Math.floor(srand() * 7), x: q[0], y: q[1], taken: false }); }
   const AW = [[0.6, 0.35, 0.05, 0], [0.3, 0.45, 0.2, 0.05], [0.15, 0.35, 0.4, 0.1], [0.05, 0.25, 0.45, 0.25], [0, 0.1, 0.4, 0.5]][f];
-  for (let i = 0; i < FM[f]; i++) {   // one wearable armor per floor (x4 on floors 1 and 2)
+  for (let i = 0; i < FM[f]; i++) {   // one wearable armor per floor (x4 on floors 1, 2 and 3)
     let r = srand(), t = 0; while (t < 3 && r >= AW[t]) { r -= AW[t]; t++; }
     const q = pc(); pickups.push({ kind: 'arm', t, x: q[0], y: q[1], taken: false });
   }
@@ -721,7 +722,7 @@ function loadFloor(prog) {
     const spaced = (list, max) => { const p = []; for (const c of list) if (p.length < max && !p.some(o => Math.hypot(o[0] - c[0], o[1] - c[1]) < 1.4)) p.push(c); return p; };
     rooms.filter(r => r !== start && r !== sroom && r.w * r.h >= 25 && dd[r.cy * N + r.cx] >= 12 && dd[r.cy * N + r.cx] < 9999)
       .map(r => ({ r, cand: tunnelCells(r) })).filter(o => spaced(o.cand, 99).length >= 5)
-      .sort(() => srand() - 0.5).slice(0, [L1X, L1X, 2, 2][f])
+      .sort(() => srand() - 0.5).slice(0, [L1X, L1X, 2, L3X][f])
       .forEach(o => hordes.push({ r: o.r, cand: o.cand, n: Math.max(4, Math.round([10, 10, 10, 12][f] * DIFF.count)), type: ENEMY_OF[f], fired: false, q: [], tt: 0, snd: false }));
   }
 

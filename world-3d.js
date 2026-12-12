@@ -3548,8 +3548,10 @@ function t3Atk(u, e, dt, dist) {
 const RD = { act: [], max: 12, g: 6.5, step: 1 / 60 };
 const RD_NAMES = ['Hips', 'Spine1', 'Spine2', 'Neck', 'Head', null, 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm', 'LeftHand', 'RightHand', 'LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg', 'LeftFoot', 'RightFoot', 'LeftToeBase', 'RightToeBase'];
 const RD_MASS = [3, 2.2, 2.5, 1, 2.2, 0.5, 1.2, 1.2, 0.8, 0.8, 0.6, 0.6, 2, 2, 1.4, 1.4, 0.9, 0.9, 0.4, 0.4];
-const RD_RAD = [0.16, 0.16, 0.16, 0.07, 0.11, 0.05, 0.08, 0.08, 0.06, 0.06, 0.05, 0.05, 0.09, 0.09, 0.07, 0.07, 0.06, 0.06, 0.04, 0.04];   // raggio dei punti (in frazione della scala del mostro)
-const RD_KICK = [1, 1, 1.05, 1.1, 1.2, 1.2, 1, 1, 0.9, 0.9, 0.85, 0.85, 0.85, 0.85, 0.7, 0.7, 0.6, 0.6, 0.6, 0.6];   // quanta della spinta iniziale prende ogni punto
+const RD_RAD = [0.17, 0.17, 0.17, 0.08, 0.12, 0.05, 0.1, 0.1, 0.075, 0.075, 0.065, 0.065, 0.11, 0.11, 0.09, 0.09, 0.07, 0.07, 0.045, 0.045];   // raggio dei punti (in frazione della scala del mostro)
+const RD_KICK = [1, 1, 1.05, 1.1, 1.2, 1.2, 1, 1, 0.9, 0.9, 0.85, 0.85, 0.85, 0.85, 0.7, 0.7, 0.6, 0.6, 0.6, 0.6];   // quanta della spinta iniziale prende ogni punto (colpo di arma)
+const RD_KICKB = [1, 1, 1, 1.05, 1.1, 1.1, 1, 1, 1, 1, 1, 1, 0.95, 0.95, 0.9, 0.9, 0.85, 0.85, 0.85, 0.85];   // scoppio: l'onda d'urto investe tutto il corpo, quasi uguale per tutti i punti
+const RD_SEG = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [6, 8], [8, 10], [7, 9], [9, 11], [12, 14], [14, 16], [16, 18], [13, 15], [15, 17], [17, 19]];   // segmenti del corpo (busto, collo, testa, braccia, gambe): servono alle collisioni tra le parti
 const RDT = { v: null };
 function rdTmp() { return RDT.v || (RDT.v = { a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), d: new THREE.Vector3(), q: new THREE.Quaternion(), q2: new THREE.Quaternion(), m: new THREE.Matrix4(), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) }); }
 function rdBasis(xv, yv, out) {   // quadro (x laterale, y su, z avanti) da un asse laterale e un asse verso l'alto approssimativo
@@ -3587,21 +3589,38 @@ function rdStart(G, m, u, e, rad) {
   const rng = (a, b, lo, hi) => { const l = d(a, b); C.push({ a, b, lo: l * lo, hi: l * hi, k: 0.7 }); };
   const sep = (a, b, mn) => C.push({ a, b, lo: mn * s * k, hi: 1e9, k: 0.9 });   // distanza minima (niente compenetrazioni)
   for (const [a, b] of [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [2, 6], [2, 7], [6, 8], [7, 9], [8, 10], [9, 11], [0, 12], [0, 13], [12, 14], [13, 15], [14, 16], [15, 17], [16, 18], [17, 19], [12, 13], [6, 7], [3, 6], [3, 7], [1, 12], [1, 13]]) fix(a, b);
-  ang(0, 1, 2, 148, 180); ang(1, 2, 3, 148, 180); rng(12, 7, 0.86, 1.14); rng(13, 6, 0.86, 1.14);   // schiena: piega poco, si torce poco
-  ang(2, 3, 4, 112, 180); ang(3, 4, 5, 108, 180);   // collo e testa
-  ang(2, 6, 8, 32, 180); ang(2, 7, 9, 32, 180); ang(6, 8, 10, 18, 180); ang(7, 9, 11, 18, 180);   // spalle e gomiti
-  ang(1, 12, 14, 52, 180); ang(1, 13, 15, 52, 180); ang(12, 14, 16, 14, 180); ang(13, 15, 17, 14, 180); ang(14, 16, 18, 72, 176); ang(15, 17, 19, 72, 176);   // anche, ginocchia, caviglie
-  C.push({ a: 14, b: 15, lo: 0.1 * s * k, hi: d(12, 13) + 1.7 * d(12, 14), k: 0.6 }); sep(16, 17, 0.1); sep(18, 19, 0.07);   // le gambe non si incrociano e non si aprono troppo
-  sep(10, 0, 0.13); sep(11, 0, 0.13); sep(10, 1, 0.13); sep(11, 1, 0.13); sep(8, 1, 0.12); sep(9, 1, 0.12); sep(10, 12, 0.1); sep(11, 13, 0.1);   // braccia fuori dal busto
-  const R = { G, rig, u, x, p, C, N, s, k, step: RD.step, qy: new THREE.Quaternion().setFromAxisAngle(new V(0, 1, 0), u.yaw), rg, sk, acc: 0, calm: 0, sleep: false, last: tNow, age: 0, fa: [new V(0, 0, 1), new V(0, 0, 1)], fl: [new V(0, 0, 1), new V(0, 0, 1)],
-    inv: RD_MASS.map(v => 1 / v), rad: RD_RAD.map(v => v * s * k), dq: rig.bones.map(() => new THREE.Quaternion()), qw: rig.bones.map(() => new THREE.Quaternion()), restPel: null, restCh: null };
+  ang(0, 1, 2, 160, 180); ang(1, 2, 3, 160, 180); rng(12, 7, 0.9, 1.1); rng(13, 6, 0.9, 1.1);   // schiena: piega pochissimo (20 gradi per tratto), si torce poco
+  ang(2, 3, 4, 122, 180); ang(3, 4, 5, 118, 180);   // collo e testa
+  ang(2, 6, 8, 52, 180); ang(2, 7, 9, 52, 180); ang(6, 8, 10, 38, 180); ang(7, 9, 11, 38, 180);   // spalle e gomiti (il braccio non si piega fino a toccarsi)
+  ang(1, 12, 14, 78, 180); ang(1, 13, 15, 78, 180); ang(12, 14, 16, 38, 180); ang(13, 15, 17, 38, 180); ang(14, 16, 18, 82, 172); ang(15, 17, 19, 82, 172);   // anche, ginocchia, caviglie
+  C.push({ a: 14, b: 15, lo: 0, hi: d(12, 13) + 1.5 * d(12, 14), k: 0.7 });   // le gambe non si aprono troppo (che non si attraversino lo fa la collisione tra le parti)
+  // vicinanza lungo lo scheletro (in passi): un punto non urta i segmenti a cui e collegato da vicino
+  const hop = []; for (let i = 0; i < N; i++) { hop.push(new Array(N).fill(99)); hop[i][i] = 0; }
+  for (const c of C) if (c.lo === c.hi) { hop[c.a][c.b] = hop[c.b][c.a] = 1; }
+  for (let kk = 0; kk < N; kk++) for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (hop[i][kk] + hop[kk][j] < hop[i][j]) hop[i][j] = hop[i][kk] + hop[kk][j];
+  const skip = new Uint8Array(RD_SEG.length * N); RD_SEG.forEach(([a, b], si) => { for (let i = 0; i < N; i++) if (hop[i][a] <= 1 || hop[i][b] <= 1) skip[si * N + i] = 1; });
+  const R = { G, rig, u, x, p, C, N, s, k, skip, step: RD.step, qy: new THREE.Quaternion().setFromAxisAngle(new V(0, 1, 0), u.yaw), rg, sk, acc: 0, calm: 0, sleep: false, last: tNow, age: 0, slideK: 0.35, radK: 0.55, hit: new Uint8Array(N), fa: [new V(0, 0, 1), new V(0, 0, 1)], fl: [new V(0, 0, 1), new V(0, 0, 1)],
+    inv: RD_MASS.map(v => 1 / v), rad: null, dq: rig.bones.map(() => new THREE.Quaternion()), qw: rig.bones.map(() => new THREE.Quaternion()), restPel: null, restCh: null };
+  {   // raggi dei punti ricavati dalle misure di QUESTO scheletro (larghezza delle spalle, lunghezza delle ossa): ogni mostro ha le sue proporzioni
+    const sh = d(6, 7), lA = (d(6, 8) + d(7, 9)) / 2, lF = (d(8, 10) + d(9, 11)) / 2, lT = (d(12, 14) + d(13, 15)) / 2, lS = (d(14, 16) + d(15, 17)) / 2, lP = (d(16, 18) + d(17, 19)) / 2, lH = d(3, 4) + d(4, 5), mx = (a2, b2) => Math.max(a2, b2);
+    const r = [0.34 * sh, 0.32 * sh, 0.32 * sh, 0.12 * sh, mx(0.38 * lH, 0.05), 0.3 * mx(0.38 * lH, 0.05), 0.2 * sh, 0.2 * sh, 0.26 * lA, 0.26 * lA, 0.2 * lF, 0.2 * lF, 0.3 * lT, 0.3 * lT, 0.22 * lT, 0.22 * lT, 0.2 * lS, 0.2 * lS, mx(0.3 * lP, 0.03), mx(0.3 * lP, 0.03)];
+    R.rad = r.map(v => mx(v, 0.03));
+  }
   R.restPel = R.qy.clone().multiply(rig.qPel).invert(); R.restCh = R.qy.clone().multiply(rig.qCh).invert(); R.rw = rig.bones.map(b => R.qy.clone().multiply(b.W));
+  rdFrames(R); rdSolve(R, 12); p.set(x);   // le parti che nella posa di morte si toccano gia si staccano subito, senza dare velocita al corpo
   // spinta iniziale: dal giocatore verso il mostro (piu forte da vicino) piu la corsa del mostro; piu su testa e busto che sui piedi
-  const dx = e.x - player.x, dz = e.y - player.y, dl = Math.hypot(dx, dz) || 1, kb = Math.max(0.7, Math.min(3.4, 3.6 / (0.7 + dl * 0.6))), dtv = R.step;
-  const hd = u.yaw, run = Math.min(3.5, u.spd || 0) * 0.6, vx = dx / dl * kb + Math.sin(hd) * run, vz = dz / dl * kb + Math.cos(hd) * run, vy = 1.1 + kb * 0.35, sd = (e.x * 12.9 + e.y * 78.2) % 1;
+  const bl = e.blast, sd = (e.x * 12.9 + e.y * 78.2) % 1, dtv = R.step;   // e.blast: l'esplosione (granata, razzo, barile, demone gonfio) che l'ha ucciso: dove e quanto vicino
+  let dx = e.x - (bl ? bl.x : player.x), dz = e.y - (bl ? bl.y : player.y), dl = Math.hypot(dx, dz), vx, vz, vy, kick = RD_KICK, spin = 0.9;
+  if (dl < 0.08) { dx = Math.cos(sd * 6.283); dz = Math.sin(sd * 6.283); dl = 1; }   // proprio sul centro: direzione a caso
+  if (bl) {   // l'onda d'urto lo sbalza via dal centro dello scoppio (piu vicino = piu forte), in volo e poi a terra
+    const vh = 3.0 + 4.2 * bl.p; vx = dx / dl * vh; vz = dz / dl * vh; vy = 1.8 + 1.6 * bl.p; kick = RD_KICKB; spin = 1.6; R.slideK = 1;
+  } else {   // colpo di arma: dal giocatore verso il mostro (piu forte da vicino) piu la corsa del mostro
+    const kb = Math.max(0.7, Math.min(3.4, 3.6 / (0.7 + dl * 0.6))), run = Math.min(3.5, u.spd || 0) * 0.6;
+    vx = dx / dl * kb + Math.sin(u.yaw) * run; vz = dz / dl * kb + Math.cos(u.yaw) * run; vy = 1.1 + kb * 0.35;
+  }
   for (let i = 0; i < N; i++) {
-    const g2 = RD_KICK[i], side = (i % 2 ? 1 : -1) * (sd - 0.5) * 0.9;
-    p[i * 3] = x[i * 3] - (vx + side * dz / dl) * g2 * dtv; p[i * 3 + 1] = x[i * 3 + 1] - vy * g2 * dtv * (i > 11 ? 0.7 : 1); p[i * 3 + 2] = x[i * 3 + 2] - (vz - side * dx / dl) * g2 * dtv;
+    const g2 = kick[i], side = (i % 2 ? 1 : -1) * (sd - 0.5) * spin;
+    p[i * 3] = x[i * 3] - (vx + side * dz / dl) * g2 * dtv; p[i * 3 + 1] = x[i * 3 + 1] - vy * g2 * dtv * (i > 11 ? 0.8 : 1); p[i * 3 + 2] = x[i * 3 + 2] - (vz - side * dx / dl) * g2 * dtv;
   }
   for (const o of u.all) o.frustumCulled = false;   // il corpo puo finire lontano dall'origine del modello
   rdFrames(R);
@@ -3655,6 +3674,21 @@ function rdSolve(R, it) {
       const ox = x[kk] - (x[a] + lx * t), oy = x[kk + 1] - (x[a + 1] + ly * t), oz = x[kk + 2] - (x[a + 2] + lz * t), sv = (ox * f.x + oy * f.y + oz * f.z) * sg;
       if (sv < 0) { const q = 0.85 * sv * sg; x[kk] -= f.x * q; x[kk + 1] -= f.y * q; x[kk + 2] -= f.z * q; }
     }
+    // le parti del corpo non si attraversano: ogni punto contro i segmenti che non gli sono vicini (braccia dentro il busto, gambe una dentro l'altra...)
+    for (let si = 0; si < RD_SEG.length; si++) {
+      const sa = RD_SEG[si][0] * 3, sb = RD_SEG[si][1] * 3, ex = x[sb] - x[sa], ey = x[sb + 1] - x[sa + 1], ez = x[sb + 2] - x[sa + 2], e2 = ex * ex + ey * ey + ez * ez || 1e-9, rs = (rad[RD_SEG[si][0]] + rad[RD_SEG[si][1]]) * 0.45 * R.radK;
+      for (let i = 0; i < R.N; i++) {
+        if (R.skip[si * R.N + i]) continue;
+        const o = i * 3; let t = ((x[o] - x[sa]) * ex + (x[o + 1] - x[sa + 1]) * ey + (x[o + 2] - x[sa + 2]) * ez) / e2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const cx = x[sa] + ex * t, cy = x[sa + 1] + ey * t, cz = x[sa + 2] + ez * t, dx = x[o] - cx, dy = x[o + 1] - cy, dz = x[o + 2] - cz, md = rad[i] * 0.9 * R.radK + rs, dd = dx * dx + dy * dy + dz * dz;
+        if (dd >= md * md) continue;
+        const d = Math.sqrt(dd) || 1e-6, pen = (md - d) * 0.6, nx = dx / d, ny = dy / d, nz = dz / d, wa = 1 - t, wb = t, ia = R.inv[RD_SEG[si][0]], ib = R.inv[RD_SEG[si][1]], ip = R.inv[i], lam = pen / (ip + wa * wa * ia + wb * wb * ib);   // spinta ripartita per massa: il polso leggero si sposta, il busto pesante quasi no
+        x[o] += nx * lam * ip; x[o + 1] += ny * lam * ip; x[o + 2] += nz * lam * ip; x[sa] -= nx * lam * wa * ia; x[sa + 1] -= ny * lam * wa * ia; x[sa + 2] -= nz * lam * wa * ia; x[sb] -= nx * lam * wb * ib; x[sb + 1] -= ny * lam * wb * ib; x[sb + 2] -= nz * lam * wb * ib;
+        const kj = R.age < 0.9 ? 0.03 : 0.6, den = ip + wa * wa * ia + wb * wb * ib, P = R.p;   // al contatto si toglie una parte della velocita RELATIVA tra punto e segmento (non quella comune: il corpo cade e vola normalmente, ma non vibra)
+        const jx = ((x[o] - P[o]) - (wa * (x[sa] - P[sa]) + wb * (x[sb] - P[sb]))) * kj / den, jy = ((x[o + 1] - P[o + 1]) - (wa * (x[sa + 1] - P[sa + 1]) + wb * (x[sb + 1] - P[sb + 1]))) * kj / den, jz = ((x[o + 2] - P[o + 2]) - (wa * (x[sa + 2] - P[sa + 2]) + wb * (x[sb + 2] - P[sb + 2]))) * kj / den;
+        P[o] += jx * ip; P[o + 1] += jy * ip; P[o + 2] += jz * ip; P[sa] -= jx * wa * ia; P[sa + 1] -= jy * wa * ia; P[sa + 2] -= jz * wa * ia; P[sb] -= jx * wb * ib; P[sb + 1] -= jy * wb * ib; P[sb + 2] -= jz * wb * ib;
+      }
+    }
     // pavimento (anche sui gradini), soffitto, muri e oggetti solidi
     for (let i = 0; i < R.N; i++) {
       const o = i * 3, r = rad[i], px = x[o], pz = x[o + 2], cx = Math.floor(px), cz = Math.floor(pz), fl = world1H(px, pz) + r, ce = ((typeof W1 !== 'undefined' && W1.C && W1.C[cz * N + cx] > 0.5) ? W1.C[cz * N + cx] : 1.05) - r * 0.5;
@@ -3669,7 +3703,7 @@ function rdStep(R, it) {
   const x = R.x, p = R.p, N = R.N, g = RD.g * R.step * R.step; if (!R.hit) R.hit = new Uint8Array(N);
   let mv = 0;
   for (let i = 0; i < N; i++) {   // integrazione di Verlet con un po' di smorzamento
-    const o = i * 3, damp = R.hit[i] ? 0.72 : 0.994;   // a terra: attrito forte
+    const o = i * 3, damp = R.hit[i] ? 0.72 + 0.2 * R.slideK * Math.max(0, 1 - R.age / 1.5) : 0.994;   // a terra: attrito forte, ma dopo uno scoppio il corpo scivola ancora per un po'   // a terra: attrito forte
     const vx = (x[o] - p[o]) * damp, vy = (x[o + 1] - p[o + 1]) * (R.hit[i] ? 0.8 : 0.998), vz = (x[o + 2] - p[o + 2]) * damp;
     p[o] = x[o]; p[o + 1] = x[o + 1]; p[o + 2] = x[o + 2]; x[o] += vx; x[o + 1] += vy - g; x[o + 2] += vz;
   }
@@ -3678,13 +3712,13 @@ function rdStep(R, it) {
     const o = i * 3; if (R.hit[i]) { const vy = x[o + 1] - p[o + 1]; p[o + 1] = vy < -0.012 ? x[o + 1] + vy * 0.22 : x[o + 1]; }
     mv += Math.abs(x[o] - p[o]) + Math.abs(x[o + 1] - p[o + 1]) + Math.abs(x[o + 2] - p[o + 2]);
   }
-  R.age += R.step; R.calm = mv / N < 0.0006 ? R.calm + 1 : 0;
-  if (R.calm > 40 || R.age > 7) { R.sleep = true; for (let i = 0; i < x.length; i++) p[i] = x[i]; rdSolve(R, 30); }   // a riposo: ultima rilassata dei vincoli (le ossa tornano lunghe come devono e i piedi non affondano)
+  R.age += R.step; R.radK = Math.min(1, 0.55 + 0.45 * R.age / 0.4); R.calm = mv / N < 0.0013 ? R.calm + 1 : 0;
+  if (R.calm > 36 || R.age > 5.5) { R.sleep = true; for (let i = 0; i < x.length; i++) p[i] = x[i]; rdSolve(R, 30); }   // a riposo: ultima rilassata dei vincoli (le ossa tornano lunghe come devono e i piedi non affondano)
   rdFrames(R);
 }
 function rdUpdate(R, dt) {   // un fotogramma di ragdoll (a passi fissi di 1/60 s)
   R.last = tNow; if (R.sleep) return;
-  R.acc = Math.min(R.acc + dt, 0.1); const it = RD.act.length > 6 ? 4 : 6; let n = 0;
+  R.acc = Math.min(R.acc + dt, 0.1); const it = RD.act.length > 6 ? 5 : 8; let n = 0;
   while (R.acc >= R.step && n < 4) { R.acc -= R.step; rdStep(R, it); n++; if (R.sleep) break; }
   if (n) rdPose(R);
 }

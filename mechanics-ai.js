@@ -63,6 +63,8 @@ function fireWeapon(pw) {
   if (ammo[cur] <= 0 && cur !== 0) { say('MUNIZIONI FINITE'); cur = 0; }
 }
 
+// Un'esplosione ha appena ucciso questo mostro: ricorda dove e quanto vicino (serve al ragdoll per sbalzare il corpo lontano dal punto dello scoppio)
+function blastDeath(e, x, y, d, rad) { if (!e.alive) e.blast = { x, y, p: Math.max(0.35, 1 - 0.65 * d / rad) }; }
 function damageEnemy(e, d, silent) {
   if (!e.alive) return;
   e.hp -= d; if (!silent) sfxAt('hit_flesh', e.x, e.y, 14, 0.8, false);
@@ -109,7 +111,7 @@ function wallMark(px, py, dx, dy, z, type, maxD, size) {
 function splashAt(x, y, dmg, rad, marked) {
   explosions.push({ x, y, timer: 0, maxTime: 0.35, big: true });
   sfxAt('explosion', x, y, 22, 1.0);
-  for (const e of enemies) { const d = Math.hypot(x - e.x, y - e.y); if (e.alive && d < rad) damageEnemy(e, dmg * (1 - (d / rad) * 0.6)); }
+  for (const e of enemies) { const d = Math.hypot(x - e.x, y - e.y); if (e.alive && d < rad) { damageEnemy(e, dmg * (1 - (d / rad) * 0.6)); blastDeath(e, x, y, d, rad); } }
   const dp = Math.hypot(x - player.x, y - player.y);
   if (dp < rad) hurt(dmg * 0.3 * (1 - dp / rad));
   for (const q of props.slice()) if (Math.hypot(q.x - x, q.y - y) < rad) hurtProp(q, dmg);
@@ -164,7 +166,7 @@ function barrelBlast(q) {
   const x = q.x, y = q.y, dp = blastFx(x, y);
   for (const e of enemies) {
     const d = Math.hypot(x - e.x, y - e.y);
-    if (e.alive && d < BLAST_R && (d < 1.2 || los(x, y, e.x, e.y))) damageEnemy(e, BLAST_D * (1 - (d / BLAST_R) * 0.6));
+    if (e.alive && d < BLAST_R && (d < 1.2 || los(x, y, e.x, e.y))) { damageEnemy(e, BLAST_D * (1 - (d / BLAST_R) * 0.6)); blastDeath(e, x, y, d, BLAST_R); }
   }
   if (dp < BLAST_R && (dp < 1.2 || los(x, y, player.x, player.y))) hurt(BLAST_D * 0.3 * (1 - dp / BLAST_R));
   for (const o of props.slice()) {   // neighbours: other barrels go off a moment later (chain reaction), the rest breaks
@@ -177,7 +179,7 @@ function barrelBlast(q) {
 // Grenade: the very same explosion as the barrels (animation, shake, flash, flames on the floor); the damage keeps the grenade's own range
 function grenadeBlast(x, y, dmg, rad, wallHit) {
   const dp = blastFx(x, y, wallHit);   // a wall hit has already left its mark
-  for (const e of enemies) { const d = Math.hypot(x - e.x, y - e.y); if (e.alive && d < rad) damageEnemy(e, dmg * (1 - (d / rad) * 0.6)); }
+  for (const e of enemies) { const d = Math.hypot(x - e.x, y - e.y); if (e.alive && d < rad) { damageEnemy(e, dmg * (1 - (d / rad) * 0.6)); blastDeath(e, x, y, d, rad); } }
   if (dp < rad) hurt(dmg * 0.3 * (1 - dp / rad));
   for (const q of props.slice()) if (Math.hypot(q.x - x, q.y - y) < rad) hurtProp(q, dmg);
 }
@@ -420,7 +422,7 @@ function bloatBurst(e) {   // il demone gonfio scoppia: ondata tossica che feris
   const R = 2.8; ringFx(e.x, e.y, R, 'R'); sfxAt('explosion', e.x, e.y, 20, 0.9);
   const d = dstP(e); if (d < R) hurt(8 + 22 * (1 - d / R));
   if (d < 9) { shake.a = Math.max(shake.t > 0 ? shake.a : 0, 9); shake.t = shake.max = 0.4; }
-  for (const q of enemies) { if (q === e || !q.alive || TYPES[q.type].boss) continue; const dq = Math.hypot(q.x - e.x, q.y - e.y); if (dq < R) damageEnemy(q, 45 * (1 - 0.6 * dq / R), true); }
+  for (const q of enemies) { if (q === e || !q.alive || TYPES[q.type].boss) continue; const dq = Math.hypot(q.x - e.x, q.y - e.y); if (dq < R) { damageEnemy(q, 45 * (1 - 0.6 * dq / R), true); blastDeath(q, e.x, e.y, dq, R); } }
 }
 function shootFoe(e, f) {   // the attack of a monster against its rival: same shots it would throw at the player
   const dx = f.x - e.x, dy = f.y - e.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;

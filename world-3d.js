@@ -1372,7 +1372,11 @@ function crpFlat(Z, M, p, rx, rz, col, seg, ry) {   // pozza o macchia appoggiat
 // ---------------------------------------------------------------------------------------------------------------------
 // Parti del corpo
 // ---------------------------------------------------------------------------------------------------------------------
-function crpSkull(Z, c, up, face, o) {   // teschio (o testa): cranio, mascella, orbite, naso, denti, capelli
+function crpSkull(Z, c, up, face, o) {   // teschio (o testa): costruita con qualita Z.q * Z.hq (la testa e la parte che si guarda da vicino: almeno il triplo dei triangoli del resto)
+  const q0 = Z.q; if (Z.hq && q0 > 1) Z.q = q0 * Z.hq;
+  try { crpSkullBody(Z, c, up, face, o); } finally { Z.q = q0; }
+}
+function crpSkullBody(Z, c, up, face, o) {   // teschio (o testa): cranio, mascella, orbite, naso, denti, capelli
   const R = Z.R, [u, v, w] = crpFrame(up, face), ax = [u, v, w], at = (x, y, z) => crpAdd(c, crpAdd(crpAdd(crpMul(u, x), crpMul(v, y)), crpMul(w, z)));
   const bone = o.bone, skin = o.skin || bone, dark = [0.02, 0.015, 0.012], sk = o.fleshy ? skin : bone, sc = o.scale || 1;
   crpEll(Z, Z.M, c, [0.078 * sc, 0.094 * sc, 0.1 * sc], sk, 8, ax);
@@ -1765,7 +1769,7 @@ function crpFleshHeadHD(Z, at, ax, sc, o) {   // testa viva o morta: orecchie, s
   crpEll(Z, Z.M, at(0, -0.052 * sc, 0.112 * sc), [0.007 * sc, 0.01 * sc, 0.007 * sc], crpShade(skin, 1.1), 4, ax);   // punta del naso
   if ((o.jaw || 0) > 0.18) { crpTeethHD(Z, at, ax, sc, [0.8, 0.74, 0.58], o.jaw); if (o.jaw > 0.4) crpTube(Z, Z.M, [at(0, -0.098 * sc - o.jaw * 0.03 * sc, 0.03 * sc), at(0, -0.1 * sc - o.jaw * 0.034 * sc, 0.07 * sc), at(0, -0.104 * sc - o.jaw * 0.04 * sc, 0.1 * sc)], 0.014 * sc, 0.011 * sc, [0.45, 0.2, 0.22], 3); }   // denti e lingua
   if (o.hair) {   // capelli a ciocche sul cranio
-    const N = o.long ? 30 : 40;
+    const N = Math.round((o.long ? 30 : 40) * (Z.hq || 1));   // piu ciocche quando la testa e in alta definizione
     for (let i = 0; i < N; i++) {
       const th = R2() * 6.283, ph = (0.12 + R2() * 0.5) * Math.PI, sn = Math.sin(ph), n = [sn * Math.cos(th), Math.cos(ph) * 0.9, sn * Math.sin(th)];
       if (n[2] > 0.25 && ph > 1.0) continue;
@@ -1839,30 +1843,52 @@ function crpTopUp(Z, X, target) {   // garantisce il dettaglio minimo: ragnatele
 // Gestore: i cadaveri sono tanti (uno sotto ogni scritta e simbolo) e ciascuno ha oltre 10.000 triangoli, quindi nascono solo quando ci si
 // avvicina (entro 10 celle: oltre, la nebbia del piano li nasconde) e spariscono quando ci si allontana (oltre 13). Uno per fotogramma al massimo.
 // ---------------------------------------------------------------------------------------------------------------------
-const CRP_MAKE = 10 * 10, CRP_KEEP = 13 * 13;
+const CRP_MAKE = 10 * 10, CRP_KEEP = 13 * 13, CRP_HEADQ = 1.9;   // CRP_HEADQ: la testa nasce con qualita x1,9 (= piu del triplo dei triangoli)
+// Tre livelli di dettaglio in base alla distanza: 1 = LONTANO (oltre 8 celle) corpo semplice (~800 triangoli); 2 = MEDIO (da 8 a 5 celle) corpo completo come prima;
+// 3 = VICINO (entro 5 celle) corpo completo con la testa ad altissima definizione (oltre il triplo dei triangoli). Un corpo gia nato passa da un livello all'altro
+// quando ci si avvicina o ci si allontana (soglie di salita 8 e 5 celle, di discesa 9 e 6: niente scatti avanti e indietro).
+function crpWant(dd, cur) {
+  let l = cur || 1;
+  if (l === 1 && dd < 64) l = 2; else if (l >= 2 && dd > 81) l = 1;
+  if (l === 2 && dd < 25) l = 3; else if (l === 3 && dd > 36) l = 2;
+  return l;
+}
+function crpDrop(d) { const g = HW.crpLive && HW.crpLive.get(d); if (!g) return; if (g.parent) g.parent.remove(g); for (const m of g.children) m.geometry.dispose(); HW.crpLive.delete(d); }
 function crpClear() { if (HW.crpLive) { for (const g of HW.crpLive.values()) { if (g.parent) g.parent.remove(g); for (const m of g.children) m.geometry.dispose(); } HW.crpLive.clear(); } }
-function crpSpawn(d) {
+function crpSpawn(d, lod) {
+  lod = lod || 3; crpDrop(d);
   if (!HW.cdm) {
     HW.cdm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.05, side: THREE.DoubleSide });
     HW.cwm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.2, metalness: 0.0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });   // sangue e carne viva: lucidi, e ben appoggiati al pavimento
   }
   const M = { p: [], c: [], i: [] }, W = { p: [], c: [], i: [] }, g = new THREE.Group();
-  crpBody({ M, W, T: d.T, H0: d.H0, a0: d.a0, fl: d.fl, R: hwRng(d.seed), R2: hwRng(d.seed ^ 0x5bd1e995), q: 2, minTris: 10800 }, d.kind, d.pose);
+  crpBody({ M, W, T: d.T, H0: d.H0, a0: d.a0, fl: d.fl, R: hwRng(d.seed), R2: hwRng(d.seed ^ 0x5bd1e995), q: lod > 1 ? 2 : 1, hq: lod > 2 ? CRP_HEADQ : 1, minTris: 10800 }, d.kind, d.pose);
   for (const [m, mat] of [[M, HW.cdm], [W, HW.cwm]]) {
     if (!m.i.length) continue;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(m.p, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(m.c, 3)); geo.setIndex(m.i); geo.computeVertexNormals();
     g.add(new THREE.Mesh(geo, mat));
   }
+  g.userData.lod = lod;
   HW.cg.add(g); HW.crpLive.set(d, g);
 }
 function t3Corpses(px, py) {
   const defs = HW.crp; if (!defs || !HW.cg) return;
   const live = HW.crpLive || (HW.crpLive = new Map());
-  for (const [d, g] of live) { const dx = d.wx - px, dy = d.wy - py; if (dx * dx + dy * dy > CRP_KEEP) { HW.cg.remove(g); for (const m of g.children) m.geometry.dispose(); live.delete(d); } }
+  let up = null, upD = 1e9, upL = 0, down = null, downL = 0;
+  for (const [d, g] of live) {
+    const dx = d.wx - px, dy = d.wy - py, dd = dx * dx + dy * dy;
+    if (dd > CRP_KEEP) { crpDrop(d); continue; }
+    const w = crpWant(dd, g.userData.lod);
+    if (w > g.userData.lod && dd < upD) { upD = dd; up = d; upL = w; }   // da migliorare: il piu vicino
+    else if (w < g.userData.lod) { down = d; downL = w; }                // da alleggerire: si e allontanato
+  }
   let best = null, bd = CRP_MAKE;
   for (const d of defs) { if (live.has(d)) continue; const dx = d.wx - px, dy = d.wy - py, dd = dx * dx + dy * dy; if (dd < bd) { bd = dd; best = d; } }
-  if (best) crpSpawn(best);
+  // una sola costruzione per fotogramma: prima quello piu vicino (nuovo o da migliorare), poi, se non c'e altro, un corpo da alleggerire
+  if (best && (!up || bd < upD)) crpSpawn(best, crpWant(bd, 0));
+  else if (up) crpSpawn(up, upL);
+  else if (down) crpSpawn(down, downL);
 }
 
 // Metto tutto insieme per l'intero piano; il risultato resta in cache finche non si cambia piano (le ricostruzioni della porta lo riusano).
@@ -3183,6 +3209,38 @@ function t3Anim(m, e, mv, d2) {
 // (DEMON_MODEL_B64). Le pose si calcolano a codice: ogni osso ruota negli assi del mondo "a riposo" (X laterale, Y su, Z avanti),
 // quindi le molle e gli angoli di t3Anim valgono anche qui. Se il modello non si carica, il gioco usa il vecchio demone procedurale.
 // =====================================================================================================================
+// Versioni semplificate del demone (livelli di dettaglio). Si raggruppano i vertici vicini (stessa cella 3D e stessa zona di texture) e se ne tiene uno per gruppo,
+// il piu vicino al centro del gruppo: conserva i suoi pesi sulle ossa, la normale e le coordinate texture, quindi si anima e si illumina come l'originale.
+function t3GlbDecimate(src, cell, uvc) {
+  const A = src.attributes, P = A.position.array, NO = A.normal.array, UV = A.uv.array, SI = A.skinIndex.array, SW = A.skinWeight.array, I = src.index.array, nv = P.length / 3;
+  const cl = new Map(), cid = new Int32Array(nv), sum = [];
+  for (let i = 0; i < nv; i++) {
+    const k = Math.floor(P[i * 3] / cell) + ',' + Math.floor(P[i * 3 + 1] / cell) + ',' + Math.floor(P[i * 3 + 2] / cell) + ',' + Math.floor(UV[i * 2] / uvc) + ',' + Math.floor(UV[i * 2 + 1] / uvc);
+    let c = cl.get(k); if (c === undefined) { c = sum.length; cl.set(k, c); sum.push([0, 0, 0, 0]); }
+    cid[i] = c; const q = sum[c]; q[0] += P[i * 3]; q[1] += P[i * 3 + 1]; q[2] += P[i * 3 + 2]; q[3]++;
+  }
+  const best = new Int32Array(sum.length).fill(-1), bd = new Float64Array(sum.length).fill(1e9);
+  for (let i = 0; i < nv; i++) {
+    const c = cid[i], q = sum[c], dx = P[i * 3] - q[0] / q[3], dy = P[i * 3 + 1] - q[1] / q[3], dz = P[i * 3 + 2] - q[2] / q[3], d = dx * dx + dy * dy + dz * dz;
+    if (d < bd[c]) { bd[c] = d; best[c] = i; }
+  }
+  const idx = [];
+  for (let t = 0; t < I.length; t += 3) { const a = cid[I[t]], b = cid[I[t + 1]], c = cid[I[t + 2]]; if (a !== b && b !== c && a !== c) idx.push(a, b, c); }
+  const map = new Int32Array(sum.length).fill(-1), order = []; let cnt = 0;
+  for (const c of idx) if (map[c] < 0) { map[c] = cnt++; order.push(c); }
+  const pos = new Float32Array(cnt * 3), nor = new Float32Array(cnt * 3), uv = new Float32Array(cnt * 2), si = new Uint16Array(cnt * 4), sw = new Float32Array(cnt * 4);
+  for (let j = 0; j < cnt; j++) {
+    const v = best[order[j]];
+    for (let k = 0; k < 3; k++) { pos[j * 3 + k] = P[v * 3 + k]; nor[j * 3 + k] = NO[v * 3 + k]; }
+    uv[j * 2] = UV[v * 2]; uv[j * 2 + 1] = UV[v * 2 + 1];
+    for (let k = 0; k < 4; k++) { si[j * 4 + k] = SI[v * 4 + k]; sw[j * 4 + k] = SW[v * 4 + k]; }
+  }
+  const ni = new Uint16Array(idx.length); for (let k = 0; k < idx.length; k++) ni[k] = map[idx[k]];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); g.setIndex(new THREE.BufferAttribute(ni, 1));
+  return g;
+}
 function t3GlbLoad() {
   if (T3.glb) return T3.glb;
   const G = T3.glb = { ok: false };
@@ -3217,6 +3275,7 @@ function t3GlbLoad() {
     const qhc = G.W[I.Head].clone().conjugate(); G.qh = qhc; G.hfw = new THREE.Vector3(0, 0, 1).applyQuaternion(qhc); G.hup = new THREE.Vector3(0, 1, 0).applyQuaternion(qhc);
     const basis = (xv, yv) => { const Y = new THREE.Vector3().fromArray(yv).normalize(), X = new THREE.Vector3().fromArray(xv); X.addScaledVector(Y, -X.dot(Y)).normalize(); const Z = new THREE.Vector3().crossVectors(X, Y); return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z)); };
     G.wq = { melee: basis([0.94, 0, 0.35], [-0.35, 0, 0.94]), gun: basis([0, 1, 0], [1, 0, 0]) };   // orientazione dell'arma nel pugno (assi del mondo a riposo)
+    try { G.lod = [geo, t3GlbDecimate(geo, 0.03, 0.05), t3GlbDecimate(geo, 0.06, 0.09)]; } catch (e2) { G.lod = [geo]; console.error('Livelli di dettaglio del demone non disponibili:', e2); }   // 0 = completo (12.626 triangoli), 1 = circa la meta, 2 = circa un quinto
     G.ok = true;
   } catch (err) { G.ok = false; G.err = err; console.error('Modello 3D del demone non caricato:', err); }
   return G;
@@ -3270,6 +3329,38 @@ function t3WPose(u, p) {   // applica la posa p a tutto lo scheletro (indice 0 =
   sk[0].position.set(G.hips[0] + (p.hx0 || 0), G.hips[1] + dy + p.hy0, G.hips[2]);
 }
 
+// occhi: sfera con pupilla a fessura + alone additivo (si vedono nel buio da lontano); restano accesi anche quando il corpo e nascosto dalla distanza
+function t3WAddEyes(G, M, hb, v, eyes, eyeGeo) {
+  const yAx = new THREE.Vector3(0, 1, 0);
+  const addEye = (pos, d, by, s) => {
+    const eye = new THREE.Mesh(eyeGeo, M.eye); eye.position.copy(pos); eye.scale.set(by, by, by * 0.85); eye.userData.by = by; eye.quaternion.copy(G.qh).multiply(new THREE.Quaternion().setFromAxisAngle(yAx, -s * 0.2)); hb.add(eye);
+    const gl = new THREE.Sprite(M.glow); gl.position.copy(pos).addScaledVector(G.hfw, d); hb.add(gl); eyes.push([eye, gl]);
+  };
+  addEye(new THREE.Vector3().fromArray(G.meta.eyes[0]), 0.014, 0.03, 1); addEye(new THREE.Vector3().fromArray(G.meta.eyes[1]), 0.014, 0.03, -1);
+  if (v === 2) addEye(new THREE.Vector3().fromArray(G.meta.eyes[0]).add(new THREE.Vector3().fromArray(G.meta.eyes[1])).multiplyScalar(0.5).addScaledVector(G.hup, 0.055), 0.014, 0.034, 0);   // terzo occhio dell'astuto
+}
+// Demone lontano (oltre 15 celle): solo gli occhi, senza ossa ne mesh. Si vede soltanto il suo sguardo nel buio, come prima, ma non pesa sul processore (un demone
+// intero sono 38 ossa, uno scheletro, una mesh e l'arma). Quando ci si avvicina t3Sync lo sostituisce con il modello vero e lo stato passa al nuovo.
+const T3W_FULL = 15 * 15, T3W_UP = [7.5 * 7.5, 10.5 * 10.5], T3W_DN = [6.5 * 6.5, 9.5 * 9.5];   // T3W_UP/DN: soglie (al quadrato) per passare al livello piu semplice / piu ricco, con isteresi
+function t3WHeadRef(G) {   // dove sta la testa nella posa iniziale (uguale per tutte le varianti): si ricava una volta sola da un demone di prova
+  if (G.hr) return G.hr;
+  const proto = t3MobW({ x: 0, y: 0, type: 'demon', v: 0, hp: 1, hs: 1 }, true), rg = proto.children[0], hb = proto.userData.sk[G.I.Head];
+  proto.updateMatrixWorld(true);
+  const mm = new THREE.Matrix4().multiplyMatrices(new THREE.Matrix4().copy(rg.matrixWorld).invert(), hb.matrixWorld), pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc3 = new THREE.Vector3();
+  mm.decompose(pos, q, sc3);
+  return (G.hr = { pos, q });
+}
+function t3MobWLite(e) {
+  const G = t3GlbLoad(); if (!G.ok) throw (G.err || new Error('modello del demone non disponibile'));
+  const gc = T3.gc = T3.gc || {}, GG = (k, f) => gc[k] || (gc[k] = f());
+  const T = TYPES[e.type] || TYPES.demon, vr = VARS.demon[e.v | 0] || VARS.demon[0], mo = vr[2] || {}, v = e.v | 0, sc = T.sc * (e.hs || 1), headS = mo.headS || 1, M = t3WMats(v);
+  const hr = t3WHeadRef(G), g = new THREE.Group(), rg = new THREE.Group(), hb = new THREE.Object3D(), eyes = [];
+  g.add(rg); rg.scale.x = mo.ws || 1; rg.add(hb); hb.position.copy(hr.pos); hb.quaternion.copy(hr.q); hb.scale.setScalar(headS);
+  t3WAddEyes(G, M, hb, v, eyes, GG('eye', () => new THREE.SphereGeometry(0.5, 16, 12)));
+  g.rotation.order = 'YXZ'; g.scale.setScalar(sc);
+  g.userData = { glb: true, proxy: true, mo, gun: false, sk: null, skel: null, pp: t3WDefPose(), eyes, det: [], all: [], s: {}, px: e.x, py: e.y, ph: 0, hd: 0, yaw: null, yawRate: 0, spd: 0, spdPrev: 0, stepIdx: 0, atkT: 0, hp: e.hp, hurt: 0, sc, hsc: headS, seed: (e.x * 7 + e.y * 13) % 6.28, lod: null, close: null, dead: false };
+  return g;
+}
 function t3MobW(e) {
   const G = t3GlbLoad(); if (!G.ok) throw (G.err || new Error('modello del demone non disponibile'));
   const gc = T3.gc = T3.gc || {}, GG = (k, f) => gc[k] || (gc[k] = f());
@@ -3286,14 +3377,8 @@ function t3MobW(e) {
   sk[I.RightArm].scale.setScalar(Math.min(1.2, Math.pow(akL, 0.7) * Math.pow(kwA, 0.3))); sk[I.LeftArm].scale.setScalar(Math.min(1.2, Math.pow(akR, 0.7) * Math.pow(kwR, 0.3)));   // (massimo 1,2: oltre la mano arriva sotto il pavimento)
   const lat = 1 + (kwL - 1) * 0.6; for (const nm of ['LeftUpLeg', 'RightUpLeg']) { const s3 = [1, 1, 1]; s3[G.lat[nm]] = lat; sk[I[nm]].scale.set(s3[0], s3[1], s3[2]); }
   sk[I.Head].scale.setScalar(headS);
-  // occhi: sfera con pupilla a fessura + alone additivo (si vedono nel buio da lontano); restano accesi anche quando il corpo e nascosto dalla distanza
-  const eyeGeo = GG('eye', () => new THREE.SphereGeometry(0.5, 16, 12)), hb = sk[I.Head], yAx = new THREE.Vector3(0, 1, 0);
-  const addEye = (pos, d, by, s) => {
-    const eye = new THREE.Mesh(eyeGeo, M.eye); eye.position.copy(pos); eye.scale.set(by, by, by * 0.85); eye.userData.by = by; eye.quaternion.copy(G.qh).multiply(new THREE.Quaternion().setFromAxisAngle(yAx, -s * 0.2)); hb.add(eye);
-    const gl = new THREE.Sprite(M.glow); gl.position.copy(pos).addScaledVector(G.hfw, d); hb.add(gl); eyes.push([eye, gl]);
-  };
-  addEye(new THREE.Vector3().fromArray(G.meta.eyes[0]), 0.014, 0.03, 1); addEye(new THREE.Vector3().fromArray(G.meta.eyes[1]), 0.014, 0.03, -1);
-  if (v === 2) addEye(new THREE.Vector3().fromArray(G.meta.eyes[0]).add(new THREE.Vector3().fromArray(G.meta.eyes[1])).multiplyScalar(0.5).addScaledVector(G.hup, 0.055), 0.014, 0.034, 0);   // terzo occhio dell'astuto
+  const eyeGeo = GG('eye', () => new THREE.SphereGeometry(0.5, 16, 12));
+  t3WAddEyes(G, M, sk[I.Head], v, eyes, eyeGeo);
   // arma nel pugno sinistro (lato +x, come nel demone procedurale): segue braccio e avambraccio; le armi da fuoco puntano lungo il braccio
   const gun = !!(vr && (vr[0] === 'shotgun' || vr[0] === 'rifle'));
   if (vr && vr[0]) {
@@ -3733,6 +3818,8 @@ function t3AnimW(m, e, mv, d2) {   // stesse molle e stessi tempi di t3Anim, ma 
   };
   if (u.lod !== near) { u.lod = near; u.all.forEach(o => { o.visible = near; }); }   // da lontano restano solo gli occhi
   if (!near) { u.yaw = u.hd; m.rotation.y = u.yaw; u.spd = 0; if (e.alive) eyeFx(false); return; }
+  const LG = T3.glb && T3.glb.lod;   // livelli di dettaglio: completo entro ~7 celle, mezzo fino a ~10, un quinto fino a 13 (oltre restano solo gli occhi)
+  if (LG && LG.length > 1) { let tr = u.tier || 0; while (tr < LG.length - 1 && d2 > T3W_UP[tr]) tr++; while (tr > 0 && d2 < T3W_DN[tr - 1]) tr--; if (tr !== u.tier) { u.tier = tr; for (const o of u.all) if (o.isSkinnedMesh) o.geometry = LG[tr]; } }
   const sp = (n, tg, k, c) => { const s = u.s[n] || (u.s[n] = { x: 0, v: 0 }); s.v += (k * (tg - s.x) - c * s.v) * dt; s.x += s.v * dt; return s.x; };
   const kick = (n, v) => { (u.s[n] || (u.s[n] = { x: 0, v: 0 })).v += v; };
   if (u.yaw === null) u.yaw = u.hd;
@@ -4788,6 +4875,14 @@ function t3Stale(map) { for (const [k, m] of map) if (m.userData.f !== T3.stamp)
 function t3Get(map, key, make) { let m = map.get(key); if (!m) { m = make(); map.set(key, m); T3.root.add(m); } m.userData.f = T3.stamp; return m; }
 
 // ---------- effetti: gli stessi sprite del motore 2D (pushFxSprites), qui come sprite additivi in 3D, piu vere luci ----------
+// Quota dei colpi del giocatore in 3D. Il gioco ragiona su una griglia piatta: un colpo ha solo un'altezza relativa al pavimento (z), e il 3D la sommava al pavimento
+// della cella in cui il colpo si trova. In un avvallamento (o su una piattaforma) la cella davanti e piu alta (o piu bassa) di quella del giocatore, quindi il colpo
+// compariva sopra (o sotto) la canna, spesso fuori dall'inquadratura. Ora nasce alla quota del pavimento del giocatore (zb) e in 5 celle torna a seguire il terreno.
+function t3ProjDz(p) {
+  if (p.zb === undefined || !T3.on) return 0;
+  const k = 1 - Math.min(1, (p.distTraveled || 0) / 5);
+  return k > 0 ? (p.zb - world1H(p.x, p.y)) * k : 0;
+}
 function t3Fx() {
   const L = []; pushFxSprites(L);
   const pool = T3.fxPool || (T3.fxPool = []), texs = T3.fxTex || (T3.fxTex = new Map());
@@ -4804,7 +4899,7 @@ function t3Fx() {
     if (m.blending !== bl) m.blending = bl;
     m.opacity = d.alpha === undefined ? 1 : d.alpha;
     const cy = d.floor !== undefined ? (d.lift || 0) + d.scale * (0.5 - d.floor) : (d.z === undefined ? 0.5 : d.z);
-    sp.position.set(d.x, cy + world1H(d.x, d.y), d.y); sp.scale.set(d.scale, d.scale, 1); sp.visible = true;
+    sp.position.set(d.x, cy + world1H(d.x, d.y) + (d.dz || 0), d.y); sp.scale.set(d.scale, d.scale, 1); sp.visible = true;
   }
   for (let i = n; i < pool.length; i++) pool[i].visible = false;
 }
@@ -4816,10 +4911,11 @@ function t3FxLights() {
   for (const b of blasts) if (b.t < 1.1) add(b.x, b.y, 0.5, [1, 0.55, 0.2], 7 * (1 - b.t / 1.1));
   for (const ex of explosions) add(ex.x, ex.y, 0.5, ex.kind === 'plasma' ? [0.3, 1, 0.5] : [1, 0.6, 0.2], 4 * (1 - ex.timer / ex.maxTime));
   for (const p of projectiles) {
-    if (p.kind === 'plasma') add(p.x, p.y, p.z, [0.3, 1, 0.45], 2.6);
-    else if (p.kind === 'fireball') add(p.x, p.y, p.z, [1, 0.5, 0.15], 3);
-    else if (p.kind === 'flame') add(p.x, p.y, p.z, [1, 0.5, 0.15], 1.6);
-    else if (p.big) add(p.x, p.y, p.z, [1, 0.55, 0.2], 3);
+    const pz = p.z + t3ProjDz(p);
+    if (p.kind === 'plasma') add(p.x, p.y, pz, [0.3, 1, 0.45], 2.6);
+    else if (p.kind === 'fireball') add(p.x, p.y, pz, [1, 0.5, 0.15], 3);
+    else if (p.kind === 'flame') add(p.x, p.y, pz, [1, 0.5, 0.15], 1.6);
+    else if (p.big) add(p.x, p.y, pz, [1, 0.55, 0.2], 3);
   }
   for (const e of eShots) {
     if (e.kind === 'plasma') add(e.x, e.y, 0.45, [0.7, 0.3, 1], 2.4);
@@ -4874,7 +4970,13 @@ function t3Sync() {
   // mostri
   for (const e of enemies) {
     if ((e.x - px) ** 2 + (e.y - py) ** 2 > (T3.mobs.has(e) ? T3R.keep : T3R.make)) continue;   // piano grande: il modello nasce solo quando ci si avvicina (32 celle) e sparisce quando ci si allontana (40)
-    const m = t3Get(T3.mobs, e, () => t3NewMob(e)), u = m.userData, T = TYPES[e.type] || TYPES.demon;
+    const dd0 = (e.x - px) ** 2 + (e.y - py) ** 2;
+    let m = t3Get(T3.mobs, e, () => t3NewMob(e, dd0 > T3W_FULL)), u = m.userData; const T = TYPES[e.type] || TYPES.demon;
+    if (u.proxy && dd0 < T3W_FULL) {   // ci si e avvicinati: il demone che era solo occhi diventa il modello vero (stesso punto, stessa direzione)
+      const nm = t3NewMob(e, false), nu = nm.userData;
+      nu.px = u.px; nu.py = u.py; nu.hd = u.hd; nu.yaw = u.yaw; nu.deadEyes = u.deadEyes; nm.position.copy(m.position); nm.rotation.y = m.rotation.y;
+      T3.root.remove(m); T3.mobs.set(e, nm); T3.root.add(nm); nm.userData.f = T3.stamp; m = nm; u = nu;
+    }
     if (!e.alive && !e.bp) { e.bp = true; try { t3BloodPool(e, u); } catch (err) { if (!T3.blErr) { T3.blErr = 1; console.error('Sangue 3D:', err); } } }   // demone ucciso: pozza di sangue sotto di lui
     const d2 = (e.x - px) ** 2 + (e.y - py) ** 2, dx = e.x - u.px, dy = e.y - u.py, mv = Math.hypot(dx, dy);
     m.visible = d2 < 2025; u.px = e.x; u.py = e.y; if (!m.visible) continue;   // da lontano si vedono solo gli occhi
@@ -4883,7 +4985,7 @@ function t3Sync() {
     if (e.alive && e.foe && e.foe.alive) u.hd = Math.atan2(e.foe.x - e.x, e.foe.y - e.y);   // rissa tra mostri: guarda il rivale (prima si girava verso il giocatore e il corpo si contorceva)
     else if (e.alive && (e.state === 'attack' || e.state === 'summon' || T.boss || e.fc)) u.hd = Math.atan2(px - e.x, py - e.y);
     (u.anim || (u.glb ? t3AnimW : t3Anim))(m, e, mv, d2);   // u.anim: animazione propria del modello (il ghoul 3D del piano 2 usa t3AnimG)
-    if (!e.alive && e.burned && d2 < 400) { try { t3Burn(m, e, u, d2); } catch (err) { if (!T3.blErr) { T3.blErr = 1; console.error('Carbonizzazione 3D:', err); } } }   // morto bruciato: corpo carbonizzato, brace e fumo
+    if (!e.alive && e.burned && d2 < 400 && !u.proxy) { try { t3Burn(m, e, u, d2); } catch (err) { if (!T3.blErr) { T3.blErr = 1; console.error('Carbonizzazione 3D:', err); } } }   // morto bruciato: corpo carbonizzato, brace e fumo
     // barra vita: compare solo dopo il primo colpo
     const show = e.alive && e.hp < e.mhp && d2 < 144, b = t3Get(T3.bars, e, () => { const g = new THREE.Group(), mk = (c, z) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.04), new THREE.MeshBasicMaterial({ color: c, fog: false })); o.position.z = z; g.add(o); return o; }; mk(0x000000, 0); g.userData.fg = mk(0xdd2222, 0.001); return g; });
     b.visible = show; if (show) { const q = Math.max(0, e.hp / e.mhp); b.position.set(e.x, world1H(e.x, e.y) + u.sc * 0.98 + 0.12, e.y); b.quaternion.copy(cam.quaternion); b.userData.fg.scale.x = Math.max(0.001, q); b.userData.fg.position.x = -0.2 * (1 - q); }
@@ -4930,10 +5032,10 @@ function t3Sync() {
 }
 
 // il modello del mostro: il ghoul ha il suo (level2-3d.js); se non si riesce a costruirlo si usa quello del demone
-function t3NewMob(e) {
+function t3NewMob(e, far) {
   if (e.type === 'witch' && typeof t3Witch === 'function') { try { return t3Witch(e); } catch (err) { if (!T3.wiErr) { T3.wiErr = 1; console.error('Strega 3D non disponibile, uso il demone:', err); } } }
   if (e.type === 'ghoul' && typeof t3Ghoul === 'function') { try { return t3Ghoul(e); } catch (err) { if (!T3.ghErr) { T3.ghErr = 1; console.error('Ghoul 3D non disponibile, uso il demone:', err); } } }
-  if (e.type === 'demon') { try { return t3MobW(e); } catch (err) { if (!T3.wErr) { T3.wErr = 1; console.error('Demone 3D (modello GLB) non disponibile, uso quello procedurale:', err); } } }
+  if (e.type === 'demon') { try { return far ? t3MobWLite(e) : t3MobW(e); } catch (err) { if (!T3.wErr) { T3.wErr = 1; console.error('Demone 3D (modello GLB) non disponibile, uso quello procedurale:', err); } } }
   return t3Mob(e);
 }
 

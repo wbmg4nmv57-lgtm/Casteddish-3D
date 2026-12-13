@@ -760,7 +760,7 @@ function updateMagic(dt, raw) {
     b.t = 0.22;
     for (let i = 0; i < 10; i++) {
       const a = b.w * 0.21 + i * (Math.PI * 2 / 10), cs = Math.cos(a), sn = Math.sin(a);
-      projectiles.push({ x: player.x + cs * 0.4, y: player.y + sn * 0.4, dirX: cs, dirY: sn, z: 0.5, vz: 0, speed: 7, distTraveled: 0, dmg: 0, splash: 0, big: false, kind: 'fireball', mark: 'scorch', nf: 1.0, nb: 0 });
+      projectiles.push({ x: player.x + cs * 0.4, y: player.y + sn * 0.4, dirX: cs, dirY: sn, z: 0.5, zb: (typeof W1 !== 'undefined' ? W1.camH : 0), vz: 0, speed: 7, distTraveled: 0, dmg: 0, splash: 0, big: false, kind: 'fireball', mark: 'scorch', nf: 1.0, nb: 0 });
     }
     if (++b.w >= 3) magic.burst = null;
   }

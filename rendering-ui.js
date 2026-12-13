@@ -69,7 +69,7 @@ function pushFxSprites(list) {
   }
   for (const n of nebulas) list.push({ x: n.x, y: n.y, canvas: blobCanvas, scale: n.s * (1.6 - 0.6 * n.life / n.max), z: n.z, emit: true, alpha: Math.max(0, n.life / n.max) * 0.5 });
   for (const p of projectiles) {
-    const dx = p.dirX || 0, dy = p.dirY || 0;
+    const i0 = list.length, dx = p.dirX || 0, dy = p.dirY || 0;
     if (p.kind === 'molotov' || p.kind === 'grenade') {
       list.push({ x: p.x, y: p.y, canvas: p.kind === 'molotov' ? bottleCanvas : grenadeCanvas, scale: 0.2, z: p.z, emit: true });
       list.push({ x: p.x, y: p.y, canvas: shadowCanvas, scale: 0.3, floor: 0.5, emit: true });
@@ -95,6 +95,8 @@ function pushFxSprites(list) {
         for (let k = 1; k <= 4; k++) list.push({ x: p.x - dx * k * 0.5, y: p.y - dy * k * 0.5, canvas: SH.smoke, scale: 0.2 + k * 0.07, z: p.z, emit: true, alpha: 0.4 * (1 - k / 5) });
       } else tail(p.x, p.y, dx, dy, SH.bullet, 0.16, p.z, 3, 0.2, 0.6);
     }
+    const pdz = typeof t3ProjDz === 'function' ? t3ProjDz(p) : 0;   // 3D: il colpo nasce all'altezza della canna anche se il pavimento davanti e a un'altra quota
+    if (pdz) for (let q = i0; q < list.length; q++) { const sp = list[q]; if (sp.z !== undefined && sp.floor === undefined) sp.dz = pdz; }
   }
   for (const b of eShots) {
     const k = b.kind || 'bolt', nm = k === 'throw' ? ['rock', 'barrel', 'crate'][b.obj | 0] : k === 'boulder' ? 'rock' : k;

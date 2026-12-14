@@ -27,7 +27,7 @@ FILE DEL GIOCO (10): index.html, style.css e 8 file JavaScript, caricati in ques
   <canvas id="gameCanvas" class="image-render-pixelated" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;"></canvas>
   <div id="damageOverlay" style="position:absolute;inset:0;pointer-events:none;background:rgba(220,38,38,0);transition:background-color .1s;"></div>
   <div id="hudInfo" style="position:absolute;top:4px;left:50%;transform:translateX(-50%);pointer-events:none;font-size:11px;font-weight:bold;white-space:nowrap;text-shadow:0 1px 2px #000;z-index:20;">
-    <span style="color:#ef4444">CASTEDDISH v6</span> <span id="fpsDisplay" style="color:#9ca3af">FPS: 60</span> &nbsp;
+    <span style="display:none">CASTEDDISH v6</span><span id="fpsDisplay" style="color:#9ca3af">FPS: 60</span> &nbsp;
     <span style="color:#facc15">HP: <span id="hpDisplay" style="color:#fff">100</span>%</span> &nbsp;
     <span style="color:#f87171">KILLS: <span id="killsDisplay" style="color:#fff">0</span></span>
   </div>
@@ -55,6 +55,7 @@ FILE DEL GIOCO (10): index.html, style.css e 8 file JavaScript, caricati in ques
     <span><kbd>G</kbd></span><span>magia di fuoco</span>
     <span><kbd>M</kbd></span><span>mappa a schermo intero</span>
     <span><kbd>H</kbd></span><span>mostra / nascondi questo aiuto</span>
+    <span><kbd>N</kbd></span><span>statistiche per nerd (CPU, GPU, RAM)</span>
     <span><kbd>MOUSE</kbd></span><span>muovi: ruota la visuale</span>
     <span><kbd>CLIC SX</kbd></span><span>spara</span>
     <span><kbd>CLIC DX</kbd></span><span>magia di fuoco</span>
@@ -111,12 +112,14 @@ FILE DEL GIOCO (10): index.html, style.css e 8 file JavaScript, caricati in ques
 <script src="core-environment.js?v=15"></script>
 <script src="mobs.js?v=9"></script>
 <script src="props.js?v=8"></script>
-<script src="audio-controls-weapons.js?v=8"></script>
-<script src="mechanics-ai.js?v=6"></script>
-<script src="world-3d.js?v=33"></script>
+<script src="audio-level1.js?v=1"></script>
+<script src="audio-controls-weapons.js?v=10"></script>
+<script src="mechanics-ai.js?v=7"></script>
+<script src="world-3d.js?v=34"></script>
 <script src="level2-3d.js?v=13"></script>
 <script src="level3-textures.js?v=2"></script>
 <script src="level3-3d.js?v=12"></script>
-<script src="rendering-ui.js?v=10"></script>
+<script src="rendering-ui.js?v=12"></script>
+<script src="nerd-stats.js?v=1"></script>
 </body>
 </html>

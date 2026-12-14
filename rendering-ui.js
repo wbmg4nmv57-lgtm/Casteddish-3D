@@ -557,16 +557,19 @@ function renderMinimap() {
 let lastTime = performance.now(), frameCount = 0, fpsTimer = 0;
 
 function gameLoop(now) {
+  const tA = performance.now();
   const dt = Math.min((now - lastTime) / 1000, 0.1);
   rawDt = lastTime ? Math.min((now - lastTime) / 1000, 0.5) : 0;
   lastTime = now;
   frameCount++; fpsTimer += dt;
   if (fpsTimer >= 1.0) {
-    fpsEl.textContent = `FPS: ${frameCount}` + (typeof t3PerfText === 'function' ? t3PerfText() : '');
+    fpsEl.textContent = `FPS: ${frameCount}`;   // nell'HUD solo gli FPS: il resto (draw, triangoli, risoluzione, CPU, GPU, RAM) e nelle statistiche per nerd
     frameCount = 0; fpsTimer = 0;
   }
   if (gameStarted) { stepMinimap(dt); if (!paused) { update(dt); if (!endShown && (player.hp <= 0 || won)) showEnd(); } }
+  const tB = performance.now();
   render();
+  if (typeof NERD !== 'undefined' && NERD.on) nerdFrame(rawDt, tB - tA, performance.now() - tB);
   if (ed.on) placeHandles();
   requestAnimationFrame(gameLoop);
 }

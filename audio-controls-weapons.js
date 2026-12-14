@@ -327,15 +327,16 @@ const ASSETS = (() => {
 const raw = {}, bufs = {};
 function startAudioLoad() {
   const jobs = [];
+  for (const [name, n] of L1_ASSETS) for (let v = 0; v < n; v++) jobs.push({ name: 'l1_' + name, v });   // suoni del livello 1 (audio-level1.js), nome con prefisso l1_
   for (const [name, n] of ASSETS) for (let v = 0; v < n; v++) jobs.push({ name, v });
   const store = (name, v, x) => { (raw[name] = raw[name] || [])[v] = x; };
   const fallback = (rest) => {
-    const lib = dspLib(SND_SR); let i = 0;
-    const step = () => { if (i >= rest.length) return; const j = rest[i++]; if (!(raw[j.name] && raw[j.name][j.v])) store(j.name, j.v, lib.render(j.name)); setTimeout(step, 30); };
+    const lib = dspLib(SND_SR), lib1 = dspLib1(SND_SR); let i = 0;
+    const step = () => { if (i >= rest.length) return; const j = rest[i++]; if (!(raw[j.name] && raw[j.name][j.v])) store(j.name, j.v, j.name.indexOf('l1_') === 0 ? lib1.render(j.name.slice(3)) : lib.render(j.name)); setTimeout(step, 30); };
     step();
   };
   try {
-    const src = 'const lib = (' + dspLib.toString() + ')(' + SND_SR + '); onmessage = (e) => { const x = lib.render(e.data.name); postMessage({ name: e.data.name, v: e.data.v, x }, [x.buffer]); };';
+    const src = 'const lib = (' + dspLib.toString() + ')(' + SND_SR + '), lib1 = (' + dspLib1.toString() + ')(' + SND_SR + '); onmessage = (e) => { const n = e.data.name, x = n.indexOf("l1_") === 0 ? lib1.render(n.slice(3)) : lib.render(n); postMessage({ name: n, v: e.data.v, x }, [x.buffer]); };';
     const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
     w.onmessage = (e) => store(e.data.name, e.data.v, e.data.x);
     w.onerror = () => fallback(jobs);
@@ -362,6 +363,7 @@ function initAudio() {
   if (audioCtx.state === 'suspended') audioCtx.resume();
 }
 function pickBuf(name) {
+  if (curFloor === 0 && raw['l1_' + name]) name = 'l1_' + name;   // livello 1: i suoni rifatti (audio-level1.js) al posto di quelli originali
   const r = raw[name]; if (!r || !audioCtx) return null;
   const b = bufs[name] || (bufs[name] = []), ready = [];
   for (let i = 0; i < r.length; i++) if (r[i]) ready.push(i);
@@ -407,7 +409,7 @@ const EM = Array.from({ length: 6 }, () => ({ kind: null, src: null, g: null, lp
 function setEmitter(em, c) {
   const now = audioCtx.currentTime;
   if (!c) { if (em.g) em.g.gain.setTargetAtTime(0, now, 0.12); return; }
-  if (em.kind !== c.snd) {
+  if (em.kind !== c.snd || em.fl !== curFloor) {
     const b = pickBuf('loop_' + c.snd); if (!b) return;
     if (em.src) { try { em.src.stop(now + 0.3); } catch (e) { } }
     const src = audioCtx.createBufferSource(); src.buffer = b; src.loop = true;
@@ -416,7 +418,7 @@ function setEmitter(em, c) {
     const pn = audioCtx.createStereoPanner ? audioCtx.createStereoPanner() : null;
     src.connect(lp); lp.connect(g); if (pn) { g.connect(pn); pn.connect(master); } else g.connect(master);
     src.start(0, Math.random() * b.duration);
-    em.src = src; em.g = g; em.lp = lp; em.pn = pn; em.kind = c.snd;
+    em.src = src; em.g = g; em.lp = lp; em.pn = pn; em.kind = c.snd; em.fl = curFloor;
   }
   const d = Math.sqrt(c.d2), R = 7.5, seen = d < 2.5 || los(c.x, c.y, player.x, player.y);
   const vol = (LOUD[c.snd] || 0.4) * Math.pow(Math.max(0, 1 - Math.max(0, d - 0.8) / (R - 0.8)), 2) * (c.v || 1);
@@ -639,6 +641,7 @@ function setupInput() {
       case 'g': castMagic(); break;
       case 'm': toggleMinimap(); break;
       case 'h': case '?': toggleKbHelp(); break;
+      case 'n': if (typeof nerdToggle === 'function') nerdToggle(); break;   // statistiche per nerd
       case 'escape':
         if (mm.goal || wmOpen || document.getElementById('kbHelp').style.display === 'block') { toggleMinimap(false); toggleWeaponMenu(false); toggleKbHelp(false); } else setPaused(true);
         break;

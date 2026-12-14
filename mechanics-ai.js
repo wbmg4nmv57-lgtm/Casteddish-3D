@@ -54,7 +54,7 @@ function fireWeapon(pw) {
     const pr = {
       x: player.x + player.dirX * 0.35, y: player.y + player.dirY * 0.35,
       dirX: player.dirX * cs - player.dirY * sn, dirY: player.dirX * sn + player.dirY * cs,
-      z: 0.5, vz: 0, speed: w.speed, distTraveled: 0, dmg: w.dmg, splash: w.splash || 0, big: cur === 3,
+      z: 0.5, zb: (typeof W1 !== 'undefined' ? W1.camH : 0), vz: 0, speed: w.speed, distTraveled: 0, dmg: w.dmg, splash: w.splash || 0, big: cur === 3,   // zb: quota del pavimento sotto il giocatore al momento dello sparo (serve al 3D: il colpo nasce all'altezza della canna anche in un avvallamento o su una piattaforma)
       kind, mark: w.mark || MARK_OF[kind] || 'hole', nf: 1.5, nb: 0
     };
     if (kind === 'molotov' || kind === 'grenade') { pr.vzT = 2.6; pr.z = 0.55; if (pw !== undefined) pr.speed = 4.5 + pw * 8.5; }

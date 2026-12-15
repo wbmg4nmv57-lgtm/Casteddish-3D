@@ -1,16 +1,16 @@
 <!DOCTYPE html>
 <!--
-FILE DEL GIOCO (10): index.html, style.css e 8 file JavaScript, caricati in quest'ordine:
+FILE DEL GIOCO (13): index.html, style.css, icon.png e 10 file JavaScript, caricati in quest'ordine:
   core-environment.js = Base e ambiente
   mobs.js = Mostri
   props.js = Oggetti di scena e sprite
-  audio-controls-weapons.js = Audio, comandi e armi
+  audio-controls-weapons.js = Audio (motore + suoni del livello 1), comandi e armi
   mechanics-ai.js = Meccaniche, intelligenza artificiale e aggiornamento
-  world-3d.js = Mondo 3D del piano 1 e motore 3D condiviso
-  level2-3d.js = Piano 2 in 3D (livello, ghoul, arredi, bile)
-  level3-textures.js = Texture del piano 3 (muri, corteccia, fango): solo dati
-  level3-3d.js = Piano 3 in 3D (palude, vegetazione, streghe, arredi, calderone, nebbia)
-  rendering-ui.js = Disegno sprite, interfaccia e avvio
+  engine-3d.js = Motore 3D condiviso (disegno 2D e 3D, luci, mostri, oggetti, sangue, armi)
+  level1.js = Livello 1 (dungeon dei demoni)
+  level2.js = Livello 2 (edificio abbandonato, ghoul)
+  level3.js = Livello 3 (palude, streghe) con le sue texture
+  rendering-ui.js = Disegno sprite, interfaccia, avvio e statistiche per nerd
 -->
 <html lang="it">
 <head>
@@ -112,14 +112,12 @@ FILE DEL GIOCO (10): index.html, style.css e 8 file JavaScript, caricati in ques
 <script src="core-environment.js?v=15"></script>
 <script src="mobs.js?v=9"></script>
 <script src="props.js?v=8"></script>
-<script src="audio-level1.js?v=1"></script>
-<script src="audio-controls-weapons.js?v=10"></script>
-<script src="mechanics-ai.js?v=7"></script>
-<script src="world-3d.js?v=34"></script>
-<script src="level2-3d.js?v=13"></script>
-<script src="level3-textures.js?v=2"></script>
-<script src="level3-3d.js?v=12"></script>
-<script src="rendering-ui.js?v=12"></script>
-<script src="nerd-stats.js?v=1"></script>
+<script src="audio-controls-weapons.js?v=11"></script>
+<script src="mechanics-ai.js?v=8"></script>
+<script src="engine-3d.js?v=1"></script>
+<script src="level1.js?v=1"></script>
+<script src="level2.js?v=1"></script>
+<script src="level3.js?v=1"></script>
+<script src="rendering-ui.js?v=13"></script>
 </body>
 </html>

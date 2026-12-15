@@ -624,7 +624,7 @@ function loadFloor(prog) {
   keys = 0; hinted = false; aim = null; doorAnim = null; readyMsg = false; doorHintT = 0;
   keysNeed = props.filter(q => q.key).length;
 
-  if (f === 1 && typeof l2Bathrooms === 'function') { try { l2Bathrooms(start, sroom); } catch (err) { console.error('Bagni del piano 2 non generati:', err); } }   // piano 2: si scavano piccoli bagni accanto ad alcune sale (level2-3d.js); dopo casse e chiavi, prima delle suppellettili
+  if (f === 1 && typeof l2Bathrooms === 'function') { try { l2Bathrooms(start, sroom); } catch (err) { console.error('Bagni del piano 2 non generati:', err); } }   // piano 2: si scavano piccoli bagni accanto ad alcune sale (level2.js); dopo casse e chiavi, prima delle suppellettili
   // Scenery: inert, themed, destructible. Solid pieces keep a free ring along the room walls.
   // It draws from its own random stream (so tuning it never reshuffles enemies, pickups or lights), visits the
   // rooms in turn with a per-room cap, and the picker discourages repeats (floor-wide and, harder, within a room).

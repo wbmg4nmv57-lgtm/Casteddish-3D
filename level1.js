@@ -1223,6 +1223,89 @@ function crpFlat(Z, M, p, rx, rz, col, seg, ry) {   // pozza o macchia appoggiat
 // ---------------------------------------------------------------------------------------------------------------------
 // Parti del corpo
 // ---------------------------------------------------------------------------------------------------------------------
+// --- Anatomia scolpita: un'unica superficie continua (niente palline sovrapposte) ---
+const crpG = (x, y, x0, y0, a, b) => Math.exp(-(((x - x0) / a) ** 2) - (((y - y0) / b) ** 2));
+const crpNz = (x, y, z) => Math.sin(x * 91 + Math.sin(z * 67)) * Math.sin(y * 83 + Math.sin(x * 59)) * Math.sin(z * 77 + Math.sin(y * 71));
+const crpMix = (a, b, t) => { t = Math.max(0, Math.min(1, t)); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; };
+function crpGrid(Z, nu, nv, fn) {
+  const M = Z.M, base = M.p.length / 3, n0 = M.i.length;
+  for (let i = 0; i <= nv; i++) for (let j = 0; j < nu; j++) { const t = 6.2831853 * j / nu - 3.14159265, v = fn(t - 0.45 * Math.sin(t), i / nv), q = crpQ(Z, v[0]); hwPush(M, Z.T, q[0], q[1], q[2], v[1]); }   // piu fitta davanti
+  for (let i = 0; i < nv; i++) for (let j = 0; j < nu; j++) { const a = base + i * nu + j, b = base + i * nu + (j + 1) % nu; M.i.push(a, a + nu, b, b, a + nu, b + nu); }
+  Z.t0 += (M.i.length - n0) / 3;   // non toglie spazio a mosche, sangue e polvere
+}
+function crpSculptHead(Z, at, ax, sc, o) {
+  const hi = (Z.hq || 1) > 1, skull = !o.fleshy, col0 = skull ? o.bone : o.skin, op = o.jaw || 0, G = crpG, dk = [0.03, 0.012, 0.01], rot = !skull && !o.fresh;
+  crpGrid(Z, hi ? 208 : 104, hi ? 160 : 80, (th, k) => {
+    const ph = Math.PI * (1 - k), sn = Math.sin(ph), dx = sn * Math.sin(th), dy = Math.cos(ph), dz = sn * Math.cos(th), low = Math.max(0, -dy);
+    let x = dx * 0.076 * (1 - 0.3 * low * low), y = dy * (dy > 0 ? 0.098 : 0.118), z = dz * (dz > 0 ? 0.09 + 0.008 * low : 0.1 - 0.035 * low);
+    const fr = Math.max(0, Math.min(1, dz * 2.2)), X = Math.abs(x), eye = G(X, y, 0.031, -0.008, skull ? 0.018 : 0.014, skull ? 0.016 : 0.01), mouth = G(x, y, 0, -0.08, 0.021, 0.003 + op * 0.014);
+    let d = 0.008 * G(X, y, 0.028, 0.015, 0.024, 0.008) - (skull ? 0.034 : o.sunken ? 0.022 : 0.015) * eye + 0.008 * G(X, y, 0.05, -0.03, 0.017, 0.012) - (skull ? 0.017 : rot ? 0.01 : 0.004) * G(X, y, 0.043, -0.063, 0.016, 0.018)
+      + 0.009 * G(x, y, 0, -0.108, 0.02, 0.012) - (0.008 + op * 0.03) * mouth;
+    const nose = skull ? 0 : G(x, 0, 0, 0, 0.0075, 1) * (y < 0.006 && y > -0.052 ? (0.006 - y) / 0.058 : G(0, y, 0, -0.052, 1, 0.006)) * (y > 0.006 ? 0 : 1);
+    if (skull) d -= 0.018 * G(x, y, 0, -0.048, 0.009, 0.014);
+    else {
+      d += 0.026 * nose + 0.008 * G(X, y, 0.012, -0.049, 0.006, 0.006) - 0.006 * G(X, y, 0.007, -0.056, 0.0035, 0.003) + 0.007 * G(x, y, 0, -0.072, 0.019, 0.0042) + 0.006 * G(x, y, 0, -0.089 - op * 0.02, 0.017, 0.0045)
+        + 0.0045 * (G(X, y, 0.031, 0.002, 0.012, 0.0032) + G(X, y, 0.031, -0.018, 0.012, 0.003)) - 0.0025 * G(X, y, 0.022, -0.066, 0.004, 0.012);
+      if (o.shut || o.sunken) d += 0.007 * G(X, y, 0.031, -0.008, 0.009, 0.006) - 0.003 * G(X, y, 0.031, -0.01, 0.011, 0.0012);
+    }
+    const n = crpNz(x * 2, y * 2, z * 2), m = crpNz(x * 9, y * 9, z * 9);
+    z += fr * d; if (y < -0.08) y -= op * 0.03 * Math.min(1, (-0.08 - y) / 0.01) * fr; x *= 1 - 0.07 * G(0, y, 0, 0.005, 1, 0.025) * (dz > 0 ? 1 : 0);
+    z += 0.0007 * m * (rot || skull ? 1.6 : 0.6);
+    let c = crpShade(col0, 1 + 0.07 * n + 0.05 * m);
+    c = crpMix(c, dk, fr * eye * (skull ? 1.5 : o.sunken ? 0.8 : 0.4));
+    if (skull) {
+      c = crpMix(c, dk, fr * 1.6 * G(x, y, 0, -0.048, 0.008, 0.012)); c = crpMix(c, dk, fr * G(x, y, 0, -0.081, 0.03, 0.0025));
+      c = crpMix(c, [0.2, 0.13, 0.07], n * 0.9); if (o.patch && crpNz(x + 1, y, z) > 0.25) c = crpMix(o.patch, dk, m * 0.5);
+    } else {
+      c = crpMix(c, o.fresh ? [0.42, 0.18, 0.18] : [0.2, 0.11, 0.12], fr * (G(x, y, 0, -0.072, 0.019, 0.005) + G(x, y, 0, -0.089 - op * 0.02, 0.017, 0.005)));
+      c = crpMix(c, dk, fr * (mouth * 1.3 + G(X, y, 0.007, -0.056, 0.003, 0.0028)));
+      if (rot) { c = crpMix(c, [0.2, 0.25, 0.13], crpNz(x, y + 2, z) * 1.8); c = crpMix(c, [0.22, 0.12, 0.2], crpNz(x + 3, y, z) * 1.5); }
+      else c = crpMix(c, [0.3, 0.01, 0.01], fr * (G(x, y, 0.012, -0.095, 0.006, 0.03) + G(x, y, -0.03, 0.045, 0.012, 0.02)) * (1 + m));
+      if (o.wound && y < -0.085) c = crpMix(c, o.wound, 0.6 + m);
+    }
+    return [at(x * sc, y * sc, z * sc), c];
+  });
+  for (const s of [-1, 1]) {
+    if (!skull && !o.shut && !o.sunken) {
+      crpEll(Z, Z.W, at(s * 0.031 * sc, -0.008 * sc, 0.068 * sc), [0.0115 * sc, 0.009 * sc, 0.01 * sc], o.eyeCol || [0.6, 0.56, 0.48], 7, ax);
+      crpEll(Z, Z.W, at(s * 0.031 * sc, -0.008 * sc, 0.0775 * sc), [0.0048 * sc, 0.0048 * sc, 0.002 * sc], o.iris || [0.18, 0.12, 0.08], 5, ax);
+    }
+    if (!skull) { const e = [[0.075, 0.012, 0], [0.085, 0.018, -0.012], [0.087, -0.008, -0.018], [0.082, -0.032, -0.006], [0.074, -0.034, 0.004]].map(p => at(s * p[0] * sc, p[1] * sc, p[2] * sc)); crpTube(Z, Z.M, e, 0.006, 0.005, crpShade(col0, 0.92), 5, true); }
+  }
+  if (skull || op > 0.18) crpTeethHD(Z, at, ax, sc, [0.72, 0.65, 0.48], op);
+  if (o.hair) for (let i = 0, R = Z.R2; i < (hi ? 420 : 110); i++) {
+    const th = R() * 6.283, ph = (0.08 + R() * 0.52) * Math.PI, n = [Math.sin(ph) * Math.cos(th), Math.cos(ph), Math.sin(ph) * Math.sin(th)];
+    if (n[2] > 0.3 && ph > 0.85) continue;
+    const p = at(n[0] * 0.075 * sc, n[1] * 0.097 * sc, n[2] * 0.092 * sc), len = (o.long ? 0.14 : 0.04) * (0.6 + R()) * sc;
+    crpTube(Z, Z.M, [p, crpAdd(p, [n[0] * 0.014, -len * 0.2, n[2] * 0.014]), crpAdd(p, [n[0] * 0.018, -len, n[2] * 0.018])], 0.0022, 0.0004, crpTint(o.hair, R, 0.2), 2);
+  }
+}
+function crpSculptTorso(Z, a) {
+  const hi = (Z.hq || 1) > 1, { J, u, r, f, skin, cloth, G = crpG } = a;
+  const P = [[-0.07, 0.005, 0.005], [0, 0.11, 0.075], [0.13, 0.145, 0.095], [0.32, 0.112, 0.075], [0.47, 0.124, 0.085], [0.62, 0.142, 0.102], [0.76, 0.165, 0.1], [0.86, 0.176, 0.078], [0.93, 0.115, 0.058], [1.02, 0.045, 0.044]];
+  crpGrid(Z, hi ? 144 : 72, hi ? 128 : 64, (th, k) => {
+    const t = -0.07 + 1.09 * k; let i = 0; while (i < P.length - 2 && t > P[i + 1][0]) i++;
+    const A = P[i], B = P[i + 1], q = (t - A[0]) / (B[0] - A[0]), e = q * q * (3 - 2 * q), sx = Math.sin(th), cz = Math.cos(th);
+    const x = Math.sign(sx) * Math.abs(sx) ** 0.85 * (A[1] + (B[1] - A[1]) * (q + e) / 2), X = Math.abs(x), front = Math.max(0, cz), back = Math.max(0, -cz), n = crpNz(x, t * 0.6, cz * 0.1), m = crpNz(x * 7, t * 4, cz);
+    let z = cz * (A[2] + (B[2] - A[2]) * (q + e) / 2);
+    const ribs = G(X, t, 0.09, 0.54, 0.05, 0.09) * Math.max(0, Math.sin((t + X * 0.5) * 125));
+    z += front * (0.022 * G(X, t, 0.068, 0.735, 0.048, 0.055) - 0.006 * G(X, t, 0.065, 0.66, 0.06, 0.012) - 0.008 * G(x, t, 0, 0.66, 0.008, 0.13) + 0.011 * G(t, X, 0.865 + X * 0.12, 0.072, 0.014, 0.06) - 0.012 * G(x, t, 0, 0.9, 0.016, 0.022)
+      - 0.004 * G(x, t, 0, 0.42, 0.005, 0.13) - 0.003 * G(X, t, 0.035, 0.47, 0.03, 0.006) - 0.003 * G(X, t, 0.035, 0.38, 0.03, 0.006) - 0.016 * G(x, t, 0, 0.29, 0.009, 0.012)
+      + (a.isRot ? 0.04 * G(x, t, 0, 0.36, 0.09, 0.12) : 0) + (a.isRot ? 0.01 : 0.004) * ribs - (a.gut ? 0.035 * G(x, t, 0, 0.36, 0.05, 0.075) : 0));
+    z -= back * (0.012 * G(X, t, 0.075, 0.71, 0.04, 0.08) - 0.01 * G(x, t, 0, 0.55, 0.01, 0.3)) * (1 - 0.35 * G(x, 0, 0, 0, 0.006, 1) * Math.sin(t * 90));
+    z += 0.0012 * m;
+    let c = crpShade(skin, 1 + 0.08 * n + 0.05 * m - 0.12 * ribs - 0.1 * front * G(X, t, 0.06, 0.655, 0.06, 0.012));
+    c = crpMix(c, crpShade(skin, 0.5), front * (G(X, t, 0.07, 0.725, 0.009, 0.01) + G(x, t, 0, 0.29, 0.007, 0.01)));   // capezzoli e ombelico
+    if (a.isRot) { c = crpMix(c, [0.18, 0.24, 0.11], front * G(x, t, 0.03, 0.33, 0.12, 0.17) + n); c = crpMix(c, [0.24, 0.12, 0.2], crpNz(x + 2, t, cz) * 2); c = crpMix(c, [0.07, 0.03, 0.02], (crpNz(x * 3, t * 2, 5) - 0.55) * 5); }
+    if (a.gut) c = crpMix(c, [0.28, 0.015, 0.015], front * 1.5 * G(x, t + m * 0.02, 0, 0.36, 0.062, 0.095));
+    else if (a.fresh) c = crpMix(c, [0.3, 0.01, 0.01], front * (G(x, t, 0.05, 0.66, 0.012, 0.11) + G(x, t, -0.07, 0.5, 0.03, 0.02)) * (1 + m));
+    let w = 1;
+    if (t < 0.17 + 0.02 * m) { c = crpShade(cloth, 0.75 + 0.15 * m); w = 1.05; }
+    else if (a.shirt && !(front && X < 0.07 + 0.04 * n + (t - 0.5) * 0.1 + 0.02 * m) && t < 0.92) { c = crpShade(cloth, 1 + 0.12 * m - 0.2 * Math.max(0, Math.sin(t * 60 + x * 40))); w = 1.06; }   // camicia aperta e strappata
+    return [crpAdd(crpLerp(J.pelvis, J.neck, t), crpAdd(crpMul(r, x * w), crpMul(f, z * w))), c];
+  });
+}
+function crpSkeletonTorso(Z, X) { const q0 = Z.q; if (Z.hq > 1) Z.q = q0 * 2.3; try { crpSkeletonTorsoBody(Z, X); } finally { Z.q = q0; } }
 function crpSkull(Z, c, up, face, o) {   // teschio (o testa): costruita con qualita Z.q * Z.hq (la testa e la parte che si guarda da vicino: almeno il triplo dei triangoli del resto)
   const q0 = Z.q; if (Z.hq && q0 > 1) Z.q = q0 * Z.hq;
   try { crpSkullBody(Z, c, up, face, o); } finally { Z.q = q0; }
@@ -1230,6 +1313,7 @@ function crpSkull(Z, c, up, face, o) {   // teschio (o testa): costruita con qua
 function crpSkullBody(Z, c, up, face, o) {   // teschio (o testa): cranio, mascella, orbite, naso, denti, capelli
   const R = Z.R, [u, v, w] = crpFrame(up, face), ax = [u, v, w], at = (x, y, z) => crpAdd(c, crpAdd(crpAdd(crpMul(u, x), crpMul(v, y)), crpMul(w, z)));
   const bone = o.bone, skin = o.skin || bone, dark = [0.02, 0.015, 0.012], sk = o.fleshy ? skin : bone, sc = o.scale || 1;
+  if (Z.q > 1) return crpSculptHead(Z, at, ax, sc, o);
   crpEll(Z, Z.M, c, [0.078 * sc, 0.094 * sc, 0.1 * sc], sk, 8, ax);
   crpEll(Z, Z.M, at(0, -0.062 * sc, 0.052 * sc), [0.054 * sc, 0.05 * sc, 0.058 * sc], sk, 6, ax);   // zigomi e mascella superiore
   if (!o.fleshy) {   // teschio: orbite e naso vuoti, denti
@@ -1414,15 +1498,18 @@ function crpBody(Z, kind, poseName) {
       crpEll(Z, Z.M, crpAdd(J.pelvis, crpMul(f, .03)), [.12, .07, .06], R() < .6 ? crpShade(cloth, .8) : crpShade(skin, .85), 5, ax);   // resti dei pantaloni o della pelle sul bacino
       crpTube(Z, Z.M, [J.neck, crpAdd(J.neck, crpMul(up, .06))], .014, .013, boneC, 4);
     } else {
+    if (Z.q > 1) crpSculptTorso(Z, { J, u, r, f, skin, cloth, shirt, isRot, fresh, gut: cut.gut });
+    else {
     crpEll(Z, Z.M, cc, [.155, .2, .1], isRot ? skin : (shirt ? cloth : skin), 6, ax);          // petto
     crpEll(Z, Z.M, bc, [.135, .13, .095 * (isRot ? 1.4 : 1)], isRot ? crpShade(skin, .92) : (cut.gut ? crpShade(skin, 1) : cloth), 6, ax);   // pancia (gonfia nei corpi in decomposizione)
     crpEll(Z, Z.M, J.pelvis, [.15, .1, .1], fresh || R() < .7 ? crpShade(cloth, .9) : skin, 6, ax);   // bacino
+    }
     crpTube(Z, Z.M, [J.neck, crpAdd(J.neck, crpMul(up, .05))], .05, .045, skin, 5, true);
     for (const s of [-1, 1]) crpEll(Z, Z.M, crpAdd(cc, crpAdd(crpMul(r, s * .17), crpMul(u, .15))), [.06, .05, .06], isRot ? skin : cloth, 4);   // spalle
     if (isRot) {   // costole che affiorano da un lato, chiazze scure, un buco
       crpRibcage(Z, crpAdd(cc, crpMul(f, 0.0)), u, f, boneC, 4, { side: [R() < .5 ? -1 : 1], w: 1.12, d: 1.2, noSternum: true });
-      crpEll(Z, Z.W, crpAdd(bc, crpAdd(crpMul(f, .1), crpMul(r, (R() - .5) * .1))), [.06, .05, .02], [.1, .07, .03], 7, ax);
-      for (let i = 0; i < 4; i++) crpEll(Z, Z.M, crpAdd(cc, crpAdd(crpMul(f, .1), crpAdd(crpMul(r, (R() - .5) * .22), crpMul(u, (R() - .5) * .28)))), [.035, .025, .012], crpTint([.22, .28, .16], R, .3), 4, ax);
+      if (!(Z.q > 1)) crpEll(Z, Z.W, crpAdd(bc, crpAdd(crpMul(f, .1), crpMul(r, (R() - .5) * .1))), [.06, .05, .02], [.1, .07, .03], 7, ax);
+      if (!(Z.q > 1)) for (let i = 0; i < 4; i++) crpEll(Z, Z.M, crpAdd(cc, crpAdd(crpMul(f, .1), crpAdd(crpMul(r, (R() - .5) * .22), crpMul(u, (R() - .5) * .28)))), [.035, .025, .012], crpTint([.22, .28, .16], R, .3), 4, ax);
     }
     }
     if (cut.gut) {   // ventre aperto: cavita rossa e viscere che si riversano a terra
@@ -1528,7 +1615,7 @@ function crpTeethHD(Z, at, ax, sc, bone, op) {   // 16 denti sopra e 16 sotto, c
     crpEll(Z, Z.M, at(x, y + (row ? h * 0.8 : -h * 0.8), zz), [w, h, 0.0032 * sc], tc, 2, ax);
   }
 }
-function crpSkeletonTorso(Z, X) {   // colonna (24 vertebre), 12 paia di costole con cartilagini, sterno, clavicole, scapole, bacino
+function crpSkeletonTorsoBody(Z, X) {   // colonna (24 vertebre), 12 paia di costole con cartilagini, sterno, clavicole, scapole, bacino
   const { J, u, f, r, boneC: col } = X, R2 = Z.R2, ax = [r, u, f], bd = crpShade(col, 0.96), lt = crpShade(col, 1.06), wid = X.w || 1;
   const rx = j => (0.05 + 0.085 * Math.sin(Math.PI * (j - 0.4) / 12.6)) * wid, rz = j => 0.045 + 0.04 * Math.sin(Math.PI * (j - 0.4) / 12.6);
   const L = t => crpLerp(J.pelvis, J.neck, t), tj = j => 0.78 - (j - 1) / 11 * 0.56;

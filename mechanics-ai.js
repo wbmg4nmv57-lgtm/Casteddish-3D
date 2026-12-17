@@ -47,7 +47,7 @@ function fireWeapon(pw) {
   const w = WEAPONS[cur], kind = w.kind || 'bullet';
   fireCooldown = w.cd; ammo[cur]--; stats.shots++;
   isFiring = true; fireAnimFrame = 1; fireTimer = 0;
-  const SN = ['shot_pistol', 'shot_shotgun', 'shot_rifle', 'rocket', 'throw', 'throw', null, 'plasma'][cur];
+  const SN = ['shot_pistol', 'shot_shotgun', 'shot_rifle', 'rocket', 'throw_molotov', 'throw_grenade', null, 'plasma'][cur];   // ogni arma ha il suo suono
   if (SN) sfx(SN, cur === 0 ? 0.9 : 1);
   for (let i = 0; i < w.n; i++) {
     const a = (Math.random() - 0.5) * 2 * w.spread, cs = Math.cos(a), sn = Math.sin(a);

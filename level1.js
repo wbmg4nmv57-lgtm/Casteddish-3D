@@ -22,7 +22,7 @@
    TRAPPOLE nei corridoi: tratto di spuntoni sincronizzati (si passa a tempo) e feritoia in fondo che spara lungo il tratto.
    BOTOLE nelle stanze: cadi nella fossa.
    ====================================================================== */
-const W1 = { map: null, ver: 0, H: new Float32Array(NMAX * NMAX), C: new Float32Array(NMAX * NMAX).fill(1), rail: new Uint8Array(NMAX * NMAX), rails: [], spikes: [], doors: [], shooters: [], darts: [], fall: 0, camH: 0, t: 0, cellar: null, cellars: [], plan: [], dead: false, dm: [] };
+const W1 = { map: null, ver: 0, H: new Float32Array(NMAX * NMAX), C: new Float32Array(NMAX * NMAX).fill(1), rail: new Uint8Array(NMAX * NMAX), rails: [], spikes: [], doors: [], shooters: [], darts: [], crush: [], lances: [], stal: [], plates: [], fall: 0, camH: 0, t: 0, cellar: null, cellars: [], plan: [], dead: false, dm: [] };
 const world1H = (x, y) => (x >= 0 && y >= 0 && x < N && y < N) ? W1.H[(y | 0) * N + (x | 0)] : 0;          // altezza del pavimento
 const world1C = (x, y) => (x >= 0 && y >= 0 && x < N && y < N) ? W1.C[(y | 0) * N + (x | 0)] : 1;          // altezza del soffitto
 const world1Hn = (x, y) => { let m = world1H(x, y); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) m = Math.max(m, world1H(x + a, y + b)); return m; };
@@ -32,7 +32,7 @@ function world1Ensure() { if (W1.map !== map) world1Carve(); }   // di norma e g
 function world1Carve(f) {
   W1.map = map; W1.ver++;
   const H = W1.H.fill(0), C = W1.C.fill(1); W1.rail.fill(0);
-  W1.rails.length = W1.spikes.length = W1.doors.length = W1.shooters.length = W1.darts.length = 0; W1.fall = 0; W1.camH = 0; W1.cellar = null; W1.cellars = []; W1.plan.length = 0;
+  W1.rails.length = W1.spikes.length = W1.doors.length = W1.shooters.length = W1.darts.length = W1.crush.length = W1.lances.length = W1.stal.length = W1.plates.length = 0; W1.fall = 0; W1.camH = 0; W1.cellar = null; W1.cellars = []; W1.plan.length = 0;
   if ((f !== undefined ? f : curFloor) !== 0 || rooms.length < 5) return;
   let sd = 20261112; const rnd = () => ((sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296);
   const idx = (x, y) => y * N + x, open = i => map[i] === 0, area = r => r.w * r.h;
@@ -207,6 +207,26 @@ function world1Carve(f) {
     if (wallOk(ex, ey)) W1.shooters.push({ x: ex + 0.5, y: ey + 0.5, dx: -s.dx, dy: -s.dy, len: s.n, cd: 1 + rnd() * 2 });          // feritoia in fondo, spara lungo il tratto
     else if (wallOk(bx, by)) W1.shooters.push({ x: bx + 0.5, y: by + 0.5, dx: s.dx, dy: s.dy, len: s.n, cd: 1 + rnd() * 2 });
   }
+  // ---- NUOVE TRAPPOLE (ispirate a Dungeon Master, Grimrock e Doom): soffitti schiaccianti, lance dai muri, piastre con dardi incrociati, stalattiti, imboscate dal pavimento
+  {
+    const used = picked.map(p => [p.mx, p.my]), far = (x, y, d) => used.every(u => Math.hypot(u[0] - x, u[1] - y) > d), kinds = ['crush', 'cross', 'lance', 'stal'], cnt = { crush: 0, cross: 0, lance: 0, stal: 0 }, lim = 3 * L1X; let ki = 0;
+    for (const s of segs) {
+      const m = s.n >> 1, mx = s.x + s.dx * m, my = s.y + s.dy * m; if (!far(mx, my, 6.5)) continue;
+      let k = kinds[ki % 4], g = 0; while (cnt[k] >= lim && g++ < 4) k = kinds[++ki % 4]; if (cnt[k] >= lim) break;
+      ki++; cnt[k]++; used.push([mx, my]);
+      const sv = [s.dy, s.dx], cell = j => { const x = s.x + s.dx * j, y = s.y + s.dy * j; return { x: x + 0.5, y: y + 0.5, c: idx(x, y) }; };
+      if (k === 'crush') for (let j = m - 1; j <= m; j++) W1.crush.push({ ...cell(j), o: (j - m) * 0.5 + Math.random() * 0.3, hit: false, sz: 0.98 });
+      else if (k === 'lance') for (let j = m; j <= m + 1; j++) W1.lances.push({ ...cell(j), sv, o: (j - m) * 0.6 + Math.random() * 0.5, ext: 0, hit: false });
+      else if (k === 'cross') W1.plates.push({ ...cell(m), kind: 'cross', sv, cells: [cell(m - 1), cell(m), cell(m + 1)], cd: 0, n: 0, vt: 0 });
+      else W1.stal.push({ ...cell(m + (Math.random() < 0.5 ? 0 : 1)), st: 0, t: 0, v: 0, h: 0.55, hit: false });
+    }
+    const nsk = new Set([start, sroom, ...W1.cellars]); let na = 0;   // imboscate: piastra al centro di alcune stanze
+    for (const r of rooms) {
+      if (nsk.has(r) || na >= 3 * L1X || Math.random() < 0.45) continue;
+      const x = r.x + (r.w >> 1), y = r.y + (r.h >> 1), i = idx(x, y);
+      if (open(i) && !blk[i] && !liq[i] && H[i] === 0 && far(x, y, 3.5)) { W1.plates.push({ x: x + 0.5, y: y + 0.5, c: i, kind: 'amb', cd: 0, n: 0 }); used.push([x, y]); na++; }
+    }
+  }
   // ---- BOTOLE: una per stanza (non nelle sale speciali), accanto al centro
   if (W1.cellar) {
     const skip = new Set([start, sroom, ...W1.cellars]);
@@ -234,6 +254,18 @@ function w1Fall() {   // caduta nella fossa piu vicina
   player.x = best[0] + 0.5; player.y = best[1] + 0.5; W1.camH = W1.H[best[1] * N + best[0]]; W1.fall = 0.8;
   hurt(10); say('SEI CADUTO IN UNA BOTOLA!');
   if (typeof shake === 'object' && shake) { shake.t = shake.max = 0.5; shake.a = 10; }
+}
+
+function w1Ambush() {   // imboscata: dal pavimento intorno a te nascono dei demoni
+  let k = 0; const h0 = world1H(player.x, player.y);
+  for (let t = 0; t < 60 && k < 3; t++) {
+    const a = Math.random() * 6.283, d = 3 + Math.random() * 3, x = player.x + Math.cos(a) * d, y = player.y + Math.sin(a) * d;
+    if (isWall(x, y) || Math.abs(world1H(x, y) - h0) > 0.05) continue;
+    const e = mkEnemy(x, y, 'demon'); e.act = true; enemies.push(e); k++;
+    if (typeof fxs !== 'undefined') fxs.push({ x, y, cv: 'ringW', life: 0.6, t: 0, s0: 0.3, s1: 2.2 });
+  }
+  if (typeof shake === 'object' && shake) { shake.t = shake.max = 0.6; shake.a = 9; }
+  sfxAt('step_boss', player.x, player.y, 20, 1.0);
 }
 
 // Chiamata da update() a ogni fotogramma
@@ -266,6 +298,34 @@ function world1Update(dt) {
       const a = W1.darts[i]; a.x += a.dx * dt * 7; a.y += a.dy * dt * 7;
       if (isWall(a.x, a.y)) W1.darts.splice(i, 1); else if (Math.hypot(a.x - px, a.y - py) < 0.3) { hurt(9); W1.darts.splice(i, 1); }
     }
+    for (const c of W1.crush) {   // soffitto schiacciante: tremore e polvere di avvertimento, poi cade di colpo
+      const p = (W1.t + c.o) % 4.6, z0 = c.sz;
+      c.sz = p < 2.4 ? 0.98 : p < 3.0 ? 0.98 - 0.025 * Math.abs(Math.sin(p * 70)) : p < 3.2 ? 0.98 - (p - 3.0) / 0.2 * 0.88 : p < 3.9 ? 0.1 : 0.1 + (p - 3.9) / 0.7 * 0.88;
+      if (p < 2.4) c.hit = false;
+      if (z0 > 0.5 && c.sz <= 0.5) { sfxAt('step_boss', c.x, c.y, 16, 1.0); if (Math.hypot(px - c.x, py - c.y) < 8 && typeof shake === 'object' && shake) { shake.t = shake.max = 0.3; shake.a = 5; } }
+      if (c.sz < 0.6 && !c.hit && pc === c.c) { c.hit = true; hurt(45); }
+    }
+    for (const l of W1.lances) {   // lance dai muri: si affacciano appena (avviso), poi scattano
+      const p = (W1.t + l.o) % 3.0;
+      l.ext = p < 1.6 ? 0 : p < 2.0 ? (p - 1.6) / 0.4 * 0.18 : p < 2.15 ? 0.18 + (p - 2.0) / 0.15 * 0.82 : p < 2.6 ? 1 : 1 - (p - 2.6) / 0.4;
+      if (p < 1.6) l.hit = false;
+      if (l.ext > 0.7 && !l.hit && pc === l.c) { l.hit = true; hurt(16); }
+    }
+    for (const s of W1.stal) {   // stalattiti: tremano quando ti avvicini, poi cadono
+      if (s.st === 0) { if (Math.hypot(px - s.x, py - s.y) < 2.2) { s.st = 1; s.t = 0; } }
+      else if (s.st === 1) { s.t += dt; if (s.t > 0.5) { s.st = 2; s.v = 0; } }
+      else if (s.st === 2) {
+        s.v += 14 * dt; s.h = Math.max(0.02, s.h - s.v * dt);
+        if (!s.hit && Math.hypot(px - s.x, py - s.y) < 0.34) { s.hit = true; hurt(24); }
+        if (s.h <= 0.02) { s.st = 3; sfxAt('step_boss', s.x, s.y, 14, 0.9); }
+      }
+    }
+    for (const pl of W1.plates) {   // piastre a pressione nascoste nel pavimento
+      pl.cd = Math.max(0, pl.cd - dt);
+      if (pl.kind === 'amb') { if (pc === pl.c && pl.cd <= 0) { pl.cd = 1e9; w1Ambush(); } continue; }
+      if (pl.n === 0 && pl.cd <= 0 && pc === pl.c) { pl.n = 7; pl.vt = 0.35; sfxAt('step_skel', pl.x, pl.y, 12, 1.0); }   // clic, poi raffica incrociata dai due muri
+      if (pl.n > 0) { pl.vt -= dt; if (pl.vt <= 0) { pl.vt = 0.22; pl.n--; const sd = pl.n & 1 ? 1 : -1; for (const q of pl.cells) W1.darts.push({ x: q.x + pl.sv[0] * sd * 0.44, y: q.y + pl.sv[1] * sd * 0.44, dx: -pl.sv[0] * sd, dy: -pl.sv[1] * sd }); if (pl.n === 0) pl.cd = 6; } }
+    }
   } catch (err) { console.error('Trappole disattivate:', err); W1.dead = true; }
 }
 
@@ -291,10 +351,23 @@ function world1Build3D(root) {
     d.leaves = [-1, 1].map(s => { const p = new THREE.Group(); p.position.set(d.x, 0.03, d.y + s * 0.47); p.userData.s = s; g.add(p); B(0.94, 0.04, 0.47, M(0x5a3a1c), 0, 0, -s * 0.235, p); B(0.06, 0.05, 0.06, M(0x888888), 0, 0.03, -s * 0.235, p); return p; });
   }
   for (const s of W1.shooters) B(s.dx ? 0.06 : 0.34, 0.14, s.dx ? 0.34 : 0.06, M(0x111111), s.x + s.dx * 0.5, 0.5, s.y + s.dy * 0.5);   // feritoia nel muro
+  const slabM = M(0x5b554e), darkM = M(0x111111), spM = M(0xaaa8a0), stM = M(0x6b655d);
+  for (const c of W1.crush) c.mesh = B(0.97, 0.5, 0.97, slabM, c.x, 1.23, c.y);   // blocco di pietra nel soffitto
+  for (const l of W1.lances) { l.sp = []; for (const s of [-1, 1]) for (const hh of [0.34, 0.68]) { l.sp.push([B(l.sv[0] ? 0.5 : 0.05, 0.05, l.sv[1] ? 0.5 : 0.05, spM, l.x + s * l.sv[0] * 0.73, hh, l.y + s * l.sv[1] * 0.73), s, hh]); B(l.sv[0] ? 0.02 : 0.12, 0.08, l.sv[1] ? 0.02 : 0.12, darkM, l.x + s * l.sv[0] * 0.5, hh, l.y + s * l.sv[1] * 0.5); } }
+  const coneS = new THREE.ConeGeometry(0.13, 0.45, 7);
+  for (const s of W1.stal) { s.mesh = new THREE.Mesh(coneS, stM); s.mesh.rotation.x = Math.PI; g.add(s.mesh); }
+  for (const p of W1.plates) {   // piastre: poco piu scure del pavimento, con un bordo incassato (e un segno rosso scuro quella dell'imboscata)
+    if (p.kind === 'cross') for (const q of p.cells) for (const s of [-1, 1]) B(p.sv[0] ? 0.02 : 0.1, 0.08, p.sv[1] ? 0.02 : 0.1, darkM, q.x + s * p.sv[0] * 0.5, 0.5, q.y + s * p.sv[1] * 0.5);
+    B(0.82, 0.02, 0.82, M(p.kind === 'amb' ? 0x4a3d38 : 0x4d4943), p.x, 0.011, p.y); B(0.7, 0.024, 0.7, M(p.kind === 'amb' ? 0x3f3430 : 0x434039), p.x, 0.012, p.y);
+    if (p.kind === 'amb') { B(0.5, 0.026, 0.03, M(0x5a1e1a), p.x, 0.013, p.y); B(0.03, 0.026, 0.5, M(0x5a1e1a), p.x, 0.013, p.y); }
+  }
   W1.dg = new THREE.CylinderGeometry(0.012, 0.012, 0.4, 6); W1.dg.rotateX(Math.PI / 2); W1.dmat = new THREE.MeshBasicMaterial({ color: 0xd8d0b0 });
 }
 
 function world1Sync3D() {
+  for (const c of W1.crush) if (c.mesh) c.mesh.position.y = c.sz + 0.25;
+  for (const l of W1.lances) if (l.sp) for (const [m, s, hh] of l.sp) { const o = 0.73 - 0.43 * l.ext; m.position.set(l.x + s * l.sv[0] * o, hh, l.y + s * l.sv[1] * o); }
+  for (const s of W1.stal) if (s.mesh) s.mesh.position.set(s.x + (s.st === 1 ? (Math.random() - 0.5) * 0.03 : 0), s.h + 0.225, s.y);
   for (const s of W1.spikes) for (const t of s.tips) { const u = Math.max(0.001, s.up); t.scale.y = u; t.position.y = 0.03 + 0.16 * u; }
   for (const d of W1.doors) for (const p of d.leaves) p.rotation.x = -p.userData.s * (d.s === 1 ? 0.06 * Math.sin(W1.t * 60) : d.a * 1.45);
   while (W1.dm.length < W1.darts.length) { const m = new THREE.Mesh(W1.dg, W1.dmat); W1.g.add(m); W1.dm.push(m); }
@@ -1235,6 +1308,7 @@ function crpGrid(Z, nu, nv, fn) {
 }
 function crpSculptHead(Z, at, ax, sc, o) {
   const hi = (Z.hq || 1) > 1, skull = !o.fleshy, col0 = skull ? o.bone : o.skin, op = o.jaw || 0, G = crpG, dk = [0.03, 0.012, 0.01], rot = !skull && !o.fresh;
+  const zb = (x, y) => { const low = Math.max(0, -y / 0.118), dx = x / (0.076 * (1 - 0.3 * low * low)), dy = y / (y > 0 ? 0.098 : 0.118); return (0.09 + 0.008 * low) * Math.sqrt(Math.max(0, 1 - dx * dx - dy * dy)); };   // z della superficie del volto in (x, y)
   crpGrid(Z, hi ? 208 : 104, hi ? 160 : 80, (th, k) => {
     const ph = Math.PI * (1 - k), sn = Math.sin(ph), dx = sn * Math.sin(th), dy = Math.cos(ph), dz = sn * Math.cos(th), low = Math.max(0, -dy);
     let x = dx * 0.076 * (1 - 0.3 * low * low), y = dy * (dy > 0 ? 0.098 : 0.118), z = dz * (dz > 0 ? 0.09 + 0.008 * low : 0.1 - 0.035 * low);
@@ -1263,6 +1337,7 @@ function crpSculptHead(Z, at, ax, sc, o) {
       else c = crpMix(c, [0.3, 0.01, 0.01], fr * (G(x, y, 0.012, -0.095, 0.006, 0.03) + G(x, y, -0.03, 0.045, 0.012, 0.02)) * (1 + m));
       if (o.wound && y < -0.085) c = crpMix(c, o.wound, 0.6 + m);
     }
+    if (o.hair && !skull) { const hl = dz > 0.25 ? 0.05 : dz > -0.1 ? 0.03 : -0.03; if (y > hl + 0.008 * m) c = crpShade(o.hair, 0.8 + 0.3 * m + 0.2 * n); }   // capelli sul cranio
     return [at(x * sc, y * sc, z * sc), c];
   });
   for (const s of [-1, 1]) {
@@ -1272,10 +1347,10 @@ function crpSculptHead(Z, at, ax, sc, o) {
     }
     if (!skull) { const e = [[0.075, 0.012, 0], [0.085, 0.018, -0.012], [0.087, -0.008, -0.018], [0.082, -0.032, -0.006], [0.074, -0.034, 0.004]].map(p => at(s * p[0] * sc, p[1] * sc, p[2] * sc)); crpTube(Z, Z.M, e, 0.006, 0.005, crpShade(col0, 0.92), 5, true); }
   }
-  if (skull || op > 0.18) crpTeethHD(Z, at, ax, sc, [0.72, 0.65, 0.48], op);
+  if (skull || op > 0.18) crpTeethHD(Z, at, ax, sc, [0.72, 0.65, 0.48], op, zb);
   if (o.hair) for (let i = 0, R = Z.R2; i < (hi ? 420 : 110); i++) {
     const th = R() * 6.283, ph = (0.08 + R() * 0.52) * Math.PI, n = [Math.sin(ph) * Math.cos(th), Math.cos(ph), Math.sin(ph) * Math.sin(th)];
-    if (n[2] > 0.3 && ph > 0.85) continue;
+    if (n[2] > 0.1) continue;   // niente ciocche che cadono davanti alla faccia
     const p = at(n[0] * 0.075 * sc, n[1] * 0.097 * sc, n[2] * 0.092 * sc), len = (o.long ? 0.14 : 0.04) * (0.6 + R()) * sc;
     crpTube(Z, Z.M, [p, crpAdd(p, [n[0] * 0.014, -len * 0.2, n[2] * 0.014]), crpAdd(p, [n[0] * 0.018, -len, n[2] * 0.018])], 0.0022, 0.0004, crpTint(o.hair, R, 0.2), 2);
   }
@@ -1606,13 +1681,12 @@ function crpSkullDetail(Z, at, ax, sc, bone, o) {   // teschio: arcate sopraccil
   }
   crpTeethHD(Z, at, ax, sc, bone, o.jaw || 0);
 }
-function crpTeethHD(Z, at, ax, sc, bone, op) {   // 16 denti sopra e 16 sotto, ciascuno col suo profilo: incisivi, canini, premolari, molari
-  const tc = crpShade(bone, 1.14);
+function crpTeethHD(Z, at, ax, sc, bone, op, zb) {   // 16 denti sopra e 16 sotto, appoggiati sulla superficie vera del volto (zb) e un poco dietro le labbra
+  const tc = crpShade(bone, 1.1), sh = op * 0.03;
   for (let row = 0; row < 2; row++) for (let i = 0; i < 16; i++) {
-    const th = (i - 7.5) / 7.5 * 1.15, mol = Math.abs(i - 7.5) / 7.5, x = Math.sin(th) * 0.04 * sc, z = (0.1 - 0.052 * (1 - Math.cos(th))) * sc;
-    const w = (0.0036 + 0.0035 * mol) * sc, h = (0.0068 - 0.0022 * mol) * sc;
-    const y = row ? (-0.104 - op * 0.04) * sc : -0.088 * sc, zz = row ? z - op * 0.02 * sc : z;
-    crpEll(Z, Z.M, at(x, y + (row ? h * 0.8 : -h * 0.8), zz), [w, h, 0.0032 * sc], tc, 2, ax);
+    const th = (i - 7.5) / 7.5 * 1.15, mol = Math.abs(i - 7.5) / 7.5, x = Math.sin(th) * (row ? 0.03 : 0.034), w = 0.0042 + 0.004 * mol, h = 0.0078 - 0.0024 * mol;
+    const y = row ? -0.0805 - sh - h : -0.0795 + h, z = zb(x, row ? y + sh : y) - 0.004 - (row ? op * 0.004 : 0);
+    crpEll(Z, Z.M, at(x * sc, y * sc, z * sc), [w * sc, h * sc, 0.0048 * sc], tc, 3, ax);
   }
 }
 function crpSkeletonTorsoBody(Z, X) {   // colonna (24 vertebre), 12 paia di costole con cartilagini, sterno, clavicole, scapole, bacino

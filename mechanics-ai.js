@@ -67,6 +67,7 @@ function fireWeapon(pw) {
 function blastDeath(e, x, y, d, rad) { if (!e.alive) e.blast = { x, y, p: Math.max(0.35, 1 - 0.65 * d / rad) }; }
 function damageEnemy(e, d, silent) {
   if (!e.alive) return;
+  if (e.bomb && e.fz === undefined && (!silent || e.hp - d <= 0)) { bombBlast(e, !silent); return; }   // colpito sulla dinamite: esplode
   e.hp -= d; if (!silent) sfxAt('hit_flesh', e.x, e.y, 14, 0.8, false);
   if (e.hp <= 0) { e.alive = false; e.state = 'die'; player.kills++; enemyVoice(e, 'death'); if (e.tc === 'bloat') bloatBurst(e); }
   else if (e.vC <= 0) { e.vC = silent ? 1.5 : 0.7; enemyVoice(e, 'hurt'); }
@@ -162,6 +163,38 @@ function blastFx(x, y, marked) {
   if (!marked) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) wallMark(x, y, dx, dy, 0.3, 'blast', 1.3, MARK_SIZE.blast);
   return dp;
 }
+// ---- Ghoul bombarolo (piano 2): dinamite legata al corpo; da lontano corre piano, poi sempre piu forte, mentre la miccia ticchetta e lampeggia sempre piu in fretta ----
+function makeBomber(e) {
+  e.bomb = true; e.bh = 'normal'; e.tc = null; e.abil = null; e.act = false; e.bt2 = 0.5 + Math.random(); e.bfl = 0; e.bfi = 0.2; e.fuse = 0;
+  const mo = (VARS.ghoul[e.v] || [])[2] || {}; if (mo.abil) e.v = 0;
+}
+function bombBlast(e, byShot) {
+  if (!e.alive) return;
+  const x = e.x, y = e.y, R = 4.2, D = 85, dp = blastFx(x, y);
+  e.alive = false; e.state = 'die'; e.burned = true; e.hp = 0; e.deathTimer = 9;   // il corpo salta in aria: sparisce subito
+  if (byShot) player.kills++;
+  for (const q of enemies) {
+    if (!q.alive || q === e) continue; const d = Math.hypot(x - q.x, y - q.y); if (d >= R) continue;
+    if (q.bomb) { if (q.fz === undefined) q.fz = 0.1 + d * 0.06; } else { damageEnemy(q, D * 1.4 * (1 - d / R * 0.6)); blastDeath(q, x, y, d, R); }   // altre dinamiti: esplosione a catena
+  }
+  if (dp < R && (dp < 1.6 || los(x, y, player.x, player.y))) hurt(D * (1 - dp / R * 0.75));
+  for (const o of props.slice()) { const d = Math.hypot(o.x - x, o.y - y); if (o.type === 'xbarrel' && d < R && o.fuse === undefined) { o.fuse = 0.15 + d * 0.09; fuses.push(o); } }
+}
+function bombAI(e, dt, dist) {
+  if (e.fz !== undefined) { e.fz -= dt; if (e.fz <= 0) bombBlast(e); return true; }
+  if (!e.act && dist > 22) return false;
+  e.act = true; e.state = 'walk';
+  const k = Math.max(0, Math.min(1, (18 - dist) / 15));   // 0 = lontano, 1 = addosso
+  e.animTimer += dt; if (e.animTimer > 0.15) { e.frame = (e.frame + 1) % 8; e.animTimer = 0; }
+  chase(e, dt, TYPES.ghoul.spd * (0.5 + 1.6 * k), dist);
+  const SD = STRIDE.ghoul; if (SD && e.sd >= SD) { e.sd -= SD; enemyStep(e); }
+  e.bfl = Math.max(0, e.bfl - dt); e.bt2 -= dt;
+  if (e.bt2 <= 0) { const iv = 0.09 + 0.7 * Math.pow(1 - k, 1.6); e.bt2 = iv; e.bfi = iv * 0.55; e.bfl = e.bfi; sfxAt(k > 0.6 ? 'bomb_tick2' : 'bomb_tick', e.x, e.y, 28, 1.0, false); }
+  if (dist < 4) e.fuse += dt;
+  if (dist < 1.5 || e.fuse > 5) bombBlast(e);
+  return true;
+}
+
 function barrelBlast(q) {
   const x = q.x, y = q.y, dp = blastFx(x, y);
   for (const e of enemies) {
@@ -1149,6 +1182,7 @@ function update(dt) {
       if (e.vT <= 0) { const w = e.hp < e.mhp; e.vT = (w ? 1.6 : 2.8) + Math.random() * 2; enemyVoice(e, w ? 'hurt' : 'idle'); }
     } else e.near = false;
     const T = TYPES[e.type], dx = player.x - e.x, dy = player.y - e.y, dist = Math.hypot(dx, dy);
+    if (e.bomb && bombAI(e, dt, dist)) continue;
     if (e.foe && duel(e, dt)) continue;   // fighting another monster
     if (e.type !== 'boss' && e.hp >= e.mhp && !e.act && field[(e.y | 0) * N + (e.x | 0)] >= 18 * (e.sn || 1)) { wander(e, dt); continue; }
     if (e.tc && tactic(e, dt, dist, 0)) continue;   // tattiche dei demoni

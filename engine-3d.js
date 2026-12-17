@@ -2176,7 +2176,7 @@ function t3Sync() {
     if (mv > 0.002) u.hd = Math.atan2(dx, dy);
     if (e.alive && e.foe && e.foe.alive) u.hd = Math.atan2(e.foe.x - e.x, e.foe.y - e.y);   // rissa tra mostri: guarda il rivale (prima si girava verso il giocatore e il corpo si contorceva)
     else if (e.alive && (e.state === 'attack' || e.state === 'summon' || T.boss || e.fc)) u.hd = Math.atan2(px - e.x, py - e.y);
-    (u.anim || (u.glb ? t3AnimW : t3Anim))(m, e, mv, d2);   // u.anim: animazione propria del modello (il ghoul 3D del piano 2 usa t3AnimG)
+    (u.anim || (u.glb ? t3AnimW : t3Anim))(m, e, mv, d2); if (u.bomb) t3BombFx(u, e);   // u.anim: animazione propria del modello (il ghoul 3D del piano 2 usa t3AnimG)
     if (!e.alive && e.burned && d2 < 400 && !u.proxy) { try { t3Burn(m, e, u, d2); } catch (err) { if (!T3.blErr) { T3.blErr = 1; console.error('Carbonizzazione 3D:', err); } } }   // morto bruciato: corpo carbonizzato, brace e fumo
     // barra vita: compare solo dopo il primo colpo
     const show = e.alive && e.hp < e.mhp && d2 < 144, b = t3Get(T3.bars, e, () => { const g = new THREE.Group(), mk = (c, z) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.04), new THREE.MeshBasicMaterial({ color: c, fog: false })); o.position.z = z; g.add(o); return o; }; mk(0x000000, 0); g.userData.fg = mk(0xdd2222, 0.001); return g; });
@@ -2223,10 +2223,32 @@ function t3Sync() {
   world1Sync3D();
 }
 
+// ghoul bombarolo: candelotti di dinamite legati al torace, miccia con scintilla e bagliore rosso che lampeggia a ogni ticchettio (e.bfl, vedi bombAI)
+function t3BombRig(m, e) {
+  const u = m.userData, G = typeof l2GLoad === 'function' ? l2GLoad() : null;
+  if (!G || !G.ok || !u.sk || !G.I || G.I.Spine2 === undefined) return;
+  const i = G.I.Spine2, b = G.meta.bones[i], w = G.W[i].clone().conjugate(), Q = (a, ang) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(a[0], a[1], a[2]), ang);
+  const mat = new THREE.MeshStandardMaterial({ color: 0xa31212, roughness: 0.6, emissive: 0xff2a00, emissiveIntensity: 0 }), rope = new THREE.MeshStandardMaterial({ color: 0x3a2a1a, roughness: 0.9 });
+  const spark = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 5), new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true, opacity: 0 }));
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0xff2200, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const stick = new THREE.CylinderGeometry(0.017, 0.017, 0.17, 8), band = new THREE.CylinderGeometry(0.0195, 0.0195, 0.014, 8), wire = new THREE.CylinderGeometry(0.003, 0.003, 0.07, 4);
+  const put = (o, x, y, z, rot) => { o.position.set(x - b.wp[0], y - b.wp[1], z - b.wp[2]).applyQuaternion(w); o.quaternion.copy(w); if (rot) o.quaternion.multiply(rot); u.sk[i].add(o); if (u.all) u.all.push(o); return o; };
+  const hz = Q([0, 0, 1], Math.PI / 2);
+  for (const [x, y, z, r] of [[-0.045, 0.76, 0.108], [-0.015, 0.76, 0.112], [0.015, 0.76, 0.112], [0.045, 0.76, 0.108], [-0.105, 0.74, 0.04, 1], [0.105, 0.74, 0.04, 1], [-0.04, 0.79, -0.105], [0.04, 0.79, -0.105]]) {
+    put(new THREE.Mesh(stick, mat), x, y, z, r ? Q([0, 1, 0], 0.3) : null);
+    if (!r) for (const dy of [-0.045, 0.045]) put(new THREE.Mesh(band, rope), x, y + dy, z);
+  }
+  put(new THREE.Mesh(wire, rope), 0, 0.85, 0.112); put(spark, 0, 0.89, 0.112); put(glow, 0, 0.78, 0.15); glow.scale.set(0.3, 0.3, 1);
+  u.bomb = { mat, spark, glow };
+}
+function t3BombFx(u, e) {
+  const z = u.bomb, f = e.alive && e.bfi ? Math.max(0, Math.min(1, e.bfl / e.bfi)) : 0;
+  z.mat.emissiveIntensity = 3 * f; z.glow.material.opacity = 0.9 * f; z.spark.material.opacity = e.alive ? 0.5 + 0.5 * f : 0;
+}
 // il modello del mostro: il ghoul ha il suo (level2.js); se non si riesce a costruirlo si usa quello del demone
 function t3NewMob(e, far) {
   if (e.type === 'witch' && typeof t3Witch === 'function') { try { return t3Witch(e); } catch (err) { if (!T3.wiErr) { T3.wiErr = 1; console.error('Strega 3D non disponibile, uso il demone:', err); } } }
-  if (e.type === 'ghoul' && typeof t3Ghoul === 'function') { try { return t3Ghoul(e); } catch (err) { if (!T3.ghErr) { T3.ghErr = 1; console.error('Ghoul 3D non disponibile, uso il demone:', err); } } }
+  if (e.type === 'ghoul' && typeof t3Ghoul === 'function') { try { const gm = t3Ghoul(e); if (e.bomb) t3BombRig(gm, e); return gm; } catch (err) { if (!T3.ghErr) { T3.ghErr = 1; console.error('Ghoul 3D non disponibile, uso il demone:', err); } } }
   if (e.type === 'demon') { try { return far ? t3MobWLite(e) : t3MobW(e); } catch (err) { if (!T3.wErr) { T3.wErr = 1; console.error('Demone 3D (modello GLB) non disponibile, uso quello procedurale:', err); } } }
   return t3Mob(e);
 }

@@ -1,0 +1,398 @@
+/* ======================================================================
+   CASTEDDISH - Piano 4 in 3D (Three.js): il castello di Transilvania (curFloor === 2)
+   Pietra gotica annerita con sangue rappreso e crepe, pavimento di marmo a scacchi sporco e incrinato, travi nere sotto il soffitto, torce a braccio,
+   lampadari di ferro, finestre ogni tanto con la luna, catene, stendardi strappati, ragnatele, sangue che cola dai muri, statue che piangono sangue,
+   bare socchiuse, sarcofagi, troni con lo scheletro e lo spettro in 3D. Usa gli attrezzi di level3.js (l3...) e i raccoglibili, le armi e le mani del piano 1.
+   Va caricato DOPO engine-3d.js e level3.js.
+   ====================================================================== */
+const L4CFG = { ambient: 0.1, hand: 0.95, torch: 1.75, fog: 0.17, fogColor: [0.05, 0.042, 0.07], mobView: 20, view: 26 };   // luminosita del piano 4: alza o abbassa questi numeri
+const L4 = { mats: {}, flames: [], pulse: [], chunks: [], wg: {}, ghost: null };
+const l4Cv = n => { const c = document.createElement('canvas'); c.width = c.height = n; return c; };
+const l4Wrap = (g, n, fn) => { for (const ox of [-n, 0, n]) for (const oy of [-n, 0, n]) { g.save(); g.translate(ox, oy); fn(); g.restore(); } };   // disegna anche oltre i bordi: la texture si ripete senza giunture
+function l4Mat(key, make) { return L4.mats[key] || (L4.mats[key] = make()); }
+function l4Pbr(cv, o) { const t = hwTex(cv); return new THREE.MeshStandardMaterial(Object.assign({ map: t, bumpMap: t, bumpScale: 1.4, roughness: 0.9 }, o)); }
+
+/* ---------- texture ---------- */
+function l4StoneTex(v) {   // muro a blocchi (v: 0 pulita, 1 con colate di sangue, 2 con crepe e umidita, 3 soffitto scuro)
+  const n = 512, c = l4Cv(n), g = c.getContext('2d'), R = hwRng(901 + v * 31), rows = 4, rh = n / rows;
+  g.fillStyle = '#0c0c11'; g.fillRect(0, 0, n, n);
+  for (let r = 0; r < rows; r++) {
+    const k = 2 + (R() * 2 | 0), ws = []; let s = 0, x = R() * n; for (let i = 0; i < k; i++) { ws.push(0.6 + R()); s += ws[i]; }
+    for (let i = 0; i < k; i++) {
+      const w = ws[i] / s * n, tone = (v === 3 ? 14 : 23) + R() * 12, hue = 220 + R() * 16, y = r * rh;
+      for (const dx of [-n, 0, n]) {
+        const X = x + dx, gr = g.createLinearGradient(0, y, 0, y + rh);
+        gr.addColorStop(0, 'hsl(' + hue + ',9%,' + (tone + 6) + '%)'); gr.addColorStop(1, 'hsl(' + (hue + 3) + ',10%,' + (tone - 5) + '%)');
+        g.fillStyle = gr; g.fillRect(X + 3, y + 3, w - 6, rh - 6);
+        g.fillStyle = 'rgba(255,255,255,0.07)'; g.fillRect(X + 3, y + 3, w - 6, 3); g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(X + 3, y + rh - 7, w - 6, 4);
+      }
+      x = (x + w) % n;
+    }
+  }
+  for (let i = 0; i < 9000; i++) { g.fillStyle = R() < 0.5 ? 'rgba(0,0,0,0.12)' : 'rgba(200,205,230,0.06)'; g.fillRect(R() * n, R() * n, 1 + R() * 2, 1 + R() * 2); }
+  const streaks = [], cracks = [], damp = [];
+  for (let i = 0; i < 6; i++) streaks.push([R() * n, R() * n, 90 + R() * 200, 3 + R() * 6]);
+  for (let i = 0; i < 3; i++) { const pts = []; let px = R() * n, py = R() * n; for (let j = 0; j < 9; j++) { pts.push([px, py]); px += (R() - 0.5) * 50; py += 18 + R() * 30; } cracks.push(pts); }
+  for (let i = 0; i < 6; i++) damp.push([R() * n, R() * n, 40 + R() * 90]);
+  l4Wrap(g, n, () => {
+    if (v === 1) for (const [x, y, L, w] of streaks) { const gr = g.createLinearGradient(0, y, 0, y + L); gr.addColorStop(0, 'rgba(78,8,11,0.8)'); gr.addColorStop(0.8, 'rgba(52,6,8,0.55)'); gr.addColorStop(1, 'rgba(40,4,6,0)'); g.fillStyle = gr; g.fillRect(x, y, w, L); }
+    if (v === 2) {
+      for (const [x, y, r] of damp) { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(22,38,28,0.4)'); gr.addColorStop(1, 'rgba(22,38,28,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
+      g.strokeStyle = 'rgba(4,4,6,0.9)'; g.lineWidth = 2; for (const pts of cracks) { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke(); }
+    }
+  });
+  return c;
+}
+function l4FloorTex() {   // marmo a scacchi: 4x4 piastrelle, venature, sporco, crepe e sangue secco; si ripete ogni 4 celle senza giunture
+  const n = 1024, c = l4Cv(n), g = c.getContext('2d'), R = hwRng(777), T = n / 4;
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
+    const dark = (i + j) & 1; g.fillStyle = 'hsl(' + (dark ? 255 : 38) + ',' + (dark ? 8 : 6) + '%,' + (dark ? 20 + R() * 6 : 56 + R() * 10) + '%)'; g.fillRect(i * T, j * T, T, T);
+    for (let k = 0; k < 7; k++) { g.strokeStyle = dark ? 'rgba(120,120,165,0.10)' : 'rgba(60,55,50,0.17)'; g.lineWidth = 0.6 + R() * 1.6; g.beginPath(); let x = i * T + R() * T, y = j * T + R() * T; g.moveTo(x, y); for (let s = 0; s < 6; s++) { x += (R() - 0.3) * 60; y += (R() - 0.5) * 50; g.lineTo(x, y); } g.stroke(); }
+  }
+  g.fillStyle = 'rgba(4,4,7,0.9)'; for (let i = 0; i <= 4; i++) { g.fillRect(i * T - 2, 0, 4, n); g.fillRect(0, i * T - 2, n, 4); }
+  const stains = [], cracks = [], blobs = [];
+  for (let i = 0; i < 44; i++) stains.push([R() * n, R() * n, 30 + R() * 110]);
+  for (let i = 0; i < 5; i++) { const pts = []; let px = R() * n, py = R() * n; for (let j = 0; j < 10; j++) { pts.push([px, py]); px += (R() - 0.5) * 70; py += (R() - 0.5) * 70; } cracks.push(pts); }
+  for (let i = 0; i < 4; i++) { const b = { x: R() * n, y: R() * n, d: [] }; for (let j = 0; j < 9; j++) b.d.push([(R() - 0.5) * 70, (R() - 0.5) * 70, 10 + R() * 26]); for (let j = 0; j < 14; j++) b.d.push([(R() - 0.5) * 190, (R() - 0.5) * 190, 2 + R() * 5]); blobs.push(b); }
+  l4Wrap(g, n, () => {
+    for (const [x, y, r] of stains) { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(8,6,8,0.3)'); gr.addColorStop(1, 'rgba(8,6,8,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
+    g.strokeStyle = 'rgba(3,3,5,0.9)'; g.lineWidth = 2.2; for (const pts of cracks) { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke(); }
+    for (const b of blobs) for (const d of b.d) { g.fillStyle = 'rgba(58,8,10,0.75)'; g.beginPath(); g.arc(b.x + d[0], b.y + d[1], d[2], 0, 6.2832); g.fill(); }
+  });
+  return c;
+}
+function l4DecalTex(kind) {   // sagome con trasparenza: colate di sangue, ragnatela d'angolo, macchia sul pavimento, crepa
+  const c = l4Cv(256), g = c.getContext('2d'), R = hwRng(3000 + kind.length * 7); g.lineCap = 'round';
+  if (kind === 'drip') {
+    for (let i = 0; i < 5; i++) { const x = 24 + R() * 208, L = 60 + R() * 170, w = 5 + R() * 9, gr = g.createLinearGradient(0, 0, 0, L); gr.addColorStop(0, 'rgba(80,8,11,0.9)'); gr.addColorStop(1, 'rgba(50,5,8,0.85)'); g.strokeStyle = gr; g.lineWidth = w; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + (R() - 0.5) * 6, L); g.stroke(); g.fillStyle = 'rgba(52,5,8,0.9)'; g.beginPath(); g.arc(x, L, w * 0.75, 0, 6.2832); g.fill(); }
+    const gr = g.createLinearGradient(0, 0, 0, 26); gr.addColorStop(0, 'rgba(70,7,10,0.9)'); gr.addColorStop(1, 'rgba(70,7,10,0)'); g.fillStyle = gr; g.fillRect(0, 0, 256, 26);
+  } else if (kind === 'web') {
+    g.strokeStyle = 'rgba(215,215,228,0.55)'; g.lineWidth = 1.2;
+    for (let a = 0; a <= 6; a++) { const t = a / 6 * 1.5708; g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(t) * 250, Math.sin(t) * 250); g.stroke(); }
+    for (let r = 36; r < 250; r += 34) for (let a = 0; a < 6; a++) { const t0 = a / 6 * 1.5708, t1 = (a + 1) / 6 * 1.5708, tm = (t0 + t1) / 2, rr = r * (0.82 + R() * 0.08); g.beginPath(); g.moveTo(Math.cos(t0) * r, Math.sin(t0) * r); g.quadraticCurveTo(Math.cos(tm) * rr, Math.sin(tm) * rr, Math.cos(t1) * r, Math.sin(t1) * r); g.stroke(); }
+  } else if (kind === 'splat') {
+    g.fillStyle = 'rgba(56,7,10,0.9)'; for (let j = 0; j < 10; j++) { g.beginPath(); g.arc(128 + (R() - 0.5) * 70, 128 + (R() - 0.5) * 70, 16 + R() * 30, 0, 6.2832); g.fill(); }
+    for (let j = 0; j < 22; j++) { const a = R() * 6.2832, d = 60 + R() * 60; g.beginPath(); g.arc(128 + Math.cos(a) * d, 128 + Math.sin(a) * d, 2 + R() * 6, 0, 6.2832); g.fill(); }
+    g.fillStyle = 'rgba(130,22,24,0.35)'; g.beginPath(); g.arc(120, 118, 14, 0, 6.2832); g.fill();
+  } else {
+    g.strokeStyle = 'rgba(4,4,5,0.95)'; for (let b = 0; b < 3; b++) { let x = 128, y = 128, a = b * 2.1 + R(); g.lineWidth = 3; g.beginPath(); g.moveTo(x, y); for (let j = 0; j < 9; j++) { a += (R() - 0.5) * 0.9; x += Math.cos(a) * 14; y += Math.sin(a) * 14; g.lineWidth = Math.max(0.8, 3 - j * 0.25); g.lineTo(x, y); } g.stroke(); }
+  }
+  return c;
+}
+function l4DecalMat(kind) { return l4Mat('dec_' + kind, () => new THREE.MeshStandardMaterial({ map: hwTex(l4DecalTex(kind)), transparent: true, depthWrite: false, roughness: kind === 'web' ? 1 : 0.4, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); }
+function l4Decals(list, kind) {   // list: {p: 4 angoli (basso-sx, basso-dx, alto-dx, alto-sx), n: normale, m: specchiata}
+  const P = [], Nn = [], U = [], I = [], vv = [0, 0, 1, 1];
+  for (const d of list) { const b = P.length / 3, uu = d.m ? [1, 0, 0, 1] : [0, 1, 1, 0]; for (let k = 0; k < 4; k++) { P.push(d.p[k][0], d.p[k][1], d.p[k][2]); Nn.push(d.n[0], d.n[1], d.n[2]); U.push(uu[k], vv[k]); } I.push(b, b + 1, b + 2, b, b + 2, b + 3); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I);
+  return new THREE.Mesh(g, l4DecalMat(kind));
+}
+
+/* ---------- forme sul muro ---------- */
+const l4P = (f, a, y, b) => [f.cx + f.dx * a - f.dy * b, y, f.cz + f.dy * a + f.dx * b];   // a = distanza dal muro verso la stanza, y = quota, b = posizione lungo il muro
+function l4Q(M, p0, p1, p2, p3, col) {   // quadrilatero visibile da entrambi i lati (stoffa, vetri)
+  const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2], vx = p3[0] - p0[0], vy = p3[1] - p0[1], vz = p3[2] - p0[2];
+  let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+  for (const s of [1, -1]) { const o = M.p.length / 3; for (const p of s > 0 ? [p0, p1, p2, p3] : [p3, p2, p1, p0]) { M.p.push(p[0], p[1], p[2]); M.n.push(nx * s, ny * s, nz * s); M.c.push(col[0], col[1], col[2]); } M.i.push(o, o + 1, o + 2, o, o + 2, o + 3); }
+}
+
+/* ======================================================================
+   Costruzione del piano
+   ====================================================================== */
+function t3Build4() {
+  if (typeof gfxDispose === 'function') gfxDispose();
+  const sc = T3.scene;
+  if (T3.root) sc.remove(T3.root);
+  const root = T3.root = new THREE.Group(); sc.add(root);
+  for (const m of [T3.mobs, T3.prj, T3.eprj, T3.pick, T3.prop, T3.bars, T3.deb]) m.clear();
+  T3.shards.length = T3.puffs.length = T3.rubs.length = 0; T3.chd = []; T3.torchMats = [];
+  L4.flames = []; L4.pulse = []; L4.chunks = [];
+  const fog = new THREE.Color(L4CFG.fogColor[0], L4CFG.fogColor[1], L4CFG.fogColor[2]);
+  sc.fog = new THREE.FogExp2(fog, L4CFG.fog); T3.gl.setClearColor(fog);
+  if (typeof T3R !== 'undefined') { if (!T3.l4R) T3.l4R = [T3R.make, T3R.keep]; T3R.make = L4CFG.mobView * L4CFG.mobView; T3R.keep = (L4CFG.mobView + 4) * (L4CFG.mobView + 4); }   // con la nebbia i modelli lontani non si vedono: nascono piu vicino
+  if (!T3.l4col) T3.l4orig = [T3.amb.color.getHex(), T3.hand.color.getHex()];
+  T3.amb.color.setHex(0x8e96c8); T3.hand.color.setHex(0xd0c8dc); T3.l4col = true;   // luce fredda di luna; viene rimessa com'era se si lascia il piano (l4Restore)
+  const inN = (x, y) => x >= 0 && y >= 0 && x < N && y < N, isOpen = (x, y) => inN(x, y) && map[y * N + x] === 0, m4 = new THREE.Matrix4(), D4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const open = []; for (let i = 0; i < N * N; i++) if (map[i] === 0) open.push(i);
+  root.add(new THREE.Mesh(l3Surf(open, 0, true, 0.25, [1, 1, 1], 0.3), l4Mat('floor', () => l4Pbr(l4FloorTex(), { vertexColors: true, roughness: 0.5, bumpScale: 0.8 }))));   // pavimento: una sola superficie, texture in coordinate del mondo
+  root.add(new THREE.Mesh(l3Surf(open, 1, false, 0.5, [0.8, 0.8, 0.86], 0.35), l4Mat('ceil', () => l4Pbr(l4StoneTex(3), { vertexColors: true }))));
+  // muri: solo quelli che toccano uno spazio libero; tre varianti di pietra
+  T3.wbox = T3.wbox || (() => { const g = t3Box(1, 6, 1), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * 6); return g; })();
+  const grp = [[], [], []], doors = [], faces = [];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const t = map[y * N + x]; if (t === 0) continue;
+    let touch = false; for (const [dx, dy] of D4) if (isOpen(x + dx, y + dy)) { touch = true; faces.push({ x, y, t, dx, dy, cx: x + 0.5 + dx * 0.5, cz: y + 0.5 + dy * 0.5 }); }
+    if (!touch) continue;
+    if (t === 5) { doors.push(x, y); continue; }
+    const h = hwHash(x, y, 3); grp[h < 0.12 ? 1 : h < 0.22 ? 2 : 0].push(x, y);
+  }
+  grp.forEach((list, v) => {
+    if (!list.length) return;
+    const im = new THREE.InstancedMesh(T3.wbox, l4Mat('wall' + v, () => l4Pbr(l4StoneTex(v), {})), list.length / 2), cells = [];
+    for (let i = 0; i < list.length; i += 2) { m4.setPosition(list[i] + 0.5, 1, list[i + 1] + 0.5); im.setMatrixAt(i / 2, m4); cells.push(list[i + 1] * N + list[i]); }
+    if (typeof gfxTint === 'function') gfxTint(im, cells, N, 31 + v); root.add(im);
+  });
+  if (doors.length && wallTex[5]) {   // la porta delle scale: la stessa del motore 2D (si apre con le tre chiavi)
+    const dm = new THREE.MeshStandardMaterial({ map: t3Tex(wallTex[5]), roughness: 1 }); T3.doorTex = dm.map;
+    const im = new THREE.InstancedMesh(T3.wbox, dm, doors.length / 2); for (let i = 0; i < doors.length; i += 2) { m4.setPosition(doors[i] + 0.5, 1, doors[i + 1] + 0.5); im.setMatrixAt(i / 2, m4); } root.add(im);
+  }
+  // dettagli a colori di vertice, divisi in zone da 8x8 celle (si disegnano solo quelle vicine)
+  const CH = new Map(), chunk = (x, y) => { const k = (x >> 3) + ',' + (y >> 3); let c = CH.get(k); if (!c) CH.set(k, c = { M: l3M(), MG: l3M(), x: ((x >> 3) + 0.5) * 8, z: ((y >> 3) + 0.5) * 8, ms: [] }); return c; };
+  const iron = l3K(34, 34, 40), wood = l3K(58, 38, 22), stone = l3K(96, 96, 108), bone = l3K(222, 212, 184), wax = l3K(222, 210, 180);
+  const tq = new Map(); for (const q of torches) if (!q.k) tq.set((q.y | 0) * N + (q.x | 0), q);
+  const drips = [], webs = [], torchDone = new Set();
+  for (const f of faces) {
+    if (f.t === 5) continue;
+    const C = chunk(f.x, f.y), M = C.M, MG = C.MG, H = k => hwHash(f.x * 4 + f.dx + 2, f.y * 4 + f.dy + 2, 40 + k), P = (a, y, b) => l4P(f, a, y, b), cell = f.y * N + f.x;
+    if (f.t === 3) {   // torcia a braccio con la fiamma che sfarfalla; la luce vera sta davanti al muro
+      if (torchDone.has(cell)) continue; torchDone.add(cell);
+      l3Cyl(M, P(0, 0.6, 0), P(0.03, 0.6, 0), 0.05, 0.05, 8, iron); l3Cyl(M, P(0.02, 0.6, 0), P(0.13, 0.6, 0), 0.013, 0.013, 5, iron, false); l3Cyl(M, P(0.13, 0.52, 0), P(0.13, 0.6, 0), 0.013, 0.013, 5, iron, false);
+      l3Cyl(M, P(0.12, 0.5, 0), P(0.18, 0.72, 0), 0.016, 0.026, 6, wood); l3Cyl(M, P(0.16, 0.66, 0), P(0.19, 0.74, 0), 0.03, 0.034, 7, iron);
+      l3Ell(MG, P(0.19, 0.78, 0), [0.026, 0.048, 0.026], l3K(255, 168, 56), 6); l3Ell(MG, P(0.19, 0.78, 0), [0.012, 0.028, 0.012], l3K(255, 240, 170), 5);
+      const halo = l3Halo(0xff9a40, 0.6, 0.85); halo.position.set(...P(0.19, 0.8, 0)); root.add(halo); L4.flames.push({ sp: halo, op: 0.85, ph: H(9) * 6.28, x: halo.position.x, z: halo.position.z });
+      const q = tq.get(cell); if (q) { const lp = P(0.3, 0.68, 0); q.lx = lp[0]; q.ly = lp[1]; q.lz = lp[2]; q.lc = new THREE.Color(1, 0.62, 0.28); }
+    } else {
+      const r = H(0);
+      if (r < 0.13) {   // colonna a muro con basamento e capitello
+        l3Cyl(M, P(0.08, 0, 0), P(0.08, 0.07, 0), 0.09, 0.085, 8, stone); l3Cyl(M, P(0.08, 0.07, 0), P(0.08, 0.9, 0), 0.06, 0.055, 8, l3Mul(stone, 0.9));
+        l3Cyl(M, P(0.08, 0.9, 0), P(0.08, 0.96, 0), 0.062, 0.095, 8, stone); l3Cyl(M, P(0.08, 0.96, 0), P(0.08, 1, 0), 0.1, 0.1, 8, l3Mul(stone, 0.8));
+      } else if (r < 0.19) {   // catene con i ceppi
+        for (const b of [-0.05, 0.05]) { const L = 0.45 + H(3) * 0.2; for (let i = 0; i < 12; i++) { const y0 = 1 - i * L / 12; l3Cyl(M, P(0.025, y0, b), P(0.025, y0 - 0.03, b), 0.006, 0.006, 4, iron, false); } l3Cyl(M, P(0.03, 1 - L, b), P(0.03, 1 - L - 0.05, b), 0.025, 0.02, 6, iron); }
+      } else if (r < 0.24) {   // stendardo strappato
+        l3Cyl(M, P(0.04, 0.92, -0.2), P(0.04, 0.92, 0.2), 0.01, 0.01, 5, wood); const cr = l3K(100, 16, 22), cd = l3K(58, 8, 14);
+        for (const [b0, b1, y1] of [[-0.17, -0.06, 0.36], [-0.06, 0.05, 0.5], [0.05, 0.17, 0.42]]) l4Q(M, P(0.03, 0.91, b0), P(0.03, 0.91, b1), P(0.03, y1, b1), P(0.03, y1 + 0.03, b0), cr);
+        l4Q(M, P(0.035, 0.78, -0.04), P(0.035, 0.78, 0.04), P(0.035, 0.66, 0.04), P(0.035, 0.66, -0.04), cd);
+      } else if (r < 0.28) {   // mensola con teschio e candela
+        l3Cyl(M, P(0, 0.5, 0), P(0.13, 0.5, 0), 0.045, 0.05, 6, wood); l3Ell(M, P(0.08, 0.55, -0.02), [0.03, 0.033, 0.03], bone, 7); l3Ell(M, P(0.095, 0.552, -0.02), [0.014, 0.012, 0.012], [0.03, 0.02, 0.02], 5);
+        l3Cyl(M, P(0.07, 0.5, 0.05), P(0.07, 0.58, 0.05), 0.008, 0.01, 5, wax); l3Ell(MG, P(0.07, 0.6, 0.05), [0.007, 0.017, 0.007], l3K(255, 190, 80), 5);
+        const halo = l3Halo(0xffa850, 0.3, 0.7); halo.position.set(...P(0.07, 0.6, 0.05)); root.add(halo); L4.flames.push({ sp: halo, op: 0.7, ph: H(8) * 6.28, x: halo.position.x, z: halo.position.z });
+      } else if (r < 0.33) {   // finestra gotica con la luna
+        const frame = l3Mul(stone, 0.85); l4Q(MG, P(0.01, 0.3, -0.07), P(0.01, 0.3, 0.07), P(0.01, 0.68, 0.07), P(0.01, 0.68, -0.07), l3K(40, 58, 110)); l4Q(MG, P(0.01, 0.68, -0.07), P(0.01, 0.68, 0.07), P(0.01, 0.8, 0), P(0.01, 0.8, 0), l3K(34, 50, 98));
+        for (const b of [-0.075, 0.075]) l3Cyl(M, P(0.02, 0.28, b), P(0.02, 0.68, b), 0.012, 0.012, 5, frame); l3Cyl(M, P(0.02, 0.28, -0.08), P(0.02, 0.28, 0.08), 0.012, 0.012, 5, frame);
+        l3Cyl(M, P(0.02, 0.68, -0.08), P(0.02, 0.81, 0), 0.011, 0.011, 5, frame); l3Cyl(M, P(0.02, 0.68, 0.08), P(0.02, 0.81, 0), 0.011, 0.011, 5, frame);
+        l3Cyl(M, P(0.015, 0.3, 0), P(0.015, 0.74, 0), 0.005, 0.005, 4, iron, false); l3Cyl(M, P(0.015, 0.5, -0.075), P(0.015, 0.5, 0.075), 0.005, 0.005, 4, iron, false);
+        const halo = l3Halo(0x6f8ae0, 1.0, 0.28); halo.position.set(...P(0.2, 0.55, 0)); root.add(halo);
+      }
+    }
+    if (H(1) < 0.14) { const hw = 0.13 + H(5) * 0.07, hh = 0.2 + H(6) * 0.2, top = 0.55 + H(7) * 0.43, b = (H(4) - 0.5) * 0.4; drips.push({ p: [P(0.004, top - hh * 2, b - hw), P(0.004, top - hh * 2, b + hw), P(0.004, top, b + hw), P(0.004, top, b - hw)], n: [f.dx, 0, f.dy] }); }   // sangue che cola
+    if (H(2) < 0.12) { const s = H(10) > 0.5 ? 1 : -1; webs.push({ p: [P(0.005, 0.62, s * 0.5), P(0.005, 0.62, s * 0.5 - s * 0.34), P(0.005, 1, s * 0.5 - s * 0.34), P(0.005, 1, s * 0.5)], n: [f.dx, 0, f.dy], m: false }); }   // ragnatela nell'angolo in alto
+  }
+  // travi nere sotto il soffitto, dove un passaggio e stretto tra due muri
+  for (const i of open) {
+    const x = i % N, y = (i / N) | 0; if (hwHash(x, y, 51) > 0.2) continue;
+    const C = chunk(x, y), bx = !isOpen(x - 1, y) && !isOpen(x + 1, y), bz = !isOpen(x, y - 1) && !isOpen(x, y + 1);
+    if (bx) l3Box(C.M, [x + 0.5, 0.95, y + 0.5], [0.5, 0.05, 0.07], l3K(22, 16, 12)); else if (bz) l3Box(C.M, [x + 0.5, 0.95, y + 0.5], [0.07, 0.05, 0.5], l3K(22, 16, 12));
+  }
+  // sul pavimento: macchie di sangue e crepe
+  const spl = [], crk = [];
+  for (const i of open) {
+    const x = i % N, y = (i / N) | 0, h = hwHash(x, y, 60); if (h > 0.07) continue;
+    const s = 0.22 + hwHash(x, y, 61) * 0.3, a = hwHash(x, y, 62) * 6.28, cx = x + 0.3 + hwHash(x, y, 63) * 0.4, cz = y + 0.3 + hwHash(x, y, 64) * 0.4, co = Math.cos(a), si = Math.sin(a);
+    const d = { p: [[-s, -s], [s, -s], [s, s], [-s, s]].map(([u, v]) => [cx + u * co - v * si, 0.004, cz + u * si + v * co]), n: [0, 1, 0] }; (h < 0.04 ? spl : crk).push(d);
+  }
+  if (drips.length) root.add(l4Decals(drips, 'drip')); if (webs.length) root.add(l4Decals(webs, 'web')); if (spl.length) root.add(l4Decals(spl, 'splat')); if (crk.length) root.add(l4Decals(crk, 'crack'));
+  for (const C of CH.values()) {
+    if (C.M.p.length) { const m = l3Mesh(C.M, l3Lit()); root.add(m); C.ms.push(m); }
+    if (C.MG.p.length) { const m = l3Mesh(C.MG, l3Glow()); root.add(m); C.ms.push(m); }
+    if (C.ms.length) L4.chunks.push(C);
+  }
+  try {   // ombre di contatto: angoli, base e cima dei muri, bordi di pavimento e soffitto (castello cupo: ombre forti)
+    gfxAO(root, { N, rows: { f: 2, c: 2, b: 2, t: 1, k: 1 }, fy: () => 0, cy: () => 1, wall: (x, y) => !inN(x, y) || map[y * N + x] !== 0, open: (x, y) => map[y * N + x] === 0 });
+  } catch (err) { console.error('Ombre di contatto non disponibili:', err); }
+  // lampadari: la luce sta sotto
+  const cI = new Map(); for (const q of torches) if (q.k === 1.3) cI.set((q.y | 0) * N + (q.x | 0), q);
+  for (const c of chands) { const q = cI.get((c.y | 0) * N + (c.x | 0)); if (!q) continue; q.lx = c.x; q.ly = 0.72; q.lz = c.y; q.lc = c.v === 0 ? new THREE.Color(1, 0.74, 0.4) : new THREE.Color(1, 0.55, 0.25); }
+  // scale: otto gradini veri che salgono verso il portale
+  if (stairs) {
+    const g = new THREE.Group(), y0 = stairs.y - 0.5;
+    for (let i = 0; i < STAIR_STEPS; i++) { const h = 0.05 * (STAIR_STEPS - i) + 0.04, s = new THREE.Mesh(t3Box(0.8, h, 0.1), t3Mat(i % 2 ? '#4a4a58' : '#5c5c6c')); s.position.set(stairs.x, h / 2, y0 + 0.8 - i * 0.085); g.add(s); }
+    const pt = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.9), new THREE.MeshBasicMaterial({ map: t3Tex(stairPortal), transparent: true, fog: false }));
+    pt.position.set(stairs.x, 0.5, y0 + 0.1); g.add(pt); root.add(g);
+  }
+}
+
+/* ======================================================================
+   Oggetti di scena del castello
+   ====================================================================== */
+const L4_KNOWN = ['statue', 'coffin', 'vase', 'candelabra', 'knight', 'pew', 'bookshelf', 'throne', 'clock', 'gargoyle', 'bust', 'harp', 'casks', 'sarcophagus', 'mirror', 'table', 'globe', 'armchair', 'chess', 'rug', 'books', 'helm'];
+const L4_HALO = { candelabra: [0xffa850, 0.7, 0.5, 0.62] };   // colore, grandezza, opacita, quota
+function l4PropBuild(B, n, v) {
+  const R = B.R, BN = '#e2d6b6', W = '#3a2616', W2 = '#24160d', ST = '#8a8a94', IR = '#3a3a44', GD = '#a8883c', RD = '#5a0e18', BL = '#4a0709';
+  const blood = (x, y, z, w, h) => B.box('flesh', [w, h, 0.004], [x, y, z], BL, { ao: false });
+  if (n === 'statue') {
+    B.box('stone', [0.26, 0.1, 0.26], [0, 0.05, 0], '#6a6a74'); B.cyl('stone', [0.075, 0.12, 0.4, 9], [0, 0.3, 0], ST); B.sph('stone', [0.06, 0.07, 0.06], [0, 0.57, 0], ST, { w: 8, h: 6 });
+    B.seg('stone', [-0.1, 0.48, 0], [-0.05, 0.36, 0.1], 0.025, 0.02, ST, 5); B.seg('stone', [0.1, 0.48, 0], [0.05, 0.36, 0.1], 0.025, 0.02, ST, 5);
+    if (v === 0) { B.box('stone', [0.18, 0.3, 0.025], [-0.12, 0.55, -0.08], '#7a7a84', { r: [0, 0.4, 0.5] }); B.box('stone', [0.1, 0.12, 0.025], [0.2, 0.2, 0.05], '#7a7a84', { r: [0.3, 0.2, 1] }); }
+    else if (v === 1) B.cone('stone', [0.09, 0.14, 8], [0, 0.64, -0.01], '#6a6a74'); else B.sword(0, 0.36, 0.1, 0.32, 3.14, '#9aa0b0');
+    blood(0.02, 0.55, 0.058, 0.012, 0.09); blood(-0.025, 0.53, 0.057, 0.01, 0.07);
+  } else if (n === 'coffin') {
+    B.box('wood', [0.24, 0.16, 0.62], [0, 0.09, 0], W2); B.box('flesh', [0.18, 0.01, 0.52], [0, 0.175, 0], '#120608', { ao: false }); B.box('wood', [0.25, 0.025, 0.5], [0.05, 0.2, 0.1], W, { r: [0, 0.35, 0.12] });
+    B.hand([0.07, 0.2, 0.26], [0, 0.2, 0], 'bone', BN); B.box('iron', [0.012, 0.1, 0.012], [0.05, 0.22, 0.1], GD, { r: [0, 0.35, 0.12] }); B.box('iron', [0.06, 0.012, 0.012], [0.05, 0.24, 0.1], GD, { r: [0, 0.35, 0.12] });
+  } else if (n === 'vase') {
+    B.lat('stone', [[0, 0], [0.06, 0], [0.09, 0.08], [0.07, 0.2], [0.04, 0.25], [0.055, 0.3]], [0, 0, 0], v === 0 ? '#3a4a6a' : v === 1 ? '#5a3a2a' : '#4a5a48', { w: 10 });
+    for (let i = 0; i < 4; i++) B.seg('wood', [0, 0.28, 0], [(R() - 0.5) * 0.2, 0.5 + R() * 0.12, (R() - 0.5) * 0.2], 0.006, 0.003, '#2a2418', 4);
+  } else if (n === 'candelabra') {
+    B.cyl('iron', [0.07, 0.09, 0.03, 8], [0, 0.015, 0], IR); B.cyl('iron', [0.012, 0.018, 0.5, 6], [0, 0.28, 0], IR); B.sph('iron', [0.026, 0.026, 0.026], [0, 0.3, 0], IR);
+    for (let i = 0; i < 5; i++) { const a = i / 5 * 6.28, x = Math.cos(a) * 0.1, z = Math.sin(a) * 0.1; B.seg('iron', [0, 0.5, 0], [x, 0.56, z], 0.008, 0.008, IR, 4); B.candle([x, 0.56, z], 0.04 + R() * 0.04); }
+    B.candle([0, 0.54, 0], 0.07);
+  } else if (n === 'knight') {
+    B.box('stone', [0.22, 0.04, 0.22], [0, 0.02, 0], '#4a4a54'); B.box('iron', [0.05, 0.28, 0.05], [-0.04, 0.18, 0], '#6a6a74'); B.box('iron', [0.05, 0.28, 0.05], [0.04, 0.18, 0], '#6a6a74');
+    B.sph('iron', [0.11, 0.15, 0.08], [0, 0.42, 0], '#767680', { w: 8, h: 6 }); B.sph('iron', [0.05, 0.06, 0.05], [0, 0.62, 0], '#767680', { w: 8, h: 6 }); B.box('flesh', [0.05, 0.006, 0.01], [0, 0.62, 0.046], '#050505', { ao: false });
+    B.seg('iron', [-0.11, 0.5, 0], [-0.13, 0.33, 0.04], 0.03, 0.025, '#6a6a74', 5); B.seg('iron', [0.11, 0.5, 0], [0.13, 0.33, 0.04], 0.03, 0.025, '#6a6a74', 5); B.sword(0.13, 0.31, 0.06, 0.34, 3.14, '#8a8a96'); B.skull([0.02, 0.07, 0.04], 0.6, [0, 0, 0]);
+  } else if (n === 'pew') {
+    B.box('wood', [0.5, 0.025, 0.16], [0, 0.15, 0], W); B.box('wood', [0.5, 0.22, 0.02], [0, 0.26, -0.08], W2); for (const s of [-1, 1]) B.box('wood', [0.025, 0.3, 0.2], [s * 0.24, 0.15, -0.02], W2);
+  } else if (n === 'bookshelf') {
+    B.box('wood', [0.62, 0.9, 0.16], [0, 0.45, -0.02], W2, { ao: false }); for (let r = 0; r < 4; r++) { B.box('wood', [0.58, 0.02, 0.15], [0, 0.18 + r * 0.21, 0.0], W); let x = -0.27; while (x < 0.26) { const w = 0.02 + R() * 0.03, h = 0.1 + R() * 0.07; B.box('wood', [w, h, 0.11], [x + w / 2, 0.19 + r * 0.21 + h / 2, 0.0], ['#4a1a1a', '#1a2a4a', '#3a3a1a', '#2a1a2a', '#5a3a1a'][(R() * 5) | 0]); x += w + 0.004; } }
+  } else if (n === 'throne') {
+    B.box('wood', [0.3, 0.05, 0.28], [0, 0.22, 0], W2); B.box('wood', [0.3, 0.5, 0.05], [0, 0.45, -0.13], W2); for (const s of [-1, 1]) { B.box('wood', [0.04, 0.26, 0.26], [s * 0.17, 0.13, 0], W2); B.cone('bone', [0.025, 0.1, 5], [s * 0.15, 0.78, -0.13], BN); }
+    B.cone('bone', [0.03, 0.14, 5], [0, 0.82, -0.13], BN); B.box('flesh', [0.24, 0.02, 0.22], [0, 0.26, 0.01], RD); B.ribs([0, 0.32, -0.02], [0, 0, 0], 4, 0.05); B.skull([0, 0.58, -0.02], 0.9, [0.2, 0, 0]); B.tor('iron', [0.045, 0.008, 4, 10], [0, 0.65, -0.02], GD, { r: [1.57, 0, 0] });
+  } else if (n === 'clock') {
+    B.box('wood', [0.26, 0.8, 0.14], [0, 0.4, 0], W2); B.cyl('bone', [0.08, 0.08, 0.02, 14], [0, 0.66, 0.075], BN, { r: [1.57, 0, 0], ao: false }); B.box('iron', [0.008, 0.06, 0.006], [0, 0.69, 0.088], '#111', { ao: false }); B.box('iron', [0.008, 0.045, 0.006], [0.02, 0.65, 0.088], '#111', { ao: false, r: [0, 0, 1.2] });
+    B.box('iron', [0.01, 0.2, 0.01], [0, 0.35, 0.075], '#8a7a4a'); B.sph('iron', [0.03, 0.03, 0.01], [0, 0.25, 0.075], GD); blood(0.03, 0.62, 0.09, 0.012, 0.1);
+  } else if (n === 'gargoyle') {
+    B.sph('stone', [0.11, 0.1, 0.14], [0, 0.17, 0], '#585862', { w: 8, h: 6 }); B.sph('stone', [0.065, 0.06, 0.07], [0, 0.3, 0.12], '#585862', { w: 8, h: 6 });
+    for (const s of [-1, 1]) { B.box('stone', [0.2, 0.22, 0.02], [s * 0.18, 0.28, -0.05], '#4a4a54', { r: [0, s * 0.4, s * 0.6] }); B.cone('stone', [0.014, 0.07, 4], [s * 0.04, 0.38, 0.1], '#4a4a54'); B.sph('glow', [0.011, 0.007, 0.007], [s * 0.03, 0.31, 0.185], '#ff3020', { w: 5, h: 4 }); B.seg('stone', [s * 0.07, 0.1, 0.08], [s * 0.08, 0.0, 0.14], 0.03, 0.025, '#585862', 5); }
+    B.box('stone', [0.24, 0.06, 0.34], [0, 0.03, 0], '#484850');
+  } else if (n === 'bust') {
+    B.box('stone', [0.16, 0.2, 0.16], [0, 0.1, 0], '#5a5a64'); B.sph('stone', [0.09, 0.07, 0.06], [0, 0.26, 0], ST, { w: 8, h: 6 }); B.sph('stone', [0.055, 0.07, 0.055], [0, 0.35, 0], ST, { w: 8, h: 6 }); blood(0.012, 0.34, 0.052, 0.01, 0.06);
+  } else if (n === 'harp') {
+    B.tor('wood', [0.2, 0.014, 4, 14, 2.4], [0, 0.22, 0], GD, { r: [0, 0, 0.35] }); B.box('wood', [0.025, 0.46, 0.03], [-0.17, 0.25, 0], W); B.box('wood', [0.2, 0.025, 0.03], [0, 0.03, 0], W);
+    for (let i = 0; i < 7; i++) if (R() > 0.2) B.box('iron', [0.003, 0.3 - i * 0.025, 0.003], [-0.12 + i * 0.03, 0.22 + i * 0.01, 0], '#9a9a8a');
+  } else if (n === 'casks') {
+    for (const [x, y, z] of [[-0.12, 0.13, 0], [0.12, 0.13, 0.02], [0, 0.37, 0.01]]) { B.cyl('wood', [0.1, 0.1, 0.26, 9], [x, y, z], W, { r: [0, 0, 1.57] }); for (const d of [-0.07, 0.07]) B.tor('iron', [0.1, 0.008, 4, 10], [x + d, y, z], IR, { r: [0, 1.57, 0] }); }
+  } else if (n === 'sarcophagus') {
+    B.box('stone', [0.3, 0.2, 0.7], [0, 0.1, 0], '#6a6a74'); B.box('flesh', [0.22, 0.01, 0.6], [0, 0.205, 0], '#0a0608', { ao: false }); B.box('stone', [0.31, 0.05, 0.5], [0.07, 0.24, 0.08], '#767680', { r: [0, 0.3, 0.1] });
+    B.ribs([-0.02, 0.21, -0.12], [0, 0.4, 0], 4, 0.06); B.skull([0.0, 0.21, 0.18], 0.9, [0, 0.3, 0]); B.bone([-0.06, 0.21, 0.02], [0.05, 0.21, -0.1], BN);
+  } else if (n === 'mirror') {
+    B.box('wood', [0.32, 0.56, 0.03], [0, 0.4, 0], GD); B.box('iron', [0.26, 0.5, 0.01], [0, 0.4, 0.016], '#0a1018', { ao: false }); B.box('wood', [0.28, 0.04, 0.12], [0, 0.02, 0], W2);
+    for (const k of [[0, 0.42, 0.02, 0.2, 0.002, 0.4], [-0.04, 0.5, 0.02, 0.12, 0.002, -0.9]]) B.box('iron', [k[3], k[4], 0.002], [k[0], k[1], k[2]], '#8a96a8', { ao: false, r: [0, 0, k[5]] }); blood(0.05, 0.3, 0.018, 0.1, 0.1);
+  } else if (n === 'table') {
+    B.box('wood', [0.5, 0.03, 0.3], [0, 0.26, 0], W); for (const [x, z] of [[-0.22, -0.12], [0.22, -0.12], [-0.22, 0.12], [0.22, 0.12]]) B.box('wood', [0.03, 0.25, 0.03], [x, 0.125, z], W2);
+    B.candle([-0.1, 0.275, 0], 0.05); B.skull([0.08, 0.31, 0.03], 0.7, [0, 0.5, 0]); B.cyl('iron', [0.02, 0.016, 0.04, 6], [0.17, 0.295, -0.06], GD);
+  } else if (n === 'globe') {
+    B.cyl('wood', [0.04, 0.06, 0.04, 8], [0, 0.02, 0], W2); B.cyl('wood', [0.012, 0.012, 0.16, 5], [0, 0.1, 0], W2); B.sph('wood', [0.09, 0.09, 0.09], [0, 0.26, 0], v === 0 ? '#5a4a30' : '#3a4a5a', { w: 10, h: 8 }); B.tor('iron', [0.1, 0.007, 4, 14], [0, 0.26, 0], GD, { r: [0, 0.5, 0.4] });
+  } else if (n === 'armchair') {
+    B.box('flesh', [0.3, 0.1, 0.28], [0, 0.15, 0], RD); B.box('flesh', [0.3, 0.3, 0.06], [0, 0.32, -0.12], RD); for (const s of [-1, 1]) B.box('flesh', [0.05, 0.18, 0.26], [s * 0.17, 0.2, 0], '#4a0a14'); for (const [x, z] of [[-0.13, -0.11], [0.13, -0.11], [-0.13, 0.11], [0.13, 0.11]]) B.box('wood', [0.03, 0.08, 0.03], [x, 0.04, z], W2);
+  } else if (n === 'chess') {
+    B.box('wood', [0.34, 0.03, 0.34], [0, 0.22, 0], W); B.box('stone', [0.28, 0.01, 0.28], [0, 0.24, 0], '#c8c0a8'); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) if ((i + j) & 1) B.box('stone', [0.07, 0.012, 0.07], [-0.105 + i * 0.07, 0.245, -0.105 + j * 0.07], '#1a1a1e');
+    B.cyl('wood', [0.04, 0.05, 0.22, 6], [0, 0.11, 0], W2); for (let i = 0; i < 5; i++) B.cone('bone', [0.015, 0.05, 6], [(R() - 0.5) * 0.22, 0.27, (R() - 0.5) * 0.22], i & 1 ? '#222' : BN); B.skull([0.06, 0.28, 0.04], 0.45, [0, 0, 0]);
+  } else if (n === 'rug') {
+    B.box('flesh', [0.62, 0.006, 0.42], [0, 0.003, 0], v === 0 ? RD : '#24182a', { ao: false }); B.box('flesh', [0.66, 0.005, 0.46], [0, 0.002, 0], '#8a6a30', { ao: false }); B.box('flesh', [0.3, 0.008, 0.2], [0.05, 0.005, 0], '#3a0709', { ao: false });
+  } else if (n === 'books') {
+    for (let i = 0; i < 4; i++) B.box('wood', [0.14 - i * 0.012, 0.025, 0.1], [(R() - 0.5) * 0.04, 0.0125 + i * 0.026, (R() - 0.5) * 0.03], ['#4a1a1a', '#1a2a4a', '#3a3a1a', '#2a1a2a'][i], { r: [0, (R() - 0.5) * 0.6, 0] }); B.box('bone', [0.1, 0.01, 0.07], [0.12, 0.005, 0.04], BN, { r: [0, 0.5, 0] });
+  } else if (n === 'helm') {
+    B.sph('iron', [0.07, 0.08, 0.075], [0, 0.07, 0], '#767680', { w: 8, h: 6 }); B.box('flesh', [0.08, 0.008, 0.01], [0, 0.07, 0.07], '#050505', { ao: false }); B.cone('flesh', [0.01, 0.12, 4], [0, 0.17, -0.02], RD, { r: [0.3, 0, 0] }); B.skull([0.1, 0.03, 0.05], 0.5, [0, 0.8, 0]);
+  }
+}
+function t3Props4(q) {
+  const n = q.type === 'deco' && DECOR[2][q.k] ? DECOR[2][q.k].n : q.type;
+  if (L4_KNOWN.indexOf(n) < 0) return t3Props(q);   // casse, bauli, barili: gli stessi del piano 1
+  const hs = Math.abs(Math.floor(q.x * 7.3 + q.y * 11.1)), g = new THREE.Group(), v = hs % 3, key = 'l4_' + n + '#' + v;
+  for (const p of t3PropGeo(key, B => l4PropBuild(B, n, v))) g.add(new THREE.Mesh(p.g, p.m));
+  g.userData.brk = key; g.userData.nm = key;
+  const hl = L4_HALO[n]; if (hl) { const sp = l3Halo(hl[0], hl[1], hl[2]); sp.position.set(0, hl[3], 0); g.add(sp); L4.pulse.push({ sp, op: hl[2], sd: hs, sp0: hl[1] }); }
+  if (q.flip) g.rotation.y = Math.PI; g.rotation.y += (q.x * 7.3 + q.y * 3.1) % 1.2;
+  return g;
+}
+function l4RubbleCat(q) {   // macerie: la categoria dipende dal materiale dell'arredo (le stesse del piano 3)
+  const m = q.mat || 'wood';
+  return m === 'stone' || m === 'glass' ? 'l3stone' : m === 'bone' ? 'l3bone' : (m === 'metal' || m === 'rust') ? 'l3iron' : 'l3wood';
+}
+function t3Chand4(c) {   // lampadari di ferro battuto (candele) o bracieri appesi
+  const g = new THREE.Group(), M = l3M(), MG = l3M(), R = hwRng((c.x * 7919 + c.y * 104729) | 0), iron = l3K(34, 34, 40); let halo;
+  g.position.set(c.x, 1.0, c.y);
+  if (c.v === 0) {
+    for (let i = 0; i < 5; i++) l3Cyl(M, [0, -i * 0.04, 0], [0, -i * 0.04 - 0.03, 0], 0.005, 0.005, 4, iron, false);
+    const ring = []; for (let i = 0; i <= 12; i++) { const a = i / 12 * 6.2832; ring.push([Math.cos(a) * 0.15, -0.26, Math.sin(a) * 0.15]); } l3Tube(M, ring, 0.011, 0.011, 5, iron, false);
+    for (let i = 0; i < 6; i++) { const a = i / 6 * 6.2832, x = Math.cos(a) * 0.15, z = Math.sin(a) * 0.15; l3Cyl(M, [0, -0.2, 0], [x, -0.26, z], 0.004, 0.004, 4, iron, false); l3Cyl(M, [x, -0.26, z], [x, -0.19 + R() * 0.02, z], 0.011, 0.013, 6, l3K(222, 210, 180)); l3Ell(MG, [x, -0.17, z], [0.008, 0.02, 0.008], l3K(255, 190, 80), 5); }
+    halo = l3Halo(0xffa850, 1.1, 0.55); halo.position.y = -0.2;
+  } else {
+    l3Cyl(M, [0, -0.3, 0], [0, -0.21, 0], 0.045, 0.11, 8, iron); for (const [x, z] of [[0.09, 0], [-0.09, 0], [0, 0.09], [0, -0.09]]) l3Cyl(M, [0, 0, 0], [x, -0.21, z], 0.004, 0.004, 4, iron, false);
+    l3Ell(MG, [0, -0.17, 0], [0.065, 0.09, 0.065], l3K(255, 140, 40), 7); l3Ell(MG, [0, -0.17, 0], [0.035, 0.06, 0.035], l3K(255, 230, 150), 6);
+    halo = l3Halo(0xff8a3a, 1.3, 0.6); halo.position.y = -0.17;
+  }
+  g.add(l3Mesh(M, l3Lit())); g.add(l3Mesh(MG, l3Glow())); g.add(halo);
+  g.userData.halo = halo; g.userData.hop = halo.material.opacity; g.userData.sd = R() * 6.28; g.userData.chand4 = true;
+  return g;
+}
+
+/* ======================================================================
+   Lo spettro (wraith) in 3D: veste a brandelli, cappuccio con la faccia vuota e due occhi che brillano, mani d'ossa, arma (falce, spada, lanterna,
+   lancia, tridente secondo la variante). Fluttua, la veste ondeggia piu forte se corre, il braccio cala quando attacca; da morto si dissolve.
+   ====================================================================== */
+const l4Ghost = () => L4.ghost || (L4.ghost = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.8, roughness: 0.75, emissive: 0x0c1a3c, side: THREE.DoubleSide, depthWrite: false }));
+function l4WraithParts(wp) {   // le geometrie si costruiscono una volta per arma e si condividono tra tutti gli spettri
+  if (L4.wg[wp]) return L4.wg[wp];
+  const rb = l3K(26, 42, 78), rb2 = l3K(16, 28, 56), hd = l3K(12, 20, 40), bn = l3K(176, 196, 210), steel = l3K(170, 196, 220), wd = l3K(60, 45, 30), M = l3M(), MG = l3M(), P = {}, R = hwRng(wp.length * 131 + 7);
+  l3Cyl(M, [0, 0.2, 0], [0, 0.62, 0], 0.2, 0.085, 10, rb, false); l3Cyl(M, [0, 0.62, 0], [0, 0.72, 0.01], 0.085, 0.06, 8, rb2, false); l3Cyl(M, [0, 0.25, 0], [0, 0.45, 0.04], 0.19, 0.12, 8, rb2, false);
+  l3Ell(M, [0, 0.8, 0.015], [0.085, 0.1, 0.09], hd, 10); l3Cyl(M, [0, 0.8, -0.04], [0, 0.72, -0.19], 0.065, 0.012, 7, hd, true); l3Ell(M, [0, 0.79, 0.058], [0.058, 0.072, 0.04], [0.01, 0.01, 0.02], 8);
+  for (const s of [-1, 1]) l3Ell(M, [s * 0.13, 0.66, 0], [0.06, 0.04, 0.05], rb, 6);
+  P.body = l3Mesh(M, null).geometry;
+  for (const s of [-1, 1]) l3Ell(MG, [s * 0.027, 0.805, 0.088], [0.013, 0.007, 0.007], l3K(159, 252, 255), 5);
+  P.eyes = l3Mesh(MG, null).geometry;
+  P.strips = [];
+  for (let i = 0; i < 9; i++) { const a = i / 9 * 6.2832, Ms = l3M(), L = 0.2 + R() * 0.14; l3Cyl(Ms, [0, 0, 0], [Math.cos(a) * 0.04, -L, Math.sin(a) * 0.04], 0.05, 0.006, 4, i & 1 ? rb : rb2, false); P.strips.push({ g: l3Mesh(Ms, null).geometry, x: Math.cos(a) * 0.17, y: 0.23, z: Math.sin(a) * 0.17 }); }
+  const arm = (s, weapon) => {
+    const Ma = l3M(), Mg = l3M(); l3Tube(Ma, [[0, 0, 0], [s * 0.01, -0.14, 0.07], [s * 0.01, -0.24, 0.16]], 0.04, 0.022, 6, rb, false); l3Ell(Ma, [s * 0.01, -0.27, 0.19], [0.02, 0.03, 0.022], bn, 5);
+    for (let k = -1; k <= 1; k++) l3Cyl(Ma, [s * 0.01 + k * 0.011, -0.27, 0.2], [s * 0.01 + k * 0.011, -0.31, 0.28], 0.004, 0.002, 3, bn, false);
+    if (weapon) { const x = 0.01, z = 0.19;
+      if (wp === 'scythe') { l3Cyl(Ma, [x, -0.55, z], [x, 0.42, z], 0.011, 0.011, 5, wd, false); l3Tube(Ma, [[x, 0.4, z], [x, 0.46, z + 0.1], [x, 0.46, z + 0.22], [x, 0.4, z + 0.32]], 0.022, 0.004, 4, steel, false); }
+      else if (wp === 'sword') { l3Box(Ma, [x, -0.24, z], [0.06, 0.01, 0.012], l3K(34, 34, 40)); l3Box(Ma, [x, -0.01, z], [0.014, 0.22, 0.005], steel); l3Ell(Ma, [x, -0.3, z], [0.016, 0.016, 0.016], l3K(34, 34, 40), 5); }
+      else if (wp === 'lantern') { l3Cyl(Ma, [x, -0.27, z], [x, -0.38, z], 0.004, 0.004, 3, l3K(34, 34, 40), false); l3Box(Ma, [x, -0.43, z], [0.035, 0.05, 0.035], l3K(34, 34, 40)); l3Ell(Mg, [x, -0.43, z], [0.028, 0.04, 0.028], l3K(150, 240, 255), 6); P.lamp = [x, -0.43, z]; }
+      else if (wp === 'spear') { l3Cyl(Ma, [x, -0.6, z], [x, 0.5, z], 0.011, 0.011, 5, wd, false); l3Cyl(Ma, [x, 0.5, z], [x, 0.68, z], 0.03, 0.002, 4, steel, false); }
+      else { l3Cyl(Ma, [x, -0.6, z], [x, 0.45, z], 0.011, 0.011, 5, wd, false); l3Box(Ma, [x, 0.45, z], [0.06, 0.008, 0.008], steel); for (const d of [-0.06, 0, 0.06]) l3Cyl(Ma, [x + d, 0.45, z], [x + d, 0.62, z], 0.008, 0.002, 4, steel, false); }
+    }
+    return [l3Mesh(Ma, null).geometry, Mg.p.length ? l3Mesh(Mg, null).geometry : null];
+  };
+  P.armL = arm(-1, false)[0]; const ar = arm(1, true); P.armR = ar[0]; P.armRG = ar[1];
+  return (L4.wg[wp] = P);
+}
+function t3Wraith(e) {
+  const v = (e.v | 0) % 5, wp = (VARS.wraith[v] || VARS.wraith[0])[0], P = l4WraithParts(wp), g = new THREE.Group(), u = g.userData, ph = hwHash(e.x * 10, e.y * 10, 71) * 6.28;
+  const tint = [[1, 1, 1], [1.15, 0.95, 1.2], [0.9, 1.15, 1], [1.2, 1, 0.9], [0.95, 1.05, 1.25]][v] || [1, 1, 1], mat = l4Ghost().clone(); mat.color.setRGB(tint[0], tint[1], tint[2]);
+  const bd = new THREE.Group(); g.add(bd); bd.add(new THREE.Mesh(P.body, mat)); const eyes = new THREE.Mesh(P.eyes, l3Glow()); bd.add(eyes);
+  const strips = P.strips.map((s, i) => { const sg = new THREE.Group(); sg.position.set(s.x, s.y, s.z); sg.add(new THREE.Mesh(s.g, mat)); sg.userData.ph = i * 1.3; bd.add(sg); return sg; });
+  const mk = (geo, x) => { const a = new THREE.Group(); a.position.set(x, 0.66, 0); a.add(new THREE.Mesh(geo, mat)); bd.add(a); return a; };
+  const aL = mk(P.armL, -0.12), aR = mk(P.armR, 0.12); if (P.armRG) aR.add(new THREE.Mesh(P.armRG, l3Glow()));
+  const halo = l3Halo(0x7fe8ff, 0.5, 0.8); halo.position.set(0, 0.8, 0.1); bd.add(halo);
+  if (P.lamp) { const lh = l3Halo(0x7fe8ff, 0.7, 0.7); lh.position.set(P.lamp[0], P.lamp[1], P.lamp[2]); aR.add(lh); }
+  e.bp = true;   // niente pozza di sangue: e uno spettro
+  g.scale.setScalar(0.92 + hwHash(e.x * 10, e.y * 10, 72) * 0.2);
+  Object.assign(u, { ghost: true, bd, strips, aL, aR, mat, eyes, halo, ph, sc: g.scale.x, spd: 0, px: e.x, py: e.y, hd: 0, at: 0, dt: 0, anim: t3AnimWraith });
+  return g;
+}
+function t3AnimWraith(m, e, mv, d2) {
+  const u = m.userData, dt = T3.dt || 0.016, t = tNow + u.ph; mv = mv || 0;
+  let da = u.hd - m.rotation.y; da = Math.atan2(Math.sin(da), Math.cos(da)); m.rotation.y += da * Math.min(1, dt * 7);
+  u.spd += (mv / dt - u.spd) * Math.min(1, dt * 6); const k = Math.min(1, u.spd / 2.2);
+  if (e.alive) {
+    u.bd.position.y = 0.03 + 0.04 * Math.sin(t * 1.8); u.bd.rotation.x = 0.06 + 0.3 * k; u.bd.rotation.z = Math.sin(t * 1.1) * 0.05;
+    for (const s of u.strips) { const p = s.userData.ph; s.rotation.x = -0.12 - 0.55 * k + Math.sin(t * 3 + p) * (0.12 + 0.25 * k); s.rotation.z = Math.sin(t * 2.3 + p) * 0.12; }
+    u.at = e.state === 'attack' ? u.at + dt : 0; const sw = Math.sin(Math.min(1, u.at / 0.5) * Math.PI);
+    u.aR.rotation.x = -0.35 - 1.7 * sw + Math.sin(t * 1.4) * 0.08; u.aL.rotation.x = -0.25 - 0.9 * sw * 0.5 + Math.sin(t * 1.7 + 1) * 0.1; u.aL.rotation.z = 0.2; u.aR.rotation.z = -0.2;
+    u.halo.material.opacity = 0.65 + 0.2 * Math.sin(t * 3.1) + (e.state === 'attack' ? 0.15 : 0); u.mat.opacity = 0.8;
+  } else {   // da morto si dissolve: sale un poco e svanisce
+    u.dt += dt; const f = Math.min(1, u.dt / 1.6); u.mat.opacity = 0.8 * (1 - f); u.bd.position.y += dt * 0.25; u.eyes.visible = false; u.halo.visible = false; if (f >= 1) m.visible = false;
+  }
+}
+function l4Restore() {   // si lascia il piano 4: le luci tornano com'erano
+  if (T3.l4orig) { T3.amb.color.setHex(T3.l4orig[0]); T3.hand.color.setHex(T3.l4orig[1]); }
+  if (T3.l4R && typeof T3R !== 'undefined') { T3R.make = T3.l4R[0]; T3R.keep = T3.l4R[1]; }
+  T3.l4col = false;
+}
+
+/* ======================================================================
+   Aggiornamento a ogni fotogramma: fiamme, lampadari che oscillano, zone vicine
+   ====================================================================== */
+function t3Sync4() {
+  const t = tNow, px = player.x, py = player.y;
+  for (const c of L4.chunks) {   // zone da 8x8: non si disegnano quelle lontane ne quelle dietro le spalle
+    const dx = c.x - px, dz = c.z - py, d2 = dx * dx + dz * dz, v = d2 < L4CFG.view * L4CFG.view && (d2 < 100 || dx * (player.dirX || 0) + dz * (player.dirY || 0) > 0.2 * Math.sqrt(d2));
+    if (v !== c.vis) { c.vis = v; for (const m of c.ms) m.visible = v; }
+  }
+  for (const f of L4.flames) { const d2 = (f.x - px) ** 2 + (f.z - py) ** 2; f.sp.visible = d2 < 400; if (f.sp.visible) { const fl = 0.75 + 0.25 * Math.sin(t * 13 + f.ph) * Math.sin(t * 7.3 + f.ph * 1.7); f.sp.material.opacity = f.op * fl; } }
+  for (const l of L4.pulse) { const f = 0.7 + 0.3 * Math.sin(t * 11 + l.sd) * Math.sin(t * 5.3 + l.sd); l.sp.material.opacity = l.op * f; l.sp.scale.setScalar(l.sp0 * (0.92 + 0.12 * f)); }
+  for (const c of chands) {   // lampadari: oscillano piano e la fiamma sfarfalla
+    const m = T3.prop.get(c); if (!m || !m.userData.chand4) continue; const u = m.userData, f = 0.8 + 0.2 * Math.sin(t * 11 + u.sd) * Math.sin(t * 6.3 + u.sd * 2);
+    m.rotation.z = Math.sin(t * 0.8 + u.sd) * 0.05; m.rotation.x = Math.cos(t * 0.6 + u.sd) * 0.04; u.halo.material.opacity = u.hop * f;
+  }
+}

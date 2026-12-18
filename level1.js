@@ -2148,7 +2148,7 @@ function t3MarksStep() {   // una variante per fotogramma, appena il 3D parte: n
 // cx, cy: la cella del muro; face: la faccia colpita (0/1 = colpita muovendosi verso +x/-x, 2/3 = verso +y/-y); along: posizione lungo la faccia (0..1); z: quota del colpo sopra il pavimento
 function t3WallMark(cx, cy, face, along, z, type, size) {
   try {
-    if (!T3.on || T3.failed || !T3.scene || (curFloor > 1 && curFloor !== 3)) return;   // piani 1, 2 e 3 in 3D
+    if (!T3.on || T3.failed || !T3.scene || curFloor > 3) return;   // piani 1, 2, 3 e 4 in 3D
     if (!HWM[type]) type = 'hole';
     const B = t3MarksGet(), d = HWM_FACE[face], dx = HWM_DIRS[d][0], dz = HWM_DIRS[d][1], nx = cx + dx, ny = cy + dz;
     if (nx < 0 || ny < 0 || nx >= N || ny >= N) return;

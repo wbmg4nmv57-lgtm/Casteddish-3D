@@ -1,7 +1,7 @@
 /* ######################################################################
    CASTEDDISH - Motore 3D condiviso (usato da tutti i piani)
    Disegno 2D (raycaster) e motore 3D con Three.js (T3: luci, mostri, raccoglibili, casse, rottura, sangue, braccio e armi, prestazioni adattive).
-   Il livello 1 sta in level1.js, il livello 2 in level2.js, il livello 3 in level3.js: vanno caricati DOPO questo file.
+   Il livello 1 sta in level1.js, il livello 2 in level2.js, il livello 3 in level3.js, il livello 4 in level4.js: vanno caricati DOPO questo file.
    ###################################################################### */
 
 /* ======================================================================
@@ -1771,7 +1771,7 @@ function t3Shatter(m, q) {   // l'oggetto e stato distrutto: i suoi pezzi esplod
     }
     for (let i = 0; i < 6; i++) t3Puff(P.x + (Math.random() - 0.5) * 0.3, P.y + 0.08 + Math.random() * 0.25, P.z + (Math.random() - 0.5) * 0.3, dust, 0.35 + Math.random() * 0.25);
   }
-  const nm = u.nm || '', cat = (curFloor === 1 && typeof l2RubbleCat === 'function') ? l2RubbleCat(q) : (curFloor === 3 && typeof l3RubbleCat === 'function') ? l3RubbleCat(q) : /^armor/.test(nm) ? 'armor' : /^rack|^weaponRack/.test(nm) ? 'rack' : (nm === 'barrel' || nm === 'bones' || nm === 'urn') ? nm : 'wood';
+  const nm = u.nm || '', cat = (curFloor === 1 && typeof l2RubbleCat === 'function') ? l2RubbleCat(q) : (curFloor === 3 && typeof l3RubbleCat === 'function') ? l3RubbleCat(q) : (curFloor === 2 && typeof l4RubbleCat === 'function') ? l4RubbleCat(q) : /^armor/.test(nm) ? 'armor' : /^rack|^weaponRack/.test(nm) ? 'rack' : (nm === 'barrel' || nm === 'bones' || nm === 'urn') ? nm : 'wood';
   const rg = new THREE.Group(), vr = Math.abs(Math.floor(q.x * 3.7 + q.y * 5.9)) % 3;
   for (const p of t3PropGeo('rubble_' + cat + '#' + vr, B => (/^l2/.test(cat) ? t3MRubble2(B, cat) : /^l3/.test(cat) ? t3MRubble3(B, cat) : t3MRubble(B, cat)), 0.15)) rg.add(new THREE.Mesh(p.g, p.m));
   rg.position.set(P.x, P.y, P.z); rg.rotation.y = (q.x * 5.1 + q.y * 2.3) % 6.28; rg.scale.setScalar(0.2); T3.root.add(rg);
@@ -1929,10 +1929,11 @@ function t3BloodMist(B, x, y, z, big, dx, dz) {   // nebbiolina rossa all'impatt
 
 // Chiamata dal motore (ai-and-update.js) quando un proiettile colpisce il demone e: (x, y, z) e il punto d'impatto, (dx, dy) la direzione del colpo
 function t3Blood(e, x, y, z, dx, dy) {
+  if (e.type === 'wraith') return;   // gli spettri non sanguinano
   try { t3BloodHit(e, x, y, z, dx, dy); } catch (err) { if (!T3.blErr) { T3.blErr = 1; console.error('Sangue 3D:', err); } }
 }
 function t3BloodHit(e, x, y, z, dx, dy) {
-  if (!e || !T3.on || T3.failed || !T3.scene || (curFloor > 1 && curFloor !== 3)) return;
+  if (!e || !T3.on || T3.failed || !T3.scene || curFloor > 3) return;
   const B = t3BloodGet(e.type === 'ghoul'), R = Math.random, l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
   const T = TYPES[e.type] || TYPES.demon, top = T.sc * (e.hs || 1), kill = !e.alive;
   // il proiettile si ferma un poco prima del corpo: lo spruzzo parte dal punto in cui la sua traiettoria entra nel busto (cilindro di raggio rho attorno al demone)
@@ -2129,7 +2130,7 @@ function t3FxLights() {
 
 function t3Sync() {
   gfxGuard();   // se lo shader delle texture continue non parte, si torna alla versione semplice
-  const cam = T3.cam, px = player.x, py = player.y, P = PAL[curFloor] || PAL[0], st = ++T3.stamp, C = (curFloor === 1 && typeof L2CFG !== 'undefined') ? L2CFG : (curFloor === 3 && typeof L3CFG !== 'undefined') ? L3CFG : T3CFG;   // C: luminosita del piano in corso
+  const cam = T3.cam, px = player.x, py = player.y, P = PAL[curFloor] || PAL[0], st = ++T3.stamp, C = (curFloor === 1 && typeof L2CFG !== 'undefined') ? L2CFG : (curFloor === 3 && typeof L3CFG !== 'undefined') ? L3CFG : (curFloor === 2 && typeof L4CFG !== 'undefined') ? L4CFG : T3CFG;   // C: luminosita del piano in corso
   const nowMs = performance.now(); T3.dt = Math.min(0.05, (nowMs - (T3.lastMs || nowMs)) / 1000) || 0.016; T3.lastMs = nowMs;
   const k = shake && shake.t > 0 ? shake.a * shake.t / shake.max * 0.004 : 0, r = () => (Math.random() - 0.5) * k;
   const ey = 0.5 + W1.camH + (W1.fall > 0 ? (W1.fall / 0.8) ** 2 * 1.4 : 0);   // la camera segue il pavimento (e la caduta)
@@ -2177,7 +2178,7 @@ function t3Sync() {
     if (e.alive && e.foe && e.foe.alive) u.hd = Math.atan2(e.foe.x - e.x, e.foe.y - e.y);   // rissa tra mostri: guarda il rivale (prima si girava verso il giocatore e il corpo si contorceva)
     else if (e.alive && (e.state === 'attack' || e.state === 'summon' || T.boss || e.fc)) u.hd = Math.atan2(px - e.x, py - e.y);
     (u.anim || (u.glb ? t3AnimW : t3Anim))(m, e, mv, d2); if (u.bomb) t3BombFx(u, e);   // u.anim: animazione propria del modello (il ghoul 3D del piano 2 usa t3AnimG)
-    if (!e.alive && e.burned && d2 < 400 && !u.proxy) { try { t3Burn(m, e, u, d2); } catch (err) { if (!T3.blErr) { T3.blErr = 1; console.error('Carbonizzazione 3D:', err); } } }   // morto bruciato: corpo carbonizzato, brace e fumo
+    if (!e.alive && e.burned && d2 < 400 && !u.proxy && !u.ghost) { try { t3Burn(m, e, u, d2); } catch (err) { if (!T3.blErr) { T3.blErr = 1; console.error('Carbonizzazione 3D:', err); } } }   // morto bruciato: corpo carbonizzato, brace e fumo
     // barra vita: compare solo dopo il primo colpo
     const show = e.alive && e.hp < e.mhp && d2 < 144, b = t3Get(T3.bars, e, () => { const g = new THREE.Group(), mk = (c, z) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.04), new THREE.MeshBasicMaterial({ color: c, fog: false })); o.position.z = z; g.add(o); return o; }; mk(0x000000, 0); g.userData.fg = mk(0xdd2222, 0.001); return g; });
     b.visible = show; if (show) { const q = Math.max(0, e.hp / e.mhp); b.position.set(e.x, world1H(e.x, e.y) + u.sc * 0.98 + 0.12, e.y); b.quaternion.copy(cam.quaternion); b.userData.fg.scale.x = Math.max(0.001, q); b.userData.fg.position.x = -0.2 * (1 - q); }
@@ -2197,7 +2198,7 @@ function t3Sync() {
   // oggetti di scena
   for (const q of props) {
     if ((q.x - px) ** 2 + (q.y - py) ** 2 > (T3.prop.has(q) ? T3R.keep : T3R.make)) continue;
-    const m = t3Get(T3.prop, q, () => { const o = (curFloor === 1 && typeof t3Props2 === 'function') ? t3Props2(q) : (curFloor === 3 && typeof t3Props3 === 'function') ? t3Props3(q) : t3Props(q); o.position.set(q.x, world1H(q.x, q.y), q.y); return o; });
+    const m = t3Get(T3.prop, q, () => { const o = (curFloor === 1 && typeof t3Props2 === 'function') ? t3Props2(q) : (curFloor === 3 && typeof t3Props3 === 'function') ? t3Props3(q) : (curFloor === 2 && typeof t3Props4 === 'function') ? t3Props4(q) : t3Props(q); o.position.set(q.x, world1H(q.x, q.y), q.y); return o; });
     if (m.userData.lid) m.userData.lid.rotation.x = q.open ? -1.2 : 0;
     const u = m.userData;   // colpito: il modello trema per un attimo
     if (u.hp === undefined) u.hp = q.hp; if (q.hp < u.hp) u.shake = 0.3; u.hp = q.hp;
@@ -2207,7 +2208,7 @@ function t3Sync() {
   // lampadari appesi al soffitto
   for (const c of chands) {
     if ((c.x - px) ** 2 + (c.y - py) ** 2 > (T3.prop.has(c) ? T3R.keep : T3R.make)) continue;
-    const m = t3Get(T3.prop, c, () => { if (curFloor === 1 && typeof t3Chand2 === 'function') return t3Chand2(c); if (curFloor === 3 && typeof t3Chand3 === 'function') return t3Chand3(c); const g = new THREE.Group(); for (const p of t3PropGeo('chand', t3MChand)) g.add(new THREE.Mesh(p.g, p.m)); g.position.set(c.x, world1C(c.x, c.y) - 1, c.y); return g; });
+    const m = t3Get(T3.prop, c, () => { if (curFloor === 1 && typeof t3Chand2 === 'function') return t3Chand2(c); if (curFloor === 3 && typeof t3Chand3 === 'function') return t3Chand3(c); if (curFloor === 2 && typeof t3Chand4 === 'function') return t3Chand4(c); const g = new THREE.Group(); for (const p of t3PropGeo('chand', t3MChand)) g.add(new THREE.Mesh(p.g, p.m)); g.position.set(c.x, world1C(c.x, c.y) - 1, c.y); return g; });
   }
   t3Stale(T3.prop);
   for (const d of debris) {   // schegge lanciate dalla rottura
@@ -2219,6 +2220,7 @@ function t3Sync() {
   try { t3MarksStep(); } catch (err) { if (!T3.wmErr) { T3.wmErr = 1; console.error('Segni d\'impatto 3D:', err); } }   // prepara i segni d'impatto sui muri, uno per fotogramma
   try { if (!T3.bl) t3BloodGet(); t3BloodStep(T3.dt); } catch (err) { if (!T3.blErr) { T3.blErr = 1; console.error('Sangue 3D:', err); } }   // sangue: spruzzi e pozze
   if (curFloor === 1 && typeof t3Sync2 === 'function') { try { t3Sync2(); } catch (err) { if (!T3.l2Err) { T3.l2Err = 1; console.error('Piano 2 in 3D (aggiornamento):', err); } } }   // sfarfallio delle lampade e bolle dei ghoul
+  if (curFloor === 2 && typeof t3Sync4 === 'function') { try { t3Sync4(); } catch (err) { if (!T3.l4Err) { T3.l4Err = 1; console.error('Piano 4 in 3D (aggiornamento):', err); } } }
   if (curFloor === 3 && typeof t3Sync3 === 'function') { try { t3Sync3(); } catch (err) { if (!T3.l3Err) { T3.l3Err = 1; console.error('Piano 3 in 3D (aggiornamento):', err); } } }   // fiamme, lucciole, acqua, nebbia e luci degli orbi delle streghe
   world1Sync3D();
 }
@@ -2247,6 +2249,7 @@ function t3BombFx(u, e) {
 }
 // il modello del mostro: il ghoul ha il suo (level2.js); se non si riesce a costruirlo si usa quello del demone
 function t3NewMob(e, far) {
+  if (e.type === 'wraith' && typeof t3Wraith === 'function') { try { return t3Wraith(e); } catch (err) { if (!T3.wrErr) { T3.wrErr = 1; console.error('Spettro 3D non disponibile, uso il demone:', err); } } }
   if (e.type === 'witch' && typeof t3Witch === 'function') { try { return t3Witch(e); } catch (err) { if (!T3.wiErr) { T3.wiErr = 1; console.error('Strega 3D non disponibile, uso il demone:', err); } } }
   if (e.type === 'ghoul' && typeof t3Ghoul === 'function') { try { const gm = t3Ghoul(e); if (e.bomb) t3BombRig(gm, e); return gm; } catch (err) { if (!T3.ghErr) { T3.ghErr = 1; console.error('Ghoul 3D non disponibile, uso il demone:', err); } } }
   if (e.type === 'demon') { try { return far ? t3MobWLite(e) : t3MobW(e); } catch (err) { if (!T3.wErr) { T3.wErr = 1; console.error('Demone 3D (modello GLB) non disponibile, uso quello procedurale:', err); } } }
@@ -2648,10 +2651,10 @@ function t3PerfFrame(a, b, c) {
 function t3PerfText() { return T3.on && T3.cv && T3.cv.style.display !== 'none' ? T3P.txt : ''; }
 
 function render3D() {
-  const ok3 = curFloor === 0 || (curFloor === 1 && typeof t3Build2 === 'function' && !T3.failed2) || (curFloor === 3 && typeof t3Build3 === 'function' && !T3.failed3);   // piano 1, piano 2 (level2.js) e piano 3 (level3.js) sono in 3D
+  const ok3 = curFloor === 0 || (curFloor === 1 && typeof t3Build2 === 'function' && !T3.failed2) || (curFloor === 3 && typeof t3Build3 === 'function' && !T3.failed3) || (curFloor === 2 && typeof t3Build4 === 'function' && !T3.failed4);   // piano 1, piano 2 (level2.js) e piano 3 (level3.js) sono in 3D
   if (T3.failed || typeof THREE === 'undefined' || !ok3 || !gameStarted) {
     T3.vmOn = false; if (T3.cv) T3.cv.style.display = 'none';
-    t3Tag(gameStarted && (curFloor <= 1 || curFloor === 3) ? (T3.failed ? '2D, errore 3D: ' + T3.err : curFloor === 1 && T3.failed2 ? '2D, errore 3D: ' + T3.err2 : curFloor === 3 && T3.failed3 ? '2D, errore 3D: ' + T3.err3 : curFloor === 3 && typeof t3Build3 !== 'function' ? '2D: manca level3.js (controlla index.html e che il file sia caricato)' : typeof THREE === 'undefined' ? 'Three.js non caricato' : '') : '');
+    t3Tag(gameStarted && curFloor <= 3 ? (T3.failed ? '2D, errore 3D: ' + T3.err : curFloor === 1 && T3.failed2 ? '2D, errore 3D: ' + T3.err2 : curFloor === 2 && T3.failed4 ? '2D, errore 3D: ' + T3.err4 : curFloor === 3 && T3.failed3 ? '2D, errore 3D: ' + T3.err3 : curFloor === 3 && typeof t3Build3 !== 'function' ? '2D: manca level3.js (controlla index.html e che il file sia caricato)' : typeof THREE === 'undefined' ? 'Three.js non caricato' : '') : '');
     return false;
   }
   try {
@@ -2659,8 +2662,9 @@ function render3D() {
     world1Ensure();
     T3.cv.style.display = ''; t3Tag(W1.dead ? '3D, trappole ferme' : '3D');
     const sig = curFloor + '|' + torches.length + '|' + (torches[0] ? torches[0].x + ',' + torches[0].y : '') + '|' + map[doorCell] + '|' + (doorAnim ? doorAnim.s : '') + '|' + W1.ver;
-    if (T3.l3col && curFloor !== 3 && typeof l3Restore === 'function') l3Restore();   // si e lasciato il piano 3: via la luce verdina e le luci delle streghe
-    if (sig !== T3.sig) { T3.sig = sig; if (curFloor === 1) t3Build2(); else if (curFloor === 3) t3Build3(); else t3Build(); }
+    if (T3.l3col && curFloor !== 3 && typeof l3Restore === 'function') l3Restore();
+    if (T3.l4col && curFloor !== 2 && typeof l4Restore === 'function') l4Restore();   // si e lasciato il piano 4: luci di prima   // si e lasciato il piano 3: via la luce verdina e le luci delle streghe
+    if (sig !== T3.sig) { T3.sig = sig; if (curFloor === 1) t3Build2(); else if (curFloor === 3) t3Build3(); else if (curFloor === 2) t3Build4(); else t3Build(); }
     flick = (0.9 + 0.1 * Math.sin(tNow * 17) * Math.sin(tNow * 5.3) + (Math.random() - 0.5) * 0.06) * powerK;
     const pa = performance.now(); t3Sync(); const pb = performance.now(); T3.gl.render(T3.scene, T3.cam); t3PerfFrame(pa, pb, performance.now());
     T3.vmOn = false;   // braccio e arma in 3D sopra il mondo; se qualcosa va storto resta l'arma 2D
@@ -2671,7 +2675,7 @@ function render3D() {
     return true;
   } catch (err) {
     console.error('3D disattivato, torno al 2D:', err); const msg = String((err && err.message) || err).slice(0, 60);
-    if (curFloor === 1) { T3.failed2 = true; T3.err2 = msg; } else if (curFloor === 3) { T3.failed3 = true; T3.err3 = msg; } else { T3.failed = true; T3.err = msg; }   // un errore nel piano 2 o 3 spegne il 3D solo li
+    if (curFloor === 1) { T3.failed2 = true; T3.err2 = msg; } else if (curFloor === 2) { T3.failed4 = true; T3.err4 = msg; } else if (curFloor === 3) { T3.failed3 = true; T3.err3 = msg; } else { T3.failed = true; T3.err = msg; }   // un errore nel piano 2 o 3 spegne il 3D solo li
     if (T3.cv) T3.cv.style.display = 'none'; return false;
   }
 }

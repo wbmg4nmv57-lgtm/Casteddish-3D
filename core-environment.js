@@ -716,7 +716,7 @@ function loadFloor(prog) {
       }
       if (!q) q = pc();
       placed.push(q); enemies.push(mkEnemy(q[0], q[1], ENEMY_OF[f]));
-      if (f === 1 && Math.random() < 0.16) makeBomber(enemies[enemies.length - 1]);   // piano 2: circa un ghoul su sei e un bombarolo
+      if (f === 1) { const ne = enemies[enemies.length - 1], r = Math.random(); if (r < 0.16) makeBomber(ne); else if (r < 0.26) makeElectric(ne); }   // piano 2: 16% bombaroli, 10% con la scarica elettrica, gli altri normali
     }
   }
   (f === 4 ? [2, 2, 3, 3, 3, 1, 4, 5, 6, 7] : (f === 0 ? [1, 1, 2, 2, 3, 4, 5, 7] : [1, 2, 3, 4, 5, 5, 6, 7]).flatMap(k => Array(FM[f]).fill(k))).forEach(k => { const q = pc(); pickups.push({ kind: k, x: q[0], y: q[1], taken: false }); });

@@ -296,7 +296,7 @@ function world1Update(dt) {
     }
     for (let i = W1.darts.length - 1; i >= 0; i--) {
       const a = W1.darts[i]; a.x += a.dx * dt * 7; a.y += a.dy * dt * 7;
-      if (isWall(a.x, a.y)) W1.darts.splice(i, 1); else if (Math.hypot(a.x - px, a.y - py) < 0.3) { hurt(9); W1.darts.splice(i, 1); }
+      if (isWall(a.x, a.y)) W1.darts.splice(i, 1); else if (Math.hypot(a.x - px, a.y - py) < 0.3) { hurt(9, a.x - a.dx * 2, a.y - a.dy * 2); W1.darts.splice(i, 1); }
     }
     for (const c of W1.crush) {   // soffitto schiacciante: tremore e polvere di avvertimento, poi cade di colpo
       const p = (W1.t + c.o) % 4.6, z0 = c.sz;

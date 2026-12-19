@@ -619,6 +619,7 @@ function respawn() {   // easy / medium: back to the start of the last floor, wi
   document.getElementById('endScreen').classList.add('hide');
 }
 function startGame(key, timed, level) {
+  if (typeof dmgFxReset === 'function') dmgFxReset();   // via gocce, rosso e suoni ovattati della partita precedente
   diffKey = key; DIFF = DIFFS[key]; TIMED = !!timed && key === 'hard'; startLevel = level || 0;
   document.getElementById('menu').classList.add('hide');
   setTimeout(() => { document.getElementById('menu').style.display = 'none'; }, 700);

@@ -2135,6 +2135,7 @@ function t3Sync() {
   const k = shake && shake.t > 0 ? shake.a * shake.t / shake.max * 0.004 : 0, r = () => (Math.random() - 0.5) * k;
   const ey = 0.5 + W1.camH + (W1.fall > 0 ? (W1.fall / 0.8) ** 2 * 1.4 : 0);   // la camera segue il pavimento (e la caduta)
   cam.position.set(px + r(), ey + r(), py + r()); cam.lookAt(px + player.dirX, ey, py + player.dirY);
+  if (typeof dmgFx !== 'undefined' && (dmgFx.pit || dmgFx.roll)) { cam.rotateX(dmgFx.pit); cam.rotateZ(dmgFx.roll); }   // contraccolpo dei colpi subiti (damage-fx.js)
   // luci: le 6 torce piu vicine illuminano davvero i muri
   // Le luci sono sempre le stesse 7: quella che non serve ha intensita 0 invece di essere spenta con visible=false. Cambiare il numero di luci
   // costringe Three.js a ricompilare gli shader di tutti i materiali (scatto a ogni passo vicino a una torcia). Niente liste ne ordinamenti
@@ -2272,15 +2273,16 @@ function t3BombRig(m, e) {
   const mats = { stick: mat, metal: new THREE.MeshStandardMaterial({ color: 0x4a4a50, roughness: 0.4, metalness: 0.8 }), leather: new THREE.MeshStandardMaterial({ color: 0x4a3018, roughness: 0.9 }), fuse: new THREE.MeshStandardMaterial({ color: 0xd8cfa8, roughness: 0.9 }), wire: new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.6 }) };
   const parent = u.sk[i];
   for (const k in L) { if (!L[k].length) continue; try { const mesh = new THREE.Mesh(t3Merge(L[k]), mats[k]); parent.add(mesh); if (u.all) u.all.push(mesh); } catch (err) { T3.rigErr = T3.rigErr || (k + ': ' + (err && err.message)); } }
-  const led = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 8), new THREE.MeshBasicMaterial({ color: 0x3a0a04 })), spark = new THREE.Mesh(new THREE.SphereGeometry(0.013, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true, opacity: 0 }));
-  const tx = T3.haloTex || (typeof SH !== 'undefined' && SH.haloW ? (T3.haloTex = new THREE.CanvasTexture(SH.haloW)) : null), glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, color: 0xff3010, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));   // senza la texture dell'alone sarebbe un quadrato: in quel caso resta invisibile
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.016, 12, 10), new THREE.MeshBasicMaterial({ color: 0x3a0a04, fog: false })), spark = new THREE.Mesh(new THREE.SphereGeometry(0.013, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true, opacity: 0 }));
+  const tx = T3.haloTex || (typeof SH !== 'undefined' && SH.haloW ? (T3.haloTex = new THREE.CanvasTexture(SH.haloW)) : null), glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, color: 0xff3010, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));   // senza la texture dell'alone sarebbe un quadrato: in quel caso resta invisibile
   const put = (o, x, y, z) => { o.position.set(x - b.wp[0], y - b.wp[1], z - b.wp[2]).applyQuaternion(w); parent.add(o); if (u.all) u.all.push(o); };
-  put(led, 0.022, 0.943, 0.146); put(spark, -0.03, 0.9, 0.13); if (tx) { put(glow, 0, 0.8, 0.17); glow.scale.set(0.34, 0.34, 1); } else glow.visible = false;
-  u.bomb = { mat, led, spark, glow };
+  put(led, 0.022, 0.943, 0.146); put(spark, -0.03, 0.9, 0.13); if (tx) { put(glow, 0, 0.8, 0.17); glow.scale.set(0.55, 0.55, 1); } else glow.visible = false;
+  u.bomb = { mat, led, spark, glow, ph: Math.random() * 6.28 };
 }
-function t3BombFx(u, e) {
-  const z = u.bomb, f = e.alive && e.bfi ? Math.max(0, Math.min(1, e.bfl / e.bfi)) : 0;
-  z.mat.emissiveIntensity = 1.6 * f; z.glow.material.opacity = 0.85 * f; z.led.material.color.setHex(f > 0.15 ? 0xff3a18 : 0x3a0a04); z.spark.material.opacity = e.alive ? 0.4 + 0.6 * f : 0;
+function t3BombFx(u, e) {   // lucina del detonatore e bagliore: prima di scattare lampeggia piano (un lampo ogni ~0,9 s) per farlo riconoscere da lontano; poi a ritmo del ticchettio
+  const z = u.bomb; let f = 0;
+  if (e.alive) f = e.act && e.bfi ? Math.max(0, Math.min(1, e.bfl / e.bfi)) : (Math.sin(tNow * 7 + z.ph) > 0.45 ? 1 : 0);
+  z.mat.emissiveIntensity = 1.6 * f; z.glow.material.opacity = 0.95 * f; z.led.material.color.setHex(f > 0.15 ? 0xff3a18 : 0x3a0a04); z.spark.material.opacity = e.alive ? 0.35 + 0.65 * f : 0;
 }
 // il modello del mostro: il ghoul ha il suo (level2.js); se non si riesce a costruirlo si usa quello del demone
 function t3NewMob(e, far) {

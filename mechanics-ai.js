@@ -114,7 +114,7 @@ function splashAt(x, y, dmg, rad, marked) {
   sfxAt('explosion', x, y, 22, 1.0);
   for (const e of enemies) { const d = Math.hypot(x - e.x, y - e.y); if (e.alive && d < rad) { damageEnemy(e, dmg * (1 - (d / rad) * 0.6)); blastDeath(e, x, y, d, rad); } }
   const dp = Math.hypot(x - player.x, y - player.y);
-  if (dp < rad) hurt(dmg * 0.3 * (1 - dp / rad));
+  if (dp < rad) hurt(dmg * 0.3 * (1 - dp / rad), x, y);
   for (const q of props.slice()) if (Math.hypot(q.x - x, q.y - y) < rad) hurtProp(q, dmg);
   if (!marked) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) wallMark(x, y, dx, dy, 0.3, 'blast', 1.3, MARK_SIZE.blast);
 }
@@ -168,6 +168,9 @@ function makeBomber(e) {
   e.bomb = true; e.bh = 'normal'; e.tc = null; e.abil = null; e.act = false; e.bt2 = 0.5 + Math.random(); e.bfl = 0; e.bfi = 0.2; e.fuse = 0;
   const mo = (VARS.ghoul[e.v] || [])[2] || {}; if (mo.abil) e.v = 0;
 }
+function makeElectric(e) {   // ghoul con la scarica elettrica azzurra (ne ha il 10%): la sua abilita e la stessa del ghoul zoppo col tridente
+  if (e.type !== 'ghoul' || e.bomb) return; e.abil = 'elec'; e.bh = 'normal';
+}
 function bombBlast(e, byShot) {
   if (!e.alive) return;
   const x = e.x, y = e.y, R = 4.2, D = 85, dp = blastFx(x, y);
@@ -177,7 +180,7 @@ function bombBlast(e, byShot) {
     if (!q.alive || q === e) continue; const d = Math.hypot(x - q.x, y - q.y); if (d >= R) continue;
     if (q.bomb) { if (q.fz === undefined) q.fz = 0.1 + d * 0.06; } else { damageEnemy(q, D * 1.4 * (1 - d / R * 0.6)); blastDeath(q, x, y, d, R); }   // altre dinamiti: esplosione a catena
   }
-  if (dp < R && (dp < 1.6 || los(x, y, player.x, player.y))) hurt(D * (1 - dp / R * 0.75));
+  if (dp < R && (dp < 1.6 || los(x, y, player.x, player.y))) hurt(D * (1 - dp / R * 0.75), x, y);
   for (const o of props.slice()) { const d = Math.hypot(o.x - x, o.y - y); if (o.type === 'xbarrel' && d < R && o.fuse === undefined) { o.fuse = 0.15 + d * 0.09; fuses.push(o); } }
 }
 function bombAI(e, dt, dist) {
@@ -201,7 +204,7 @@ function barrelBlast(q) {
     const d = Math.hypot(x - e.x, y - e.y);
     if (e.alive && d < BLAST_R && (d < 1.2 || los(x, y, e.x, e.y))) { damageEnemy(e, BLAST_D * (1 - (d / BLAST_R) * 0.6)); blastDeath(e, x, y, d, BLAST_R); }
   }
-  if (dp < BLAST_R && (dp < 1.2 || los(x, y, player.x, player.y))) hurt(BLAST_D * 0.3 * (1 - dp / BLAST_R));
+  if (dp < BLAST_R && (dp < 1.2 || los(x, y, player.x, player.y))) hurt(BLAST_D * 0.3 * (1 - dp / BLAST_R), q.x, q.y);
   for (const o of props.slice()) {   // neighbours: other barrels go off a moment later (chain reaction), the rest breaks
     const d = Math.hypot(o.x - x, o.y - y);
     if (d >= BLAST_R) continue;
@@ -213,7 +216,7 @@ function barrelBlast(q) {
 function grenadeBlast(x, y, dmg, rad, wallHit) {
   const dp = blastFx(x, y, wallHit);   // a wall hit has already left its mark
   for (const e of enemies) { const d = Math.hypot(x - e.x, y - e.y); if (e.alive && d < rad) { damageEnemy(e, dmg * (1 - (d / rad) * 0.6)); blastDeath(e, x, y, d, rad); } }
-  if (dp < rad) hurt(dmg * 0.3 * (1 - dp / rad));
+  if (dp < rad) hurt(dmg * 0.3 * (1 - dp / rad), x, y);
   for (const q of props.slice()) if (Math.hypot(q.x - x, q.y - y) < rad) hurtProp(q, dmg);
 }
 
@@ -333,15 +336,16 @@ function rotatePlayer(a) {
 let rawDt = 0, tNow = 0, fieldT = 0, doorOpen = false, won = false, remaining = 0;
 const eShots = [], field = new Int16Array(NMAX * NMAX);
 
-function hurt(d) {
+function hurt(d, sx, sy) {   // (sx, sy) = da dove arriva il colpo, se si sa: serve a scuotere la visuale dal lato giusto (damage-fx.js)
   if (player.hp <= 0 || won) return;
-  d *= DIFF.dmg;
+  d *= DIFF.dmg; const d0 = d;
   if (armor.t >= 0 && armor.ap > 0) {
     const a = Math.min(armor.ap, d * ARMORS[armor.t].abs); armor.ap -= a; d -= a;
     if (armor.ap <= 0) { armor.t = -1; armor.ap = 0; say('ARMATURA DISTRUTTA'); sfx('armor_break', 0.9); }
   }
   if (hsT <= 0 && d > 0.05) { hsT = 0.6; sfx('hurt_player', 0.85); }
   player.hp = Math.max(0, player.hp - d);
+  if (d0 >= 3 && typeof dmgFxHit === 'function') dmgFxHit(d0, sx, sy);   // scossone, bagliore e gocce di sangue
   const o = document.getElementById('damageOverlay');
   o.style.backgroundColor = 'rgba(220, 38, 38, 0.4)';
   setTimeout(() => { o.style.backgroundColor = 'rgba(220, 38, 38, 0)'; }, 80);
@@ -395,9 +399,9 @@ function aimShot(e, ang, o) {   // a projectile from e towards the player, turne
 }
 const fan = (e, n, spread, o) => { for (let i = 0; i < n; i++) aimShot(e, (i - (n - 1) / 2) * spread, o); };
 function ringShots(e, n, o) { for (let i = 0; i < n; i++) { const a = i * 6.2832 / n; eShots.push(Object.assign({ x: e.x, y: e.y, dx: Math.cos(a), dy: Math.sin(a), life: 5, kind: 'bolt', sp: 4, dmg: 10, own: e }, o)); } }
-function meleeHit(e, reach, dmg) { if (dstP(e) < reach) { hurt(dmg); return true; } return false; }
+function meleeHit(e, reach, dmg) { if (dstP(e) < reach) { hurt(dmg, e.x, e.y); return true; } return false; }
 function ringFx(x, y, r, col) { fxs.push({ x, y, cv: 'ring' + col, life: 0.55, t: 0, s0: 0.3, s1: r * 2.1 }); }
-function slam(e, r, dmg, col) { ringFx(e.x, e.y, r, col || 'W'); sfxAt('explosion', e.x, e.y, 20, 0.9); if (dstP(e) < r) hurt(dmg); }
+function slam(e, r, dmg, col) { ringFx(e.x, e.y, r, col || 'W'); sfxAt('explosion', e.x, e.y, 20, 0.9); if (dstP(e) < r) hurt(dmg, e.x, e.y); }
 function strike(x, y, delay, r, dmg, kind) { strikes.push({ x, y, t: delay, r, dmg, kind }); }
 function beamOn(e, dur, dps, col) { beams.push({ e, t: dur, dps, col, ok: false, s: 0 }); }
 function blinkTo(e, r0, r1) {
@@ -453,7 +457,7 @@ function infight(a, b) {   // bosses keep their own AI and never take part
 }
 function bloatBurst(e) {   // il demone gonfio scoppia: ondata tossica che ferisce il giocatore e i mostri vicini, e puo farne scoppiare altri a catena
   const R = 2.8; ringFx(e.x, e.y, R, 'R'); sfxAt('explosion', e.x, e.y, 20, 0.9);
-  const d = dstP(e); if (d < R) hurt(8 + 22 * (1 - d / R));
+  const d = dstP(e); if (d < R) hurt(8 + 22 * (1 - d / R), e.x, e.y);
   if (d < 9) { shake.a = Math.max(shake.t > 0 ? shake.a : 0, 9); shake.t = shake.max = 0.4; }
   for (const q of enemies) { if (q === e || !q.alive || TYPES[q.type].boss) continue; const dq = Math.hypot(q.x - e.x, q.y - e.y); if (dq < R) { damageEnemy(q, 45 * (1 - 0.6 * dq / R), true); blastDeath(q, e.x, e.y, dq, R); } }
 }
@@ -573,7 +577,7 @@ const KIT = {
     ['bite', 1.6, 0.4, 0, 2.3, 0, (e) => { if (meleeHit(e, 2.3, 18)) e.hp = Math.min(e.mhp, e.hp + 40); }]] },
   wyrm: { st: 'keep', mv: [
     ['frost', 3.5, 0.8, 0, 12, 1, (e) => fan(e, 9, 0.1, { kind: 'ice', sp: 7, dmg: 8, slow: 2 })],
-    ['nova', 7, 1.0, 0, 99, 0, (e) => { ringFx(e.x, e.y, 5.5, 'B'); sfxAt('explosion', e.x, e.y, 20, 0.9); if (dstP(e) < 5.5) { hurt(20); player.slow = 3; } }],
+    ['nova', 7, 1.0, 0, 99, 0, (e) => { ringFx(e.x, e.y, 5.5, 'B'); sfxAt('explosion', e.x, e.y, 20, 0.9); if (dstP(e) < 5.5) { hurt(20, e.x, e.y); player.slow = 3; } }],
     ['tail', 2, 0.5, 0, 3.4, 0, (e) => { ringFx(e.x, e.y, 3, 'B'); meleeHit(e, 3.4, 26); }]] },
   storm: { st: 'keep', mv: [
     ['bolts', 6, 1.0, 0, 99, 1, () => { strike(player.x, player.y, 0.9, 1.3, 26, 'bolt'); for (let i = 0; i < 6; i++) strike(player.x + (Math.random() - 0.5) * 8, player.y + (Math.random() - 0.5) * 8, 1.0 + i * 0.1, 1.3, 26, 'bolt'); }],
@@ -605,7 +609,7 @@ function bossAI(e, dt, dist) {
     e.animTimer += dt * 3; if (e.animTimer > 0.15) { e.frame = (e.frame + 1) % 8; e.animTimer = 0; }
     if (!isWall(e.x + D.x * D.sp * dt, e.y)) e.x += D.x * D.sp * dt;
     if (!isWall(e.x, e.y + D.y * D.sp * dt)) e.y += D.y * D.sp * dt;
-    if (!D.hit && dstP(e) < (T.r || 0.5) + 0.7) { D.hit = true; hurt(D.dmg); }
+    if (!D.hit && dstP(e) < (T.r || 0.5) + 0.7) { D.hit = true; hurt(D.dmg, e.x, e.y); }
     if (D.t <= 0 || Math.hypot(e.x - ox, e.y - oy) < D.sp * dt * 0.2) A.dash = null;
     return;
   }
@@ -630,7 +634,7 @@ function updateCombatFx(dt) {
   for (let i = strikes.length - 1; i >= 0; i--) {   // delayed blasts: meteors and lightning, marked on the floor beforehand
     const k = strikes[i]; k.t -= dt; if (k.t > 0) continue;
     strikes.splice(i, 1);
-    if (Math.hypot(player.x - k.x, player.y - k.y) < k.r) hurt(k.dmg);
+    if (Math.hypot(player.x - k.x, player.y - k.y) < k.r) hurt(k.dmg, k.x, k.y);
     if (k.kind === 'bolt') { fxs.push({ x: k.x, y: k.y, cv: 'col', life: 0.25, t: 0, s0: 1.3, s1: 1.1 }); sfxAt('witch_zap', k.x, k.y, 18, 0.9); }
     else { explosions.push({ x: k.x, y: k.y, timer: 0, maxTime: 0.4, kind: 'fire' }); addFire(k.x, k.y, 1.1, 5); sfxAt('explosion', k.x, k.y, 18, 0.9); }
   }
@@ -638,7 +642,7 @@ function updateCombatFx(dt) {
     const b = beams[i], e = b.e; b.t -= dt;
     if (!e.alive || b.t <= 0) { beams.splice(i, 1); continue; }
     b.ok = dstP(e) < 16 && los(e.x, e.y, player.x, player.y);
-    if (b.ok) { hurt(b.dps * dt); if ((b.s -= dt) <= 0) { b.s = 0.2; sfxAt('sizzle', e.x, e.y, 16, 0.7); } }
+    if (b.ok) { hurt(b.dps * dt, e.x, e.y); if ((b.s -= dt) <= 0) { b.s = 0.2; sfxAt('sizzle', e.x, e.y, 16, 0.7); } }
   }
   for (let i = fxs.length - 1; i >= 0; i--) { fxs[i].t += dt; if (fxs[i].t >= fxs[i].life) fxs.splice(i, 1); }
 }
@@ -853,7 +857,7 @@ function alertPack(e, r) {   // il grido di un demone sveglia i compagni vicini
 }
 function colossusSlam(e) {   // pugno sul pavimento: onda d'urto che ferisce il giocatore e i mostri attorno (che poi si picchiano con lui)
   const R = 2.7; ringFx(e.x, e.y, R, 'W'); sfxAt('explosion', e.x, e.y, 20, 0.9);
-  const d = dstP(e); if (d < R) hurt(14 * e.pw * (1 - 0.4 * d / R));
+  const d = dstP(e); if (d < R) hurt(14 * e.pw * (1 - 0.4 * d / R), e.x, e.y);
   if (d < 10) { shake.a = Math.max(shake.t > 0 ? shake.a : 0, 11); shake.t = shake.max = 0.45; }
   for (const q of enemies) {
     if (q === e || !q.alive || TYPES[q.type].boss) continue;
@@ -892,7 +896,7 @@ function tactic(e, dt, dist, ph) {
       }
       if (e.ts === 'hit') {   // fendente rapido
         e.state = 'attack'; e.fc = true; e.tt -= dt;
-        if (!e.hd && e.tt < 0.2) { e.hd = true; if (dist < e.reach + 0.5) { hurt(T.dmg * 2.2 * e.pw); sfxAt('hit_flesh', player.x, player.y, 10, 0.9, false); } }
+        if (!e.hd && e.tt < 0.2) { e.hd = true; if (dist < e.reach + 0.5) { hurt(T.dmg * 2.2 * e.pw, e.x, e.y); sfxAt('hit_flesh', player.x, player.y, 10, 0.9, false); } }
         if (e.tt <= 0) { e.ts = 'away'; e.tt = 0.9 + Math.random() * 0.6; e.side = -(e.side || 1); }
         return true;
       }
@@ -960,6 +964,7 @@ function separateDemons() {
 }
 
 function update(dt) {
+  if (typeof dmgFxUpdate === 'function') dmgFxUpdate(dt);   // effetti del danno subito (damage-fx.js)
   if (typeof world1Update === 'function') world1Update(dt);   // trappole e botole del piano 1
   tNow += dt;
   updateAudio(dt);
@@ -1102,7 +1107,7 @@ function update(dt) {
     }
     if (hitP || hitE || isWall(b.x, b.y) || b.life <= 0) {
       if (hitE) { damageEnemy(hitE, b.dmg || 12); if (b.kind === 'bullet' && typeof t3Blood === 'function') t3Blood(hitE, b.x, b.y, 0.5, b.dx, b.dy); if (Math.random() < FF_CHANCE) infight(b.own, hitE); }
-      if (hitP) { hurt(b.dmg || 12); if (b.slow) player.slow = b.slow; sfx(b.kind === 'throw' || b.kind === 'boulder' || b.kind === 'bullet' ? 'hit_flesh' : 'witch_zap', 0.9); }
+      if (hitP) { hurt(b.dmg || 12, b.x - (b.vx || 0) * 0.1, b.y - (b.vy || 0) * 0.1); if (b.slow) player.slow = b.slow; sfx(b.kind === 'throw' || b.kind === 'boulder' || b.kind === 'bullet' ? 'hit_flesh' : 'witch_zap', 0.9); }
       if (b.boom) { addFire(b.x, b.y, 0.7, 3); explosions.push({ x: b.x, y: b.y, timer: 0, maxTime: 0.3, kind: 'fire' }); }
       eShots.splice(i, 1);
     }
@@ -1139,7 +1144,7 @@ function update(dt) {
   for (let i = fires.length - 1; i >= 0; i--) {
     const f = fires[i]; f.life -= dt;
     if (f.life <= 0) { fires.splice(i, 1); continue; }
-    if (!f.mine && Math.hypot(player.x - f.x, player.y - f.y) < f.r) hurt(14 * dt);
+    if (!f.mine && Math.hypot(player.x - f.x, player.y - f.y) < f.r) hurt(14 * dt, f.x, f.y);
     for (const e of enemies) if (e.alive && Math.hypot(e.x - f.x, e.y - f.y) < f.r + e.r * 0.5) { damageEnemy(e, 30 * dt * f.m, true); if (!e.alive) e.burned = true; }   // fuoco a terra che uccide: morto bruciato
     for (const q of woodPr) if (q.hp > 0 && Math.hypot(q.x - f.x, q.y - f.y) < f.r + 0.3) hurtProp(q, 12 * dt * f.m, true);
   }
@@ -1165,7 +1170,7 @@ function update(dt) {
     }
     if (h.fired && h.q.length && (h.tt -= dt) <= 0) {
       h.tt = 0.45 + Math.random() * 0.5;
-      const c = h.q.shift(); enemies.push(mkEnemy(c[0], c[1], h.type));
+      const c = h.q.shift(); enemies.push(mkEnemy(c[0], c[1], h.type)); if (h.type === 'ghoul' && Math.random() < 0.1) makeElectric(enemies[enemies.length - 1]);
       if (!h.snd) { h.snd = true; sfxAt('summon', c[0], c[1], 18, 1); }
     }
   }
@@ -1208,7 +1213,7 @@ function update(dt) {
       const SD = STRIDE[e.type];
       if (SD && e.sd >= SD) { e.sd -= SD; enemyStep(e); }
     } else {
-      e.state = 'attack'; hurt(T.dmg * dt * e.pw * (e.dmgK || 1));
+      e.state = 'attack'; hurt(T.dmg * dt * e.pw * (e.dmgK || 1), e.x, e.y);
     }
   }
   separateDemons();

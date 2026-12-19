@@ -1244,13 +1244,18 @@ function startAudioLoad() {
 }
 
 // ---- Mixer
-let master, comp, conv, wetBus, sfxN = 0, hsT = 0, ambT = 0, flameSrc = null, flameG = null;
+function audioMuffle(t) {   // t da 0 (suoni normali) a 1 (molto ovattati): tutti i suoni passano da un filtro che taglia gli alti
+  if (typeof audioCtx === 'undefined' || !audioCtx || !lowp) return;
+  const f = t < 0.08 ? 22000 : 22000 * Math.pow(0.02, Math.pow(t, 0.9));
+  lowp.frequency.setTargetAtTime(Math.max(380, f), audioCtx.currentTime, 0.2);
+}
+let master, comp, lowp, conv, wetBus, sfxN = 0, hsT = 0, ambT = 0, flameSrc = null, flameG = null;
 function initAudio() {
   if (!audioCtx) {
     audioCtx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
     master = audioCtx.createGain(); master.gain.value = 0.9;
     comp = audioCtx.createDynamicsCompressor(); comp.threshold.value = -16; comp.knee.value = 12; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.2;
-    master.connect(comp); comp.connect(audioCtx.destination);
+    master.connect(comp); lowp = audioCtx.createBiquadFilter(); lowp.type = 'lowpass'; lowp.frequency.value = 22000; lowp.Q.value = 0.6; comp.connect(lowp); lowp.connect(audioCtx.destination);   // filtro passa-basso: serve a ovattare i suoni quando la vita cala
     const sr = audioCtx.sampleRate, L = Math.floor(1.8 * sr), ir = audioCtx.createBuffer(2, L, sr);
     for (let c = 0; c < 2; c++) {
       const d = ir.getChannelData(c); let lp = 0;

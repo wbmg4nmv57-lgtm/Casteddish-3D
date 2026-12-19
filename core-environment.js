@@ -27,7 +27,7 @@ let N = 48, MAP_WIDTH = N, MAP_HEIGHT = N;
 const CFG = [
   { rooms: 16 * L1X, min: 6, max: 10, cw: 1 },
   { rooms: 24 * L2X, min: 5, max: 7, cw: 2 },
-  { rooms: 8, min: 6, max: 10, cw: 3 },   // piano 4 (castello): sale grandi e gallerie larghe, niente labirinto
+  { maze: true },
   { rooms: 9 * L3X, min: 8, max: 12, cw: 1, pillars: true, liq: 1 },
   { boss: true, liq: 2 }
 ];
@@ -479,17 +479,24 @@ function loadFloor(prog) {
     if (cfg.boss) {
       room(3, 37, 8, 8); room(13, 6, 30, 34); cor(rooms[0], rooms[1], 3);
       for (let j = 9; j < 38; j += 5) for (let i = 16; i < 41; i += 5) g[j * N + i] = 2;
-    } else if (cfg.maze) {
-      const st = [[1, 1]]; g[N + 1] = 0;
+    } else if (cfg.maze) {   // labirinto del castello, semplificato: corridoi piu dritti (meno svolte), quasi niente vicoli ciechi (si aprono dei passaggi: ci sono giri) e piu sale
+      const st = [[1, 1, 0, 0]]; g[N + 1] = 0;
       while (st.length) {
-        const [x, y] = st[st.length - 1];
+        const [x, y, ldx, ldy] = st[st.length - 1];
         const nb = [[2, 0], [-2, 0], [0, 2], [0, -2]].filter(([i, j]) => x + i > 0 && y + j > 0 && x + i < N - 1 && y + j < N - 1 && g[(y + j) * N + x + i] === 1);
         if (!nb.length) { st.pop(); continue; }
-        const [i, j] = nb[Math.floor(srand() * nb.length)];
-        g[(y + j / 2) * N + x + i / 2] = 0; g[(y + j) * N + x + i] = 0; st.push([x + i, y + j]);
+        const straight = nb.find(([i, j]) => i === ldx * 2 && j === ldy * 2);
+        const [i, j] = straight && srand() < 0.8 ? straight : nb[Math.floor(srand() * nb.length)];
+        g[(y + j / 2) * N + x + i / 2] = 0; g[(y + j) * N + x + i] = 0; st.push([x + i, y + j, Math.sign(i), Math.sign(j)]);
+      }
+      const D4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      for (let y = 1; y < N - 1; y += 2) for (let x = 1; x < N - 1; x += 2) {   // vicoli ciechi: nell'85% dei casi si apre un varco verso la cella accanto
+        if (D4.filter(([a, b]) => g[(y + b) * N + x + a] === 0).length !== 1 || srand() > 0.85) continue;
+        const cl = D4.filter(([a, b]) => g[(y + b) * N + x + a] === 1 && x + 2 * a > 0 && y + 2 * b > 0 && x + 2 * a < N - 1 && y + 2 * b < N - 1);
+        if (cl.length) { const [a, b] = cl[Math.floor(srand() * cl.length)]; g[(y + b) * N + x + a] = 0; }
       }
       room(2, 2, 7, 7);
-      for (let k = 0; k < 6; k++) room(ri(3, 38), ri(3, 38), 7, 7);
+      for (let k = 0; k < 9; k++) room(ri(3, 38), ri(3, 38), 7, 7);
     } else {
       for (let t = 0; rooms.length < cfg.rooms && t < 500 * FM[f]; t++) {
         const w = ri(cfg.min, cfg.max), h = ri(cfg.min, cfg.max), x = ri(3, N - w - 3), y = ri(3, N - h - 3);

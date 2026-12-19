@@ -2251,7 +2251,7 @@ function t3BombRig(m, e) {
   const i = G.I.Spine2, b = G.meta.bones[i], w = G.W[i].clone().conjugate(), V = THREE.Vector3, Qt = THREE.Quaternion;
   const mx = (x, y, z, rot, sc) => { const q = w.clone(); if (rot) q.multiply(rot); return new THREE.Matrix4().compose(new V(x - b.wp[0], y - b.wp[1], z - b.wp[2]).applyQuaternion(w), q, sc || new V(1, 1, 1)); };
   const Rq = (ax, ay, az) => new Qt().setFromEuler(new THREE.Euler(ax, ay, az)), L = { stick: [], metal: [], leather: [], fuse: [], wire: [] };
-  const add = (k, geo, x, y, z, rot, sc) => L[k].push(geo.clone().applyMatrix4(mx(x, y, z, rot, sc)));
+  const add = (k, geo, x, y, z, rot, sc) => { try { L[k].push(geo.clone().applyMatrix4(mx(x, y, z, rot, sc))); } catch (err) { T3.rigErr = T3.rigErr || ('add: ' + (err && err.message)); } };
   const body = new THREE.CylinderGeometry(0.02, 0.02, 0.2, 18, 1, true), cap = new THREE.CircleGeometry(0.0195, 18), ring = new THREE.TorusGeometry(0.0205, 0.0032, 6, 18), strap = new THREE.BoxGeometry(0.2, 0.012, 0.012);
   const sticks = [[-0.063, 0.76, 0.106, 0, 0], [-0.021, 0.76, 0.114, 0, 0], [0.021, 0.76, 0.114, 0, 0], [0.063, 0.76, 0.106, 0, 0], [-0.112, 0.74, 0.04, 0, 0.3], [0.112, 0.74, 0.04, 0, -0.3], [-0.04, 0.79, -0.108, 0, 0], [0.04, 0.79, -0.108, 0, 0]];
   for (const [x, y, z, rx, rz] of sticks) {
@@ -2265,12 +2265,13 @@ function t3BombRig(m, e) {
   for (const [x, , z] of sticks.slice(0, 4)) {
     add('fuse', new THREE.CylinderGeometry(0.0032, 0.0032, 0.05, 6), x, 0.87, z, Rq(0.2, 0, x > 0 ? -0.3 : 0.3));
     const pts = [new V(x, 0.89, z + 0.01), new V(x * 0.7, 0.92, z + 0.035), new V(x * 0.3, 0.925, det.z + 0.01), new V(0, 0.935, det.z)].map(p => new V(p.x - b.wp[0], p.y - b.wp[1], p.z - b.wp[2]).applyQuaternion(w));
-    L.wire.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 10, 0.0028, 5, false));
+    try { L.wire.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 10, 0.0028, 5, false)); } catch (err) { T3.rigErr = T3.rigErr || ('fili: ' + (err && err.message)); }
   }
-  const tex = t3DynTex(), mat = new THREE.MeshStandardMaterial({ map: tex, bumpMap: tex, bumpScale: 0.7, roughness: 0.7, emissive: 0xff2a00, emissiveIntensity: 0, side: THREE.DoubleSide });
+  let tex = null; try { tex = t3DynTex(); } catch (err) { T3.rigErr = T3.rigErr || ('texture: ' + (err && err.message)); }
+  const mat = new THREE.MeshStandardMaterial(tex ? { map: tex, bumpMap: tex, bumpScale: 0.7, roughness: 0.7, emissive: 0xff2a00, emissiveIntensity: 0, side: THREE.DoubleSide } : { color: 0xb01818, roughness: 0.7, emissive: 0xff2a00, emissiveIntensity: 0 });
   const mats = { stick: mat, metal: new THREE.MeshStandardMaterial({ color: 0x4a4a50, roughness: 0.4, metalness: 0.8 }), leather: new THREE.MeshStandardMaterial({ color: 0x4a3018, roughness: 0.9 }), fuse: new THREE.MeshStandardMaterial({ color: 0xd8cfa8, roughness: 0.9 }), wire: new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.6 }) };
   const parent = u.sk[i];
-  for (const k in L) { const mesh = new THREE.Mesh(t3Merge(L[k]), mats[k]); parent.add(mesh); if (u.all) u.all.push(mesh); }
+  for (const k in L) { if (!L[k].length) continue; try { const mesh = new THREE.Mesh(t3Merge(L[k]), mats[k]); parent.add(mesh); if (u.all) u.all.push(mesh); } catch (err) { T3.rigErr = T3.rigErr || (k + ': ' + (err && err.message)); } }
   const led = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 8), new THREE.MeshBasicMaterial({ color: 0x3a0a04 })), spark = new THREE.Mesh(new THREE.SphereGeometry(0.013, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true, opacity: 0 }));
   const tx = T3.haloTex || (typeof SH !== 'undefined' && SH.haloW ? (T3.haloTex = new THREE.CanvasTexture(SH.haloW)) : null), glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, color: 0xff3010, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));   // senza la texture dell'alone sarebbe un quadrato: in quel caso resta invisibile
   const put = (o, x, y, z) => { o.position.set(x - b.wp[0], y - b.wp[1], z - b.wp[2]).applyQuaternion(w); parent.add(o); if (u.all) u.all.push(o); };
@@ -2285,12 +2286,16 @@ function t3BombFx(u, e) {
 function t3NewMob(e, far) {
   if (e.type === 'wraith' && typeof t3Wraith === 'function') { try { return t3Wraith(e); } catch (err) { if (!T3.wrErr) { T3.wrErr = 1; console.error('Spettro 3D non disponibile, uso il demone:', err); } } }
   if (e.type === 'witch' && typeof t3Witch === 'function') { try { return t3Witch(e); } catch (err) { if (!T3.wiErr) { T3.wiErr = 1; console.error('Strega 3D non disponibile, uso il demone:', err); } } }
-  if (e.type === 'ghoul' && typeof t3Ghoul === 'function') { try { const gm = t3Ghoul(e); if (e.bomb) t3BombRig(gm, e); return gm; } catch (err) { if (!T3.ghErr) { T3.ghErr = 1; console.error('Ghoul 3D non disponibile, uso il demone:', err); } } }
+  if (e.type === 'ghoul' && typeof t3Ghoul === 'function') {
+    let gm = null; try { gm = t3Ghoul(e); } catch (err) { if (!T3.ghErr) { T3.ghErr = 1; console.error('Ghoul 3D non disponibile, uso il demone:', err); } }
+    if (gm) { if (e.bomb) { try { t3BombRig(gm, e); } catch (err) { T3.rigErr = T3.rigErr || ('' + (err && err.message)); console.error('Dinamite 3D non disponibile (il ghoul resta un ghoul):', err); } } return gm; }   // un errore nella dinamite non deve mai sostituire il ghoul con un demone
+  }
   if (e.type === 'demon') { try { return far ? t3MobWLite(e) : t3MobW(e); } catch (err) { if (!T3.wErr) { T3.wErr = 1; console.error('Demone 3D (modello GLB) non disponibile, uso quello procedurale:', err); } } }
   return t3Mob(e);
 }
 
-function t3Tag(s) {   // scritta in alto: versione e motore usato
+function t3Tag(s) {
+  if (T3.rigErr && s) s += ' | dinamite: ' + T3.rigErr;   // scritta in alto: versione e motore usato
   const el = document.querySelector('#hudInfo span'); if (!el) return;
   const t = 'CASTEDDISH v6' + (s ? ' [' + s + ']' : ''); if (el.textContent !== t) el.textContent = t;
 }

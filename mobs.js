@@ -236,11 +236,11 @@ const VARS = {
     ['club'],
     ['cleaver', { rust: 1, blade: '#a9a29a' }, { ws: 0.74, lw: 4, len: 1.4, hs: 1.08, sp: 2 }],
     ['flail', { blade: '#9a9aa2' }, { ws: 1.22, belly: 9, lw: 8, len: 1.05, hs: 0.95, pw: 2 }],
-    ['trident', { blade: '#a8825a', dark: '#6b4a2e', handle: '#4a3a28' }, { limp: 1, hs: 1.18, bend: 0.05, sp: 0.85 }],
+    ['trident', { blade: '#a8825a', dark: '#6b4a2e', handle: '#4a3a28' }, { limp: 1, hs: 1.18, bend: 0.05, sp: 0.6 }],
     ['club', { bone: 1 }, { hs: 0.8, len: 1.1, headS: 1.15 }],
-    ['hammer', { blade: '#7a6a5a', dark: '#4a3a2a', handle: '#4a3a28', sc: 0.9 }, { limp: 1, armL: 1.3, sp: 0.85 }],
-    ['rifle', {}, { armL: 1.7, armR: 0.75, lwR: 4, sp: 0.85 }],
-    ['mace', { blade: '#8a8a7a' }, { hump: 11, headS: 1.3, hunch: 9, hs: 0.9, sp: 0.85 }]
+    ['hammer', { blade: '#7a6a5a', dark: '#4a3a2a', handle: '#4a3a28', sc: 0.9 }, { limp: 1, armL: 1.3, sp: 0.6, abil: 'throw' }],
+    ['rifle', {}, { armL: 1.7, armR: 0.75, lwR: 4, sp: 0.6, abil: 'gun' }],
+    ['mace', { blade: '#8a8a7a' }, { hump: 11, headS: 1.3, hunch: 9, hs: 0.9, sp: 0.6, abil: 'plasma' }]
   ],
   wraith: [['scythe', { ghost: 1 }], ['sword', { ghost: 1 }], ['lantern', { ghost: 1, glow: '#8fe8ff' }], ['spear', { ghost: 1 }], ['trident', { ghost: 1 }]],
   witch: [

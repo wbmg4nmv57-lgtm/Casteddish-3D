@@ -27,7 +27,7 @@ let N = 48, MAP_WIDTH = N, MAP_HEIGHT = N;
 const CFG = [
   { rooms: 16 * L1X, min: 6, max: 10, cw: 1 },
   { rooms: 24 * L2X, min: 5, max: 7, cw: 2 },
-  { maze: true },
+  { rooms: 8, min: 6, max: 10, cw: 3 },   // piano 4 (castello): sale grandi e gallerie larghe, niente labirinto
   { rooms: 9 * L3X, min: 8, max: 12, cw: 1, pillars: true, liq: 1 },
   { boss: true, liq: 2 }
 ];

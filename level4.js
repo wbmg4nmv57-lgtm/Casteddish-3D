@@ -316,62 +316,130 @@ function t3Chand4(c) {   // lampadari di ferro battuto (candele) o bracieri appe
 }
 
 /* ======================================================================
-   Lo spettro (wraith) in 3D: veste a brandelli, cappuccio con la faccia vuota e due occhi che brillano, mani d'ossa, arma (falce, spada, lanterna,
-   lancia, tridente secondo la variante). Fluttua, la veste ondeggia piu forte se corre, il braccio cala quando attacca; da morto si dissolve.
+   Lo spettro (wraith) in 3D, fatto sul modello della foto e sul codice "SPETTRO v3" dell'utente: figura incappucciata con un lungo mantello a pieghe
+   verticali e orlo a brandelli appuntiti (con buchi nella stoffa), cappuccio a becco con il volto vuoto, maniche lunghe e strappate, una mano scheletrica
+   a cinque dita con artigli, fumo alla base. Il mantello e scolpito con le stesse pieghe del codice (qui avvolto a 360 gradi, non piatto).
+   Livelli di dettaglio: da vicino ~50 mila triangoli per il mantello e ~11 mila per il cappuccio, da lontano pochi migliaia; le geometrie sono condivise.
    ====================================================================== */
-const l4Ghost = () => L4.ghost || (L4.ghost = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.8, roughness: 0.75, emissive: 0x0c1a3c, side: THREE.DoubleSide, depthWrite: false }));
-function l4WraithParts(wp) {   // le geometrie si costruiscono una volta per arma e si condividono tra tutti gli spettri
-  if (L4.wg[wp]) return L4.wg[wp];
-  const rb = l3K(26, 42, 78), rb2 = l3K(16, 28, 56), hd = l3K(12, 20, 40), bn = l3K(176, 196, 210), steel = l3K(170, 196, 220), wd = l3K(60, 45, 30), M = l3M(), MG = l3M(), P = {}, R = hwRng(wp.length * 131 + 7);
-  l3Cyl(M, [0, 0.2, 0], [0, 0.62, 0], 0.2, 0.085, 10, rb, false); l3Cyl(M, [0, 0.62, 0], [0, 0.72, 0.01], 0.085, 0.06, 8, rb2, false); l3Cyl(M, [0, 0.25, 0], [0, 0.45, 0.04], 0.19, 0.12, 8, rb2, false);
-  l3Ell(M, [0, 0.8, 0.015], [0.085, 0.1, 0.09], hd, 10); l3Cyl(M, [0, 0.8, -0.04], [0, 0.72, -0.19], 0.065, 0.012, 7, hd, true); l3Ell(M, [0, 0.79, 0.058], [0.058, 0.072, 0.04], [0.01, 0.01, 0.02], 8);
-  for (const s of [-1, 1]) l3Ell(M, [s * 0.13, 0.66, 0], [0.06, 0.04, 0.05], rb, 6);
-  P.body = l3Mesh(M, null).geometry;
-  for (const s of [-1, 1]) l3Ell(MG, [s * 0.027, 0.805, 0.088], [0.013, 0.007, 0.007], l3K(159, 252, 255), 5);
-  P.eyes = l3Mesh(MG, null).geometry;
-  P.strips = [];
-  for (let i = 0; i < 9; i++) { const a = i / 9 * 6.2832, Ms = l3M(), L = 0.2 + R() * 0.14; l3Cyl(Ms, [0, 0, 0], [Math.cos(a) * 0.04, -L, Math.sin(a) * 0.04], 0.05, 0.006, 4, i & 1 ? rb : rb2, false); P.strips.push({ g: l3Mesh(Ms, null).geometry, x: Math.cos(a) * 0.17, y: 0.23, z: Math.sin(a) * 0.17 }); }
-  const arm = (s, weapon) => {
-    const Ma = l3M(), Mg = l3M(); l3Tube(Ma, [[0, 0, 0], [s * 0.01, -0.14, 0.07], [s * 0.01, -0.24, 0.16]], 0.04, 0.022, 6, rb, false); l3Ell(Ma, [s * 0.01, -0.27, 0.19], [0.02, 0.03, 0.022], bn, 5);
-    for (let k = -1; k <= 1; k++) l3Cyl(Ma, [s * 0.01 + k * 0.011, -0.27, 0.2], [s * 0.01 + k * 0.011, -0.31, 0.28], 0.004, 0.002, 3, bn, false);
-    if (weapon) { const x = 0.01, z = 0.19;
-      if (wp === 'scythe') { l3Cyl(Ma, [x, -0.55, z], [x, 0.42, z], 0.011, 0.011, 5, wd, false); l3Tube(Ma, [[x, 0.4, z], [x, 0.46, z + 0.1], [x, 0.46, z + 0.22], [x, 0.4, z + 0.32]], 0.022, 0.004, 4, steel, false); }
-      else if (wp === 'sword') { l3Box(Ma, [x, -0.24, z], [0.06, 0.01, 0.012], l3K(34, 34, 40)); l3Box(Ma, [x, -0.01, z], [0.014, 0.22, 0.005], steel); l3Ell(Ma, [x, -0.3, z], [0.016, 0.016, 0.016], l3K(34, 34, 40), 5); }
-      else if (wp === 'lantern') { l3Cyl(Ma, [x, -0.27, z], [x, -0.38, z], 0.004, 0.004, 3, l3K(34, 34, 40), false); l3Box(Ma, [x, -0.43, z], [0.035, 0.05, 0.035], l3K(34, 34, 40)); l3Ell(Mg, [x, -0.43, z], [0.028, 0.04, 0.028], l3K(150, 240, 255), 6); P.lamp = [x, -0.43, z]; }
-      else if (wp === 'spear') { l3Cyl(Ma, [x, -0.6, z], [x, 0.5, z], 0.011, 0.011, 5, wd, false); l3Cyl(Ma, [x, 0.5, z], [x, 0.68, z], 0.03, 0.002, 4, steel, false); }
-      else { l3Cyl(Ma, [x, -0.6, z], [x, 0.45, z], 0.011, 0.011, 5, wd, false); l3Box(Ma, [x, 0.45, z], [0.06, 0.008, 0.008], steel); for (const d of [-0.06, 0, 0.06]) l3Cyl(Ma, [x + d, 0.45, z], [x + d, 0.62, z], 0.008, 0.002, 4, steel, false); }
+const L4W = { cu: 176, cv: 140, lu: 56, lv: 40, hu: 88, hv: 64 };   // risoluzione del mantello (vicino/lontano) e del cappuccio
+const l4Sm = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+const l4Strip = a => Math.pow(Math.max(0, Math.sin(9 * a + 1.6 * Math.sin(3 * a + 0.7))), 0.7) + 0.4 * Math.pow(Math.max(0, Math.sin(23 * a + 2 * Math.sin(5 * a))), 1.2);   // lingue appuntite dell'orlo
+const L4_PROF = [[0, 0.27], [0.1, 0.255], [0.3, 0.19], [0.5, 0.15], [0.68, 0.175], [0.8, 0.135], [0.92, 0.1], [1, 0.085]];   // raggio del mantello dall'orlo al collo
+function l4Prof(t) { for (let i = 0; i < L4_PROF.length - 1; i++) { const A = L4_PROF[i], B = L4_PROF[i + 1]; if (t <= B[0]) return A[1] + (B[1] - A[1]) * l4Sm(A[0], B[0], t); } return L4_PROF[L4_PROF.length - 1][1]; }
+function l4Grid(P, U, nu, nv, wrap) {   // indici di una griglia (nu+1) x (nv+1)
+  const I = [], w = nu + 1; for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const p = j * w + i; I.push(p, p + w, p + 1, p + 1, p + w, p + w + 1); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals(); return g;
+}
+function l4CloakGeo(nu, nv) {
+  const P = [], U = [];
+  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+    const a = i / nu * 6.2832, t = j / nv, y0 = 0.34 - 0.3 * Math.min(1, l4Strip(a)), y = y0 + t * (0.66 - y0);
+    let r = l4Prof(t) + 0.03 * (1 - 0.5 * t) * (Math.sin(5 * a + 1.2 * Math.sin(2 * a)) * 0.55 + Math.sin(11 * a + t * 3) * 0.3 + Math.sin(23 * a) * 0.12) + (t < 0.25 ? 0.045 * (0.25 - t) / 0.25 * Math.sin(7 * a) : 0);   // pieghe verticali
+    r *= 1 + 0.1 * (t < 0.12 ? (0.12 - t) / 0.12 : 0) * Math.sin(17 * a);   // brandelli sull'orlo
+    P.push(Math.sin(a) * r, y, Math.cos(a) * r * 0.78 + 0.06 * t * t); U.push(i / nu * 2, t);
+  }
+  return l4Grid(P, U, nu, nv);
+}
+function l4HoodGeo(nu, nv) {   // cappuccio a becco come nel codice (sfera schiacciata, punta in avanti, incavo per il volto)
+  const g = new THREE.SphereGeometry(1, nu, nv), p = g.attributes.position, s = 0.098;
+  for (let i = 0; i < p.count; i++) {
+    let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    if (y > 0) y = y * 1.45 + y * y * 0.55; if (y > 0.08) z += y * 0.42; if (z > 0.22 && y > -0.12 && y < 0.5) { z *= 0.55; x *= 0.7; }
+    z += Math.sin(y * 9) * 0.025 + Math.sin(x * 14) * 0.015; p.setXYZ(i, x * s, y * s, z * s * 1.05);
+  }
+  g.computeVertexNormals(); return g;
+}
+function l4SleeveGeo(path, nu, nv, tatter) {   // manica: un tubo che segue il percorso, si allarga al polso e finisce a brandelli
+  const P = [], U = [], V3 = THREE.Vector3;
+  for (let j = 0; j <= nv; j++) {
+    const t = j / nv, s = t * (path.length - 1), k = Math.min(path.length - 2, s | 0), f = s - k, A = path[k], B = path[k + 1];
+    const c = [A[0] + (B[0] - A[0]) * f, A[1] + (B[1] - A[1]) * f, A[2] + (B[2] - A[2]) * f], tg = new V3(B[0] - A[0], B[1] - A[1], B[2] - A[2]).normalize();
+    const n = new V3().crossVectors(tg, Math.abs(tg.y) > 0.9 ? new V3(1, 0, 0) : new V3(0, 1, 0)).normalize(), b = new V3().crossVectors(tg, n);
+    for (let i = 0; i <= nu; i++) {
+      const a = i / nu * 6.2832, r = 0.04 + 0.038 * l4Sm(0.45, 0.9, t) + 0.006 * Math.sin(7 * a + t * 5), back = tatter * l4Strip(a) * 0.1 * l4Sm(0.7, 1, t);
+      P.push(c[0] + (n.x * Math.cos(a) + b.x * Math.sin(a)) * r - tg.x * back, c[1] + (n.y * Math.cos(a) + b.y * Math.sin(a)) * r - tg.y * back, c[2] + (n.z * Math.cos(a) + b.z * Math.sin(a)) * r - tg.z * back); U.push(i / nu * 2, 0.15 + t * 0.35);
     }
-    return [l3Mesh(Ma, null).geometry, Mg.p.length ? l3Mesh(Mg, null).geometry : null];
-  };
-  P.armL = arm(-1, false)[0]; const ar = arm(1, true); P.armR = ar[0]; P.armRG = ar[1];
-  return (L4.wg[wp] = P);
+  }
+  return l4Grid(P, U, nu, nv);
+}
+function l4HandGeo() {   // mano scheletrica: palmo, metacarpi, cinque dita a tre falangi con giunti e artigli, in un solo pezzo
+  const M = l3M(), bn = l3K(224, 220, 200), dk = l3K(138, 134, 122);
+  l3Ell(M, [0, -0.03, 0], [0.028, 0.034, 0.011], bn, 8); l3Cyl(M, [0, 0.03, 0], [0, -0.01, 0], 0.014, 0.012, 7, bn);
+  for (let k = 0; k < 4; k++) l3Cyl(M, [-0.018 + k * 0.012, 0, 0], [-0.019 + k * 0.0125, -0.05, 0.002], 0.006, 0.0055, 6, dk, false);
+  for (const [bx, L, curl, dv] of [[-0.0215, 0.085, 0.4, 0.05], [-0.007, 0.1, 0.5, 0], [0.008, 0.095, 0.6, 0], [0.0225, 0.075, 0.7, 0.04], [0.04, 0.055, 0.9, 0.35]]) {
+    let px = bx, py = bx > 0.03 ? -0.035 : -0.055, pz = 0, th = 0;
+    for (let s = 0; s < 3; s++) {
+      const len = L * [0.42, 0.33, 0.25][s]; th += curl * 0.45;
+      const nx = px + dv * len * 1.2, ny = py - Math.cos(th) * len, nz = pz + Math.sin(th) * len;
+      l3Cyl(M, [px, py, pz], [nx, ny, nz], 0.0058 - s * 0.0008, 0.0048 - s * 0.0008, 7, bn, false); l3Ell(M, [nx, ny, nz], [0.0066, 0.0066, 0.0066], dk, 5); px = nx; py = ny; pz = nz;
+    }
+    l3Cyl(M, [px, py, pz], [px + dv * 0.02, py - 0.024, pz + 0.014], 0.004, 0.0005, 5, dk, true);   // artiglio
+  }
+  return l3Mesh(M, null).geometry;
+}
+function l4WraithTex() {   // colore del mantello come nel codice: sfumatura dal collo all'orlo, venature, muffa verdastra, sbiaditure; piu buchi nella stoffa (trasparenti)
+  const n = 512, c = l4Cv(n), g = c.getContext('2d'), R = hwRng(4242), gr = g.createLinearGradient(0, 0, 0, n);
+  gr.addColorStop(0, '#2a3548'); gr.addColorStop(0.3, '#1a2334'); gr.addColorStop(0.6, '#0e1522'); gr.addColorStop(1, '#05070c'); g.fillStyle = gr; g.fillRect(0, 0, n, n);
+  for (let i = 0; i < 800; i++) { g.fillStyle = 'rgba(' + (30 + R() * 50 | 0) + ',' + (45 + R() * 45 | 0) + ',' + (70 + R() * 60 | 0) + ',' + (0.04 + R() * 0.12) + ')'; g.fillRect(R() * n, 0, 1 + R() * 5, n); }
+  for (let i = 0; i < 150; i++) { const x = R() * n, y = R() * n, r = 15 + R() * 60, s = g.createRadialGradient(x, y, 0, x, y, r); s.addColorStop(0, 'rgba(70,100,80,0.28)'); s.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = s; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
+  for (let i = 0; i < 60; i++) { g.fillStyle = 'rgba(180,190,200,0.08)'; g.beginPath(); g.arc(R() * n, n * 0.75 + R() * n * 0.25, 5 + R() * 20, 0, 6.2832); g.fill(); }
+  g.globalCompositeOperation = 'destination-out';   // buchi: piu fitti verso l'orlo (parte bassa della texture)
+  for (let i = 0; i < 46; i++) { const y = n * (0.5 + 0.5 * R() * R()), x = R() * n; g.beginPath(); g.ellipse(x, y, 3 + R() * 9, 6 + R() * 26, 0, 0, 6.2832); g.fill(); }
+  g.globalCompositeOperation = 'source-over'; return c;
+}
+function l4WraithBump() {   // rilievo delle pieghe: lo stesso "sculpt" del codice (pieghe verticali, rughe, trama), periodico sul giro
+  const n = 512, c = l4Cv(n), g = c.getContext('2d'), img = g.createImageData(n, n), d = img.data, T = 6.2832;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const u = x / n, v = y / n; let h = Math.sin(u * T * 9 + Math.sin(v * 6) * 2) * 0.35 + Math.sin(u * T * 21) * 0.18 + Math.sin(u * T * 45 + v * 8) * 0.08 + Math.sin(v * T * 20 + Math.sin(u * 20) * 3) * 0.05 + Math.sin(u * 900) * Math.sin(v * 900) * 0.04;
+    const val = Math.max(0, Math.min(255, (h * 0.5 + 0.5) * 255)), k = (y * n + x) * 4; d[k] = d[k + 1] = d[k + 2] = val; d[k + 3] = 255;
+  }
+  g.putImageData(img, 0, 0); return c;
+}
+function l4WraithParts() {   // tutto si costruisce una volta sola e si condivide tra gli spettri
+  if (L4.wp) return L4.wp;
+  const tex = hwTex(l4WraithTex()), bump = hwTex(l4WraithBump()), base = { map: tex, bumpMap: bump, bumpScale: 1.2, roughness: 0.92, metalness: 0.05, side: THREE.DoubleSide, emissive: 0x0a1226, emissiveIntensity: 0.45 };
+  const sR = [[0, 0, 0], [0.06, -0.12, 0.07], [0.05, -0.22, 0.2], [0.03, -0.27, 0.27]], sL = [[0, 0, 0], [-0.05, -0.14, -0.02], [-0.07, -0.28, -0.06], [-0.06, -0.4, -0.1]];
+  return (L4.wp = {
+    cloak: [l4CloakGeo(L4W.cu, L4W.cv), l4CloakGeo(L4W.lu, L4W.lv)], hood: [l4HoodGeo(L4W.hu, L4W.hv), l4HoodGeo(30, 22)],
+    sleeveR: [l4SleeveGeo(sR, 40, 40, 0.5), l4SleeveGeo(sR, 14, 12, 0.5)], sleeveL: [l4SleeveGeo(sL, 40, 44, 1.6), l4SleeveGeo(sL, 14, 14, 1.6)], hand: l4HandGeo(),
+    cloakMat: new THREE.MeshStandardMaterial(Object.assign({ alphaTest: 0.5 }, base)), hoodMat: new THREE.MeshStandardMaterial(base), boneMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.05 }),
+    voidG: new THREE.SphereGeometry(1, 16, 12), voidM: new THREE.MeshBasicMaterial({ color: 0x000000 }), eyeG: new THREE.SphereGeometry(1, 8, 6), eyeM: new THREE.MeshBasicMaterial({ color: 0x9fe8ff })
+  });
 }
 function t3Wraith(e) {
-  const v = (e.v | 0) % 5, wp = (VARS.wraith[v] || VARS.wraith[0])[0], P = l4WraithParts(wp), g = new THREE.Group(), u = g.userData, ph = hwHash(e.x * 10, e.y * 10, 71) * 6.28;
-  const tint = [[1, 1, 1], [1.15, 0.95, 1.2], [0.9, 1.15, 1], [1.2, 1, 0.9], [0.95, 1.05, 1.25]][v] || [1, 1, 1], mat = l4Ghost().clone(); mat.color.setRGB(tint[0], tint[1], tint[2]);
-  const bd = new THREE.Group(); g.add(bd); bd.add(new THREE.Mesh(P.body, mat)); const eyes = new THREE.Mesh(P.eyes, l3Glow()); bd.add(eyes);
-  const strips = P.strips.map((s, i) => { const sg = new THREE.Group(); sg.position.set(s.x, s.y, s.z); sg.add(new THREE.Mesh(s.g, mat)); sg.userData.ph = i * 1.3; bd.add(sg); return sg; });
-  const mk = (geo, x) => { const a = new THREE.Group(); a.position.set(x, 0.66, 0); a.add(new THREE.Mesh(geo, mat)); bd.add(a); return a; };
-  const aL = mk(P.armL, -0.12), aR = mk(P.armR, 0.12); if (P.armRG) aR.add(new THREE.Mesh(P.armRG, l3Glow()));
-  const halo = l3Halo(0x7fe8ff, 0.5, 0.8); halo.position.set(0, 0.8, 0.1); bd.add(halo);
-  if (P.lamp) { const lh = l3Halo(0x7fe8ff, 0.7, 0.7); lh.position.set(P.lamp[0], P.lamp[1], P.lamp[2]); aR.add(lh); }
+  const P = l4WraithParts(), g = new THREE.Group(), u = g.userData, v = (e.v | 0) % 5, ph = hwHash(e.x * 10, e.y * 10, 71) * 6.28;
+  const tint = [[1, 1, 1], [1.15, 0.95, 1.2], [0.9, 1.15, 1], [1.2, 1, 0.9], [0.95, 1.05, 1.25]][v] || [1, 1, 1], cm = P.cloakMat.clone(), hm = P.hoodMat.clone(); cm.color.setRGB(tint[0], tint[1], tint[2]); hm.color.setRGB(tint[0], tint[1], tint[2]);
+  const bd = new THREE.Group(); g.add(bd);
+  const cloak = new THREE.Mesh(P.cloak[0], cm), hood = new THREE.Mesh(P.hood[0], hm); hood.position.set(0, 0.745, 0.012); bd.add(cloak, hood);
+  const face = new THREE.Mesh(P.voidG, P.voidM); face.position.set(0, 0.735, 0.085); face.scale.set(0.062, 0.085, 0.045); bd.add(face);   // il vuoto del volto
+  const eyes = new THREE.Group(); for (const s of [-1, 1]) { const ey = new THREE.Mesh(P.eyeG, P.eyeM); ey.position.set(s * 0.022, 0.752, 0.108); ey.scale.set(0.008, 0.005, 0.004); eyes.add(ey); } bd.add(eyes);   // due bagliori freddi appena visibili
+  const halo = l3Halo(0x7fe8ff, 0.22, 0.5); halo.position.set(0, 0.75, 0.12); bd.add(halo);
+  const aR = new THREE.Group(), aL = new THREE.Group(); aR.position.set(0.14, 0.58, 0); aL.position.set(-0.14, 0.58, 0); bd.add(aR, aL);
+  const sleeveR = new THREE.Mesh(P.sleeveR[0], cm), sleeveL = new THREE.Mesh(P.sleeveL[0], cm); aR.add(sleeveR); aL.add(sleeveL);
+  const hand = new THREE.Mesh(P.hand, P.boneMat); hand.position.set(0.03, -0.27, 0.27); hand.rotation.x = -1.15; aR.add(hand);   // mano scheletrica protesa in avanti
+  const smoke = [], tx = T3.smokeTex || (typeof SH !== 'undefined' && SH.smoke ? (T3.smokeTex = new THREE.CanvasTexture(SH.smoke)) : null);
+  if (tx) for (let i = 0; i < 6; i++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, color: 0x5a6a8a, transparent: true, opacity: 0.15, depthWrite: false })); sp.userData = { a: i * 1.05 + ph, r: 0.22 + (i % 3) * 0.06, s: 0.3 + (i % 4) * 0.08 }; bd.add(sp); smoke.push(sp); }   // fumo intorno all'orlo
   e.bp = true;   // niente pozza di sangue: e uno spettro
   g.scale.setScalar(0.92 + hwHash(e.x * 10, e.y * 10, 72) * 0.2);
-  Object.assign(u, { ghost: true, bd, strips, aL, aR, mat, eyes, halo, ph, sc: g.scale.x, spd: 0, px: e.x, py: e.y, hd: 0, at: 0, dt: 0, anim: t3AnimWraith });
+  Object.assign(u, { ghost: true, bd, cloak, hood, sleeveR, sleeveL, aL, aR, cm, hm, eyes, halo, smoke, P, ph, sc: g.scale.x, spd: 0, px: e.x, py: e.y, hd: 0, at: 0, dt: 0, hi: true, anim: t3AnimWraith });
   return g;
 }
 function t3AnimWraith(m, e, mv, d2) {
-  const u = m.userData, dt = T3.dt || 0.016, t = tNow + u.ph; mv = mv || 0;
+  const u = m.userData, dt = T3.dt || 0.016, t = tNow + u.ph, P = u.P; mv = mv || 0;
+  const hi = d2 < 144;   // da vicino il modello dettagliato, da lontano quello leggero
+  if (hi !== u.hi) { const k = hi ? 0 : 1; u.hi = hi; u.cloak.geometry = P.cloak[k]; u.hood.geometry = P.hood[k]; u.sleeveR.geometry = P.sleeveR[k]; u.sleeveL.geometry = P.sleeveL[k]; u.halo.visible = hi; }
   let da = u.hd - m.rotation.y; da = Math.atan2(Math.sin(da), Math.cos(da)); m.rotation.y += da * Math.min(1, dt * 7);
   u.spd += (mv / dt - u.spd) * Math.min(1, dt * 6); const k = Math.min(1, u.spd / 2.2);
+  for (const sp of u.smoke) { const d = sp.userData, ph = (t * 0.25 + d.a) % 1; sp.position.set(Math.cos(d.a + t * 0.3) * d.r, 0.08 + ph * 0.28, Math.sin(d.a + t * 0.3) * d.r * 0.8); sp.scale.setScalar(d.s * (0.7 + ph * 0.8)); sp.material.opacity = (e.alive ? 0.17 : 0.06) * Math.sin(ph * Math.PI); }
   if (e.alive) {
-    u.bd.position.y = 0.03 + 0.04 * Math.sin(t * 1.8); u.bd.rotation.x = 0.06 + 0.3 * k; u.bd.rotation.z = Math.sin(t * 1.1) * 0.05;
-    for (const s of u.strips) { const p = s.userData.ph; s.rotation.x = -0.12 - 0.55 * k + Math.sin(t * 3 + p) * (0.12 + 0.25 * k); s.rotation.z = Math.sin(t * 2.3 + p) * 0.12; }
+    u.bd.position.y = 0.03 + 0.04 * Math.sin(t * 1.8); u.bd.rotation.x = 0.05 + 0.25 * k; u.bd.rotation.z = Math.sin(t * 1.1) * 0.04;
+    u.cloak.scale.set(1 + 0.03 * Math.sin(t * 1.7), 1, 1 + 0.03 * Math.sin(t * 1.3 + 1)); u.cloak.rotation.y = Math.sin(t * 0.7) * 0.06;   // il mantello respira e ondeggia
     u.at = e.state === 'attack' ? u.at + dt : 0; const sw = Math.sin(Math.min(1, u.at / 0.5) * Math.PI);
-    u.aR.rotation.x = -0.35 - 1.7 * sw + Math.sin(t * 1.4) * 0.08; u.aL.rotation.x = -0.25 - 0.9 * sw * 0.5 + Math.sin(t * 1.7 + 1) * 0.1; u.aL.rotation.z = 0.2; u.aR.rotation.z = -0.2;
-    u.halo.material.opacity = 0.65 + 0.2 * Math.sin(t * 3.1) + (e.state === 'attack' ? 0.15 : 0); u.mat.opacity = 0.8;
+    u.aR.rotation.x = -0.15 - 1.3 * sw + Math.sin(t * 1.4) * 0.07; u.aR.rotation.z = -0.1; u.aL.rotation.x = -0.1 + Math.sin(t * 1.7 + 1) * 0.08 - 0.5 * sw; u.aL.rotation.z = 0.12 + Math.sin(t * 1.3) * 0.05;
+    u.halo.material.opacity = 0.4 + 0.15 * Math.sin(t * 3.1) + (e.state === 'attack' ? 0.2 : 0);
+    if (u.cm.transparent) { u.cm.transparent = false; u.hm.transparent = false; u.cm.opacity = u.hm.opacity = 1; }
   } else {   // da morto si dissolve: sale un poco e svanisce
-    u.dt += dt; const f = Math.min(1, u.dt / 1.6); u.mat.opacity = 0.8 * (1 - f); u.bd.position.y += dt * 0.25; u.eyes.visible = false; u.halo.visible = false; if (f >= 1) m.visible = false;
+    u.dt += dt; const f = Math.min(1, u.dt / 1.8); u.cm.transparent = u.hm.transparent = true; u.cm.opacity = u.hm.opacity = 1 - f; u.bd.position.y += dt * 0.25; u.eyes.visible = false; u.halo.visible = false; if (f >= 1) m.visible = false;
   }
 }
 function l4Restore() {   // si lascia il piano 4: le luci tornano com'erano

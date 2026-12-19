@@ -2225,27 +2225,61 @@ function t3Sync() {
   world1Sync3D();
 }
 
-// ghoul bombarolo: candelotti di dinamite legati al torace, miccia con scintilla e bagliore rosso che lampeggia a ogni ticchettio (e.bfl, vedi bombAI)
+// ghoul bombarolo: fascio di candelotti di dinamite legati al torace (carta rossa con etichetta TNT, tappi e anelli di metallo, nastro nero, cinghie di cuoio,
+// micce collegate a un detonatore con un LED che lampeggia a ogni ticchettio: e.bfl, vedi bombAI). Tutto unito in pochi pezzi per non pesare sulla scheda video.
+function t3DynTex() {   // carta del candelotto: rosso scuro con fibre, bordi arrotolati, etichetta crema con la scritta TNT, nastro nero, macchie di fuliggine
+  if (T3.dynTex) return T3.dynTex;
+  const W = 512, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, W, 0); gr.addColorStop(0, '#9c1414'); gr.addColorStop(0.5, '#c42222'); gr.addColorStop(1, '#8a1010'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 900; i++) { g.fillStyle = Math.random() < 0.5 ? 'rgba(255,200,180,0.06)' : 'rgba(40,0,0,0.14)'; g.fillRect(Math.random() * W, Math.random() * H, 1 + Math.random() * 3, 4 + Math.random() * 30); }
+  g.fillStyle = 'rgba(30,0,0,0.55)'; g.fillRect(0, 0, W, 20); g.fillRect(0, H - 20, W, 20);
+  g.fillStyle = '#e6dac0'; g.fillRect(64, 34, 196, H - 68); g.strokeStyle = '#1a0a0a'; g.lineWidth = 3; g.strokeRect(70, 40, 184, H - 80);
+  g.save(); g.translate(162, H / 2); g.rotate(-Math.PI / 2); g.fillStyle = '#141010'; g.textAlign = 'center'; g.font = 'bold 58px Impact, sans-serif'; g.fillText('TNT', 0, -22); g.font = 'bold 25px sans-serif'; g.fillText('DYNAMITE', 0, 16); g.font = 'bold 15px sans-serif'; g.fillText('DANGER - EXPLOSIVE', 0, 42); g.restore();
+  g.fillStyle = 'rgba(14,12,12,0.92)'; g.fillRect(0, 56, W, 12); g.fillRect(0, H - 70, W, 12);   // nastro nero
+  for (let i = 0; i < 26; i++) { const x = Math.random() * W, y = Math.random() * H, r = 8 + Math.random() * 30, s = g.createRadialGradient(x, y, 0, x, y, r); s.addColorStop(0, 'rgba(10,6,4,0.35)'); s.addColorStop(1, 'rgba(10,6,4,0)'); g.fillStyle = s; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
+  const tx = new THREE.CanvasTexture(c); try { tx.anisotropy = T3.gl.capabilities.getMaxAnisotropy(); } catch (err) { }
+  return (T3.dynTex = tx);
+}
+function t3Merge(list) {   // unisce piu geometrie (matrici gia applicate) in una sola
+  const P = [], Nn = [], U = [], I = []; let o = 0;
+  for (const g of list) { const p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv; for (let i = 0; i < p.count; i++) { P.push(p.getX(i), p.getY(i), p.getZ(i)); Nn.push(n.getX(i), n.getY(i), n.getZ(i)); U.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0); } if (g.index) for (let i = 0; i < g.index.count; i++) I.push(g.index.getX(i) + o); else for (let i = 0; i < p.count; i++) I.push(i + o); o += p.count; }
+  const m = new THREE.BufferGeometry(); m.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); m.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3)); m.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); m.setIndex(I); return m;
+}
 function t3BombRig(m, e) {
   const u = m.userData, G = typeof l2GLoad === 'function' ? l2GLoad() : null;
   if (!G || !G.ok || !u.sk || !G.I || G.I.Spine2 === undefined) return;
-  const i = G.I.Spine2, b = G.meta.bones[i], w = G.W[i].clone().conjugate(), Q = (a, ang) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(a[0], a[1], a[2]), ang);
-  const mat = new THREE.MeshStandardMaterial({ color: 0xa31212, roughness: 0.6, emissive: 0xff2a00, emissiveIntensity: 0 }), rope = new THREE.MeshStandardMaterial({ color: 0x3a2a1a, roughness: 0.9 });
-  const spark = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 5), new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true, opacity: 0 }));
-  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0xff2200, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
-  const stick = new THREE.CylinderGeometry(0.017, 0.017, 0.17, 8), band = new THREE.CylinderGeometry(0.0195, 0.0195, 0.014, 8), wire = new THREE.CylinderGeometry(0.003, 0.003, 0.07, 4);
-  const put = (o, x, y, z, rot) => { o.position.set(x - b.wp[0], y - b.wp[1], z - b.wp[2]).applyQuaternion(w); o.quaternion.copy(w); if (rot) o.quaternion.multiply(rot); u.sk[i].add(o); if (u.all) u.all.push(o); return o; };
-  const hz = Q([0, 0, 1], Math.PI / 2);
-  for (const [x, y, z, r] of [[-0.045, 0.76, 0.108], [-0.015, 0.76, 0.112], [0.015, 0.76, 0.112], [0.045, 0.76, 0.108], [-0.105, 0.74, 0.04, 1], [0.105, 0.74, 0.04, 1], [-0.04, 0.79, -0.105], [0.04, 0.79, -0.105]]) {
-    put(new THREE.Mesh(stick, mat), x, y, z, r ? Q([0, 1, 0], 0.3) : null);
-    if (!r) for (const dy of [-0.045, 0.045]) put(new THREE.Mesh(band, rope), x, y + dy, z);
+  const i = G.I.Spine2, b = G.meta.bones[i], w = G.W[i].clone().conjugate(), V = THREE.Vector3, Qt = THREE.Quaternion;
+  const mx = (x, y, z, rot, sc) => { const q = w.clone(); if (rot) q.multiply(rot); return new THREE.Matrix4().compose(new V(x - b.wp[0], y - b.wp[1], z - b.wp[2]).applyQuaternion(w), q, sc || new V(1, 1, 1)); };
+  const Rq = (ax, ay, az) => new Qt().setFromEuler(new THREE.Euler(ax, ay, az)), L = { stick: [], metal: [], leather: [], fuse: [], wire: [] };
+  const add = (k, geo, x, y, z, rot, sc) => L[k].push(geo.clone().applyMatrix4(mx(x, y, z, rot, sc)));
+  const body = new THREE.CylinderGeometry(0.02, 0.02, 0.2, 18, 1, true), cap = new THREE.CircleGeometry(0.0195, 18), ring = new THREE.TorusGeometry(0.0205, 0.0032, 6, 18), strap = new THREE.BoxGeometry(0.2, 0.012, 0.012);
+  const sticks = [[-0.063, 0.76, 0.106, 0, 0], [-0.021, 0.76, 0.114, 0, 0], [0.021, 0.76, 0.114, 0, 0], [0.063, 0.76, 0.106, 0, 0], [-0.112, 0.74, 0.04, 0, 0.3], [0.112, 0.74, 0.04, 0, -0.3], [-0.04, 0.79, -0.108, 0, 0], [0.04, 0.79, -0.108, 0, 0]];
+  for (const [x, y, z, rx, rz] of sticks) {
+    const q = Rq(rx, 0, rz); add('stick', body, x, y, z, q);
+    for (const s of [-1, 1]) { const dy = s * 0.1, p = new V(Math.sin(-rz) * dy * -1, Math.cos(rz) * dy, 0); add('metal', ring, x + p.x, y + p.y, z, Rq(Math.PI / 2 + rx, 0, rz)); add('metal', cap, x + p.x * 1.02, y + p.y * 1.02, z, Rq(s > 0 ? -Math.PI / 2 : Math.PI / 2, 0, 0).premultiply(q.clone())); }
   }
-  put(new THREE.Mesh(wire, rope), 0, 0.85, 0.112); put(spark, 0, 0.89, 0.112); put(glow, 0, 0.78, 0.15); glow.scale.set(0.3, 0.3, 1);
-  u.bomb = { mat, spark, glow };
+  for (const y of [0.71, 0.81]) { add('leather', strap, 0, y, 0.138, null, null); add('metal', new THREE.BoxGeometry(0.022, 0.02, 0.016), 0.07, y, 0.142, null); }   // cinghie con fibbia
+  for (const y of [0.7, 0.8]) add('leather', new THREE.TorusGeometry(0.118, 0.007, 6, 28), 0, y, 0.0, Rq(Math.PI / 2, 0, 0), new V(1, 0.82, 1));   // cinghia che gira intorno al torace
+  const det = new V(0, 0.935, 0.13);   // detonatore a scatola con i fili delle micce
+  add('metal', new THREE.BoxGeometry(0.075, 0.036, 0.026), det.x, det.y, det.z, null); add('metal', new THREE.CylinderGeometry(0.008, 0.008, 0.03, 8), det.x - 0.03, det.y + 0.03, det.z, null);
+  for (const [x, , z] of sticks.slice(0, 4)) {
+    add('fuse', new THREE.CylinderGeometry(0.0032, 0.0032, 0.05, 6), x, 0.87, z, Rq(0.2, 0, x > 0 ? -0.3 : 0.3));
+    const pts = [new V(x, 0.89, z + 0.01), new V(x * 0.7, 0.92, z + 0.035), new V(x * 0.3, 0.925, det.z + 0.01), new V(0, 0.935, det.z)].map(p => new V(p.x - b.wp[0], p.y - b.wp[1], p.z - b.wp[2]).applyQuaternion(w));
+    L.wire.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 10, 0.0028, 5, false));
+  }
+  const tex = t3DynTex(), mat = new THREE.MeshStandardMaterial({ map: tex, bumpMap: tex, bumpScale: 0.7, roughness: 0.7, emissive: 0xff2a00, emissiveIntensity: 0, side: THREE.DoubleSide });
+  const mats = { stick: mat, metal: new THREE.MeshStandardMaterial({ color: 0x4a4a50, roughness: 0.4, metalness: 0.8 }), leather: new THREE.MeshStandardMaterial({ color: 0x4a3018, roughness: 0.9 }), fuse: new THREE.MeshStandardMaterial({ color: 0xd8cfa8, roughness: 0.9 }), wire: new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.6 }) };
+  const parent = u.sk[i];
+  for (const k in L) { const mesh = new THREE.Mesh(t3Merge(L[k]), mats[k]); parent.add(mesh); if (u.all) u.all.push(mesh); }
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 8), new THREE.MeshBasicMaterial({ color: 0x3a0a04 })), spark = new THREE.Mesh(new THREE.SphereGeometry(0.013, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true, opacity: 0 }));
+  const tx = T3.haloTex || (typeof SH !== 'undefined' && SH.haloW ? (T3.haloTex = new THREE.CanvasTexture(SH.haloW)) : null), glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, color: 0xff3010, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));   // senza la texture dell'alone sarebbe un quadrato: in quel caso resta invisibile
+  const put = (o, x, y, z) => { o.position.set(x - b.wp[0], y - b.wp[1], z - b.wp[2]).applyQuaternion(w); parent.add(o); if (u.all) u.all.push(o); };
+  put(led, 0.022, 0.943, 0.146); put(spark, -0.03, 0.9, 0.13); if (tx) { put(glow, 0, 0.8, 0.17); glow.scale.set(0.34, 0.34, 1); } else glow.visible = false;
+  u.bomb = { mat, led, spark, glow };
 }
 function t3BombFx(u, e) {
   const z = u.bomb, f = e.alive && e.bfi ? Math.max(0, Math.min(1, e.bfl / e.bfi)) : 0;
-  z.mat.emissiveIntensity = 3 * f; z.glow.material.opacity = 0.9 * f; z.spark.material.opacity = e.alive ? 0.5 + 0.5 * f : 0;
+  z.mat.emissiveIntensity = 1.6 * f; z.glow.material.opacity = 0.85 * f; z.led.material.color.setHex(f > 0.15 ? 0xff3a18 : 0x3a0a04); z.spark.material.opacity = e.alive ? 0.4 + 0.6 * f : 0;
 }
 // il modello del mostro: il ghoul ha il suo (level2.js); se non si riesce a costruirlo si usa quello del demone
 function t3NewMob(e, far) {

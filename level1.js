@@ -1329,11 +1329,11 @@ function crpSculptHead(Z, at, ax, sc, o) {
     c = crpMix(c, dk, fr * eye * (skull ? 1.5 : o.sunken ? 0.8 : 0.4));
     if (skull) {
       c = crpMix(c, dk, fr * 1.6 * G(x, y, 0, -0.048, 0.008, 0.012)); c = crpMix(c, dk, fr * G(x, y, 0, -0.081, 0.03, 0.0025));
-      c = crpMix(c, [0.2, 0.13, 0.07], n * 0.9); if (o.patch && crpNz(x + 1, y, z) > 0.25) c = crpMix(o.patch, dk, m * 0.5);
+      c = crpMix(c, [0.2, 0.13, 0.07], n * 0.9); if (o.patch) c = crpMix(c, crpMix(o.patch, dk, m * 0.5), Math.max(0, Math.min(1, (crpNz(x + 1, y, z) - 0.2) * 3.5)) * 0.85);   // resti di pelle secca con il bordo sfumato (prima erano macchie nette come palline)
     } else {
       c = crpMix(c, o.fresh ? [0.42, 0.18, 0.18] : [0.2, 0.11, 0.12], fr * (G(x, y, 0, -0.072, 0.019, 0.005) + G(x, y, 0, -0.089 - op * 0.02, 0.017, 0.005)));
       c = crpMix(c, dk, fr * (mouth * 1.3 + G(X, y, 0.007, -0.056, 0.003, 0.0028)));
-      if (rot) { c = crpMix(c, [0.2, 0.25, 0.13], crpNz(x, y + 2, z) * 1.8); c = crpMix(c, [0.22, 0.12, 0.2], crpNz(x + 3, y, z) * 1.5); }
+      if (rot) { c = crpMix(c, [0.2, 0.25, 0.13], Math.max(0, crpNz(x, y + 2, z) - 0.05) * 1.2); c = crpMix(c, [0.22, 0.12, 0.2], Math.max(0, crpNz(x + 3, y, z) - 0.05) * 1.1); }
       else c = crpMix(c, [0.3, 0.01, 0.01], fr * (G(x, y, 0.012, -0.095, 0.006, 0.03) + G(x, y, -0.03, 0.045, 0.012, 0.02)) * (1 + m));
       if (o.wound && y < -0.085) c = crpMix(c, o.wound, 0.6 + m);
     }
@@ -1371,7 +1371,7 @@ function crpSculptTorso(Z, a) {
     z += 0.0012 * m;
     let c = crpShade(skin, 1 + 0.08 * n + 0.05 * m - 0.12 * ribs - 0.1 * front * G(X, t, 0.06, 0.655, 0.06, 0.012));
     c = crpMix(c, crpShade(skin, 0.5), front * (G(X, t, 0.07, 0.725, 0.009, 0.01) + G(x, t, 0, 0.29, 0.007, 0.01)));   // capezzoli e ombelico
-    if (a.isRot) { c = crpMix(c, [0.18, 0.24, 0.11], front * G(x, t, 0.03, 0.33, 0.12, 0.17) + n); c = crpMix(c, [0.24, 0.12, 0.2], crpNz(x + 2, t, cz) * 2); c = crpMix(c, [0.07, 0.03, 0.02], (crpNz(x * 3, t * 2, 5) - 0.55) * 5); }
+    if (a.isRot) { c = crpMix(c, [0.18, 0.24, 0.11], front * G(x, t, 0.03, 0.33, 0.12, 0.17) * 0.6 + Math.max(0, n) * 0.5); c = crpMix(c, [0.24, 0.12, 0.2], Math.max(0, crpNz(x + 2, t, cz) - 0.05) * 1.1); c = crpMix(c, [0.07, 0.03, 0.02], (crpNz(x * 3, t * 2, 5) - 0.55) * 5); }
     if (a.gut) c = crpMix(c, [0.28, 0.015, 0.015], front * 1.5 * G(x, t + m * 0.02, 0, 0.36, 0.062, 0.095));
     else if (a.fresh) c = crpMix(c, [0.3, 0.01, 0.01], front * (G(x, t, 0.05, 0.66, 0.012, 0.11) + G(x, t, -0.07, 0.5, 0.03, 0.02)) * (1 + m));
     let w = 1;
@@ -1568,9 +1568,16 @@ function crpBody(Z, kind, poseName) {
     const adv = isRot && R() < .6;   // decomposizione avanzata: sotto restano ossa e brandelli di pelle secca
     if (adv) {
       X.adv = true; if (Z.q > 1) crpSkeletonTorso(Z, X); else { crpSpine(Z, [J.neck, crpAdd(crpLerp(J.neck, J.pelvis, .5), crpMul(f, -0.02)), J.pelvis], boneC); crpRibcage(Z, cc, u, f, boneC, 5, {}); crpPelvisBone(Z, J.pelvis, u, f, boneC); }
-      crpEll(Z, Z.W, crpAdd(bc, crpMul(f, .02)), [.09, .07, .05], [.1, .05, .04], 5, ax);   // cavita scura dove c'era il ventre
-      for (let i = 0; i < 3; i++) crpEll(Z, Z.M, crpAdd(crpAdd(cc, crpMul(f, .085)), crpAdd(crpMul(r, (R() - .5) * .22), crpMul(u, (R() - .5) * .28))), [.045, .038, .014], crpTint([.30, .32, .22], R, .2), 4, ax);   // lembi di pelle
-      crpEll(Z, Z.M, crpAdd(J.pelvis, crpMul(f, .03)), [.12, .07, .06], R() < .6 ? crpShade(cloth, .8) : crpShade(skin, .85), 5, ax);   // resti dei pantaloni o della pelle sul bacino
+      if (!(Z.q > 1)) {   // (modello lontano) cavita scura e lembi di pelle; da vicino restano solo le ossa, senza palle sospese davanti alle costole
+        crpEll(Z, Z.W, crpAdd(bc, crpMul(f, .02)), [.09, .07, .05], [.1, .05, .04], 5, ax);   // cavita scura dove c'era il ventre
+        for (let i = 0; i < 3; i++) crpEll(Z, Z.M, crpAdd(crpAdd(cc, crpMul(f, .085)), crpAdd(crpMul(r, (R() - .5) * .22), crpMul(u, (R() - .5) * .28))), [.045, .038, .014], crpTint([.30, .32, .22], R, .2), 4, ax);   // lembi di pelle
+      }
+      if (Z.q > 1) {   // resti di stoffa o pelle secca attorno al bacino: una cintura e qualche straccio che pende (prima era un ovale arancione sospeso)
+        const rc = R() < .6 ? crpShade(cloth, .8) : crpShade(skin, .85), wb = [];
+        for (let k = 0; k <= 16; k++) { const an = 6.2832 * k / 16; wb.push(crpAdd(crpAdd(J.pelvis, crpMul(u, .035)), crpAdd(crpMul(r, Math.cos(an) * .15), crpMul(f, Math.sin(an) * .105)))); }
+        crpTube(Z, Z.M, wb, .012, .012, rc, 3);
+        for (let k = 0; k < 7; k++) { const an = k / 6 * 3.1416, p0 = crpAdd(crpAdd(J.pelvis, crpMul(u, .03)), crpAdd(crpMul(r, Math.cos(an) * .15), crpMul(f, Math.sin(an) * .105))); crpTube(Z, Z.M, [p0, crpAdd(p0, crpAdd(crpMul(u, -.05 - R() * .05), crpMul(f, .01))), crpAdd(p0, crpAdd(crpMul(u, -.1 - R() * .08), crpMul(f, .015)))], .01, .003, rc, 2); }
+      } else crpEll(Z, Z.M, crpAdd(J.pelvis, crpMul(f, .03)), [.12, .07, .06], R() < .6 ? crpShade(cloth, .8) : crpShade(skin, .85), 5, ax);   // resti dei pantaloni o della pelle sul bacino
       crpTube(Z, Z.M, [J.neck, crpAdd(J.neck, crpMul(up, .06))], .014, .013, boneC, 4);
     } else {
     if (Z.q > 1) crpSculptTorso(Z, { J, u, r, f, skin, cloth, shirt, isRot, fresh, gut: cut.gut });
@@ -1822,8 +1829,8 @@ function crpDetail(Z, X) {
     for (let i = 0; i < 12; i++) { const l = i % 4, A = [J.shL, J.shR, J.hipL, J.hipR][l], B = [J.elL, J.elR, J.knL, J.knR][l]; if (cut[['armL', 'armR', 'legL', 'legR'][l]]) continue; const o1 = crpMul(crpNorm(crpCross(crpSub(B, A), [0.2, 1, 0.3])), (R2() - 0.5) * 0.06); crpTube(Z, Z.M, [crpAdd(crpLerp(A, B, 0.15), o1), crpAdd(crpLerp(A, B, 0.4), crpMul(o1, 1.2)), crpAdd(crpLerp(A, B, 0.65), o1), crpAdd(crpLerp(A, B, 0.9), crpMul(o1, 0.8))], 0.0035, 0.0028, [0.2, 0.3, 0.34], 2); }
     for (let i = 0; i < 12; i++) { const a = R2() * 6.28, d = 0.05 + R2() * 0.3; crpEll(Z, Z.M, [bc[0] + Math.cos(a) * d, 0.012, bc[2] + 0.12 + Math.sin(a) * d * 0.8], [0.0125, 0.006, 0.0062], [0.85, 0.8, 0.62], 3); }
     for (let i = 0; i < 8; i++) { const p = [bc[0] + (R2() - 0.5) * 0.5, 0.05 + R2() * 0.3, bc[2] + 0.1 + R2() * 0.4]; crpEll(Z, Z.M, p, [0.0075, 0.0045, 0.0085], [0.03, 0.03, 0.03], 3); crpEll(Z, Z.M, crpAdd(p, [0.007, 0.004, 0]), [0.0085, 0.0008, 0.0055], [0.5, 0.5, 0.55], 3); crpEll(Z, Z.M, crpAdd(p, [-0.007, 0.004, 0]), [0.0085, 0.0008, 0.0055], [0.5, 0.5, 0.55], 3); }
-    for (let i = 0; i < 6; i++) crpEll(Z, Z.M, crpAdd(crpLerp(J.neck, J.pelvis, R2()), crpAdd(crpMul(r, (R2() - 0.5) * 0.25), crpMul(f, 0.09))), [0.03, 0.022, 0.012], crpTint([0.3, 0.33, 0.22], R2, 0.2), 5, ax);
-    for (let i = 0; i < 8; i++) crpEll(Z, Z.M, crpAdd(crpLerp(J.neck, J.pelvis, R2()), crpAdd(crpMul(r, (R2() - 0.5) * 0.28), crpMul(f, 0.1))), [0.014, 0.01, 0.007], [0.7, 0.75, 0.6], 4, ax);   // muffa
+    if (!X.adv && !(Z.q > 1)) for (let i = 0; i < 6; i++) crpEll(Z, Z.M, crpAdd(crpLerp(J.neck, J.pelvis, R2()), crpAdd(crpMul(r, (R2() - 0.5) * 0.25), crpMul(f, 0.09))), [0.03, 0.022, 0.012], crpTint([0.3, 0.33, 0.22], R2, 0.2), 5, ax);
+    if (!X.adv && !(Z.q > 1)) for (let i = 0; i < 8; i++) crpEll(Z, Z.M, crpAdd(crpLerp(J.neck, J.pelvis, R2()), crpAdd(crpMul(r, (R2() - 0.5) * 0.28), crpMul(f, 0.1))), [0.014, 0.01, 0.007], [0.7, 0.75, 0.6], 4, ax);   // muffa
   }
   if (fresh) {   // ferite aperte, viscere, brandelli di carne, sangue che cola e schizzi
     if (cut.gut) crpWound(Z, crpAdd(bc, crpMul(f, 0.098)), f, 0.085, 16, muscle);

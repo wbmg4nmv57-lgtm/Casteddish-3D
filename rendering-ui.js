@@ -566,7 +566,7 @@ function gameLoop(now) {
     fpsEl.textContent = `FPS: ${frameCount}`;   // nell'HUD solo gli FPS: il resto (draw, triangoli, risoluzione, CPU, GPU, RAM) e nelle statistiche per nerd
     frameCount = 0; fpsTimer = 0;
   }
-  if (gameStarted) { stepMinimap(dt); if (!paused) { update(dt); if (!endShown && (player.hp <= 0 || won)) showEnd(); } }
+  if (gameStarted) { stepMinimap(dt); if (!paused && !(typeof T3 !== 'undefined' && T3.loading)) { update(dt); if (!endShown && (player.hp <= 0 || won)) showEnd(); } }
   const tB = performance.now();
   render();
   if (typeof NERD !== 'undefined' && NERD.on) nerdFrame(rawDt, tB - tA, performance.now() - tB);
@@ -620,6 +620,7 @@ function respawn() {   // easy / medium: back to the start of the last floor, wi
 }
 function startGame(key, timed, level) {
   if (typeof dmgFxReset === 'function') dmgFxReset();   // via gocce, rosso e suoni ovattati della partita precedente
+  if (typeof T3 !== 'undefined') { T3.loading = false; T3.warm = null; if (typeof t3LoadHide === 'function') t3LoadHide(); }   // nessun caricamento rimasto a meta da una partita interrotta
   diffKey = key; DIFF = DIFFS[key]; TIMED = !!timed && key === 'hard'; startLevel = level || 0;
   document.getElementById('menu').classList.add('hide');
   setTimeout(() => { document.getElementById('menu').style.display = 'none'; }, 700);

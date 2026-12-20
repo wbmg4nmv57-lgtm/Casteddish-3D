@@ -292,10 +292,10 @@ function gfxH3(x, y, z, s) {
   let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(z | 0, 1274126177) ^ Math.imul((s | 0) + 1, 2246822519);
   h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296;
 }
-function gfxVn3(x, y, z, s) {   // rumore di valore 3D liscio (continuo anche attorno agli angoli)
+function gfxVn3(x, y, z, s) {   // rumore di valore 3D liscio (continuo anche attorno agli angoli); stessi numeri di prima, ma senza creare una funzione a ogni chiamata
   const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z), fx = x - ix, fy = y - iy, fz = z - iz, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy), sz = fz * fz * (3 - 2 * fz);
-  const a = (i, j, k) => gfxH3(ix + i, iy + j, iz + k, s);
-  const x00 = a(0, 0, 0) + (a(1, 0, 0) - a(0, 0, 0)) * sx, x10 = a(0, 1, 0) + (a(1, 1, 0) - a(0, 1, 0)) * sx, x01 = a(0, 0, 1) + (a(1, 0, 1) - a(0, 0, 1)) * sx, x11 = a(0, 1, 1) + (a(1, 1, 1) - a(0, 1, 1)) * sx;
+  const a000 = gfxH3(ix, iy, iz, s), a100 = gfxH3(ix + 1, iy, iz, s), a010 = gfxH3(ix, iy + 1, iz, s), a110 = gfxH3(ix + 1, iy + 1, iz, s), a001 = gfxH3(ix, iy, iz + 1, s), a101 = gfxH3(ix + 1, iy, iz + 1, s), a011 = gfxH3(ix, iy + 1, iz + 1, s), a111 = gfxH3(ix + 1, iy + 1, iz + 1, s);
+  const x00 = a000 + (a100 - a000) * sx, x10 = a010 + (a110 - a010) * sx, x01 = a001 + (a101 - a001) * sx, x11 = a011 + (a111 - a011) * sx;
   const y0 = x00 + (x10 - x00) * sy, y1 = x01 + (x11 - x01) * sy; return y0 + (y1 - y0) * sz;
 }
 function gfxFbm3(x, y, z, s) { return 0.56 * gfxVn3(x, y, z, s) + 0.29 * gfxVn3(x * 2.03, y * 2.03, z * 2.03, s + 7) + 0.15 * gfxVn3(x * 4.1, y * 4.1, z * 4.1, s + 13); }
@@ -421,9 +421,10 @@ function gfxWalls(root, W) {
         const X = f.d === 0 ? f.x + 1 : f.d === 1 ? f.x : f.x + t, Z = f.d === 2 ? f.y + 1 : f.d === 3 ? f.y : f.y + t;
         return [X, yy, Z, (f.d < 2 ? f.y : f.x) + t + run.off, yy];   // u: lungo il muro, in unita del mondo (continua da una cella all'altra); v: altezza assoluta
       };
+      const cc = new Array((nc + 1) * (nr + 1)), colAt = (i, j, v) => cc[i * (nr + 1) + j] || (cc[i * (nr + 1) + j] = W.col(v[0], v[1], v[2], f, run));   // il colore di un vertice condiviso tra due quadrati si calcola una volta sola (stesso risultato, meta del lavoro)
       for (let i = 0; i < nc; i++) for (let j = 0; j < nr; j++) {
         const t0 = i / nc, t1 = (i + 1) / nc, y0 = fy + (cy - fy) * j / nr, y1 = fy + (cy - fy) * (j + 1) / nr, q = [vt(t0, y0), vt(t1, y0), vt(t1, y1), vt(t0, y1)];
-        gfxQuad(B, q.map(v => [v[0], v[1], v[2]]), n, q.map(v => [v[3], v[4]]), q.map(v => W.col(v[0], v[1], v[2], f, run))); st.quads++;
+        gfxQuad(B, q.map(v => [v[0], v[1], v[2]]), n, q.map(v => [v[3], v[4]]), [colAt(i, j, q[0]), colAt(i + 1, j, q[1]), colAt(i + 1, j + 1, q[2]), colAt(i, j + 1, q[3])]); st.quads++;
       }
     }
   }
@@ -2691,6 +2692,36 @@ function t3PerfFrame(a, b, c) {
 }
 function t3PerfText() { return T3.on && T3.cv && T3.cv.style.display !== 'none' ? T3P.txt : ''; }
 
+// ---------------- schermata di caricamento e preparazione a pezzetti ----------------
+// La prima costruzione di un piano e un lavoro lungo (soprattutto il piano 1: tutte le pietre in alta risoluzione). Prima si mostra una schermata con un cerchio che gira
+// (animazione CSS: continua anche quando la pagina e impegnata) e il gioco resta fermo; nel piano 1 le pietre si preparano una tessera per fotogramma.
+function t3LoadShow() {
+  let el = document.getElementById('t3Loading');
+  if (!el) {
+    el = document.createElement('div'); el.id = 't3Loading';
+    el.style.cssText = 'position:absolute;inset:0;z-index:60;background:radial-gradient(ellipse at center,#1d0b0b 0%,#000 75%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;color:#d9c9b0;font-family:monospace;letter-spacing:.18em;font-size:clamp(12px,2.6vh,18px);';
+    el.innerHTML = '<div class="t3Sp"></div><div id="t3LoadTxt">CARICAMENTO DEL LIVELLO</div><div style="width:min(260px,60vw);height:6px;background:#2a1a1a;border-radius:3px;overflow:hidden"><div id="t3LoadBar" style="height:100%;width:2%;background:#a02020"></div></div>';
+    const st = document.createElement('style'); st.textContent = '@keyframes t3spin{to{transform:rotate(360deg)}}.t3Sp{width:46px;height:46px;border:4px solid #3a2222;border-top-color:#c33;border-radius:50%;animation:t3spin 1s linear infinite}'; document.head.appendChild(st);
+    (document.getElementById('stage') || document.body).appendChild(el);
+  }
+  el.style.display = 'flex'; t3LoadSet(0.02);
+}
+function t3LoadSet(p) { const b = document.getElementById('t3LoadBar'); if (b) b.style.width = Math.max(2, Math.min(100, Math.round((p || 0) * 100))) + '%'; }
+function t3LoadHide() { const el = document.getElementById('t3Loading'); if (el) el.style.display = 'none'; }
+function* t3Warm() {   // piano 1: prepara le tessere di pietra (la parte piu pesante) una per volta; poi t3Build le trova gia pronte
+  hwPrepare(); yield 0.05; hwLevel(); yield 0.08;
+  const keys = new Set(['G', 'skull', 'col']), list = [], seen = new Set();
+  for (const th of HW.lvl.theme) keys.add('T' + th);
+  for (const key of keys) {
+    try {
+      const w = hwThemeW(key), fs = Object.keys(w).filter(f => f !== 'clean' && w[f] > 0.02).sort((a, b) => w[b] - w[a]), F1 = fs[0] || 'ruin', F2 = fs[1] || null;
+      const kb = key === 'G' ? 0 : key === 'skull' ? 1 : key === 'col' ? 2 : (+key.slice(1) * 5 + 1) % 3, tiles = [['clean', 0], [F1, 0], [F1, 1]]; if (F2) tiles.push([F2, 0]);
+      for (const [fam, v] of tiles) { const k = fam + ':' + v + ':' + kb; if (!seen.has(k)) { seen.add(k); list.push([fam, v, kb]); } }
+    } catch (err) { /* tema non previsto: ci pensa t3Build */ }
+  }
+  let i = 0; for (const [fam, v, kb] of list) { hwTile(fam, v, kb); yield 0.1 + 0.88 * (++i / list.length); }
+}
+
 function render3D() {
   const ok3 = curFloor === 0 || (curFloor === 1 && typeof t3Build2 === 'function' && !T3.failed2) || (curFloor === 3 && typeof t3Build3 === 'function' && !T3.failed3) || (curFloor === 2 && typeof t3Build4 === 'function' && !T3.failed4);   // piano 1, piano 2 (level2.js) e piano 3 (level3.js) sono in 3D
   if (T3.failed || typeof THREE === 'undefined' || !ok3 || !gameStarted) {
@@ -2705,7 +2736,16 @@ function render3D() {
     const sig = curFloor + '|' + torches.length + '|' + (torches[0] ? torches[0].x + ',' + torches[0].y : '') + '|' + map[doorCell] + '|' + (doorAnim ? doorAnim.s : '') + '|' + W1.ver;
     if (T3.l3col && curFloor !== 3 && typeof l3Restore === 'function') l3Restore();
     if (T3.l4col && curFloor !== 2 && typeof l4Restore === 'function') l4Restore();   // si e lasciato il piano 4: luci di prima   // si e lasciato il piano 3: via la luce verdina e le luci delle streghe
-    if (sig !== T3.sig) { T3.sig = sig; if (curFloor === 1) t3Build2(); else if (curFloor === 3) t3Build3(); else if (curFloor === 2) t3Build4(); else t3Build(); }
+    if (sig !== T3.sig) {
+      if (!T3.loading) { T3.loading = true; T3.loadN = 0; T3.warm = curFloor === 0 && typeof hwPrepare === 'function' ? t3Warm() : null; t3LoadShow(); }
+      if (T3.warm) {   // piano 1: le pietre si preparano a pezzetti, un fotogramma alla volta
+        let r; try { r = T3.warm.next(); } catch (err) { console.error('Preparazione a pezzetti non riuscita, costruisco tutto insieme:', err); r = { done: true }; }
+        if (!r.done) { t3LoadSet(r.value); return true; }
+        T3.warm = null;
+      } else if (T3.loadN++ < 2) return true;   // un paio di fotogrammi per far comparire la schermata di caricamento prima del lavoro pesante
+      T3.sig = sig; if (curFloor === 1) t3Build2(); else if (curFloor === 3) t3Build3(); else if (curFloor === 2) t3Build4(); else t3Build();
+      T3.loading = false; t3LoadHide();
+    }
     flick = (0.9 + 0.1 * Math.sin(tNow * 17) * Math.sin(tNow * 5.3) + (Math.random() - 0.5) * 0.06) * powerK;
     const pa = performance.now(); t3Sync(); const pb = performance.now(); T3.gl.render(T3.scene, T3.cam); t3PerfFrame(pa, pb, performance.now());
     T3.vmOn = false;   // braccio e arma in 3D sopra il mondo; se qualcosa va storto resta l'arma 2D
@@ -2715,6 +2755,7 @@ function render3D() {
     if (mm.t > 0 || mm.goal || (frameCount & 3) === 0) renderMinimap();
     return true;
   } catch (err) {
+    T3.loading = false; T3.warm = null; t3LoadHide();
     console.error('3D disattivato, torno al 2D:', err); const msg = String((err && err.message) || err).slice(0, 60);
     if (curFloor === 1) { T3.failed2 = true; T3.err2 = msg; } else if (curFloor === 2) { T3.failed4 = true; T3.err4 = msg; } else if (curFloor === 3) { T3.failed3 = true; T3.err3 = msg; } else { T3.failed = true; T3.err = msg; }   // un errore nel piano 2 o 3 spegne il 3D solo li
     if (T3.cv) T3.cv.style.display = 'none'; return false;

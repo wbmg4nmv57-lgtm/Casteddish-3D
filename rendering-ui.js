@@ -122,7 +122,7 @@ function pushFxSprites(list) {
   for (const f of fxs) { const u = f.t / f.life; list.push({ x: f.x, y: f.y, canvas: SH[f.cv], scale: f.s0 + (f.s1 - f.s0) * u, floor: 0, emit: true, add: true, alpha: 1 - u }); }
   for (const b of beams) if (b.ok) {   // sparks along the beam from the attacker to the player
     const e = b.e;
-    for (let k = 0; k < 9; k++) { const u = (k + Math.random() * 0.6) / 9; list.push({ x: e.x + (player.x - e.x) * u + (Math.random() - 0.5) * 0.5, y: e.y + (player.y - e.y) * u + (Math.random() - 0.5) * 0.5, canvas: SH['spark' + b.col], scale: 0.18 + Math.random() * 0.12, z: 0.6 + (Math.random() - 0.5) * 0.3, emit: true, add: true }); }
+    for (let k = 0; k < 9; k++) { const u = (k + Math.random() * 0.6) / 9; list.push({ x: e.x + (player.x - e.x) * u + (Math.random() - 0.5) * 0.5, y: e.y + (player.y - e.y) * u + (Math.random() - 0.5) * 0.5, canvas: SH['spark' + (b.col === 'K' ? 'B' : b.col)], scale: 0.18 + Math.random() * 0.12, z: 0.6 + (Math.random() - 0.5) * 0.3, emit: true, add: true }); }
   }
   for (const ex of explosions) {   // impacts grow, glow and fade; hits on a wall or a monster also throw sparks
     const fire = ex.kind === 'fire', u = Math.min(1, ex.timer / (ex.maxTime || 0.3)), base = ex.big ? 1.3 : fire ? 0.8 : ex.kind === 'plasma' ? 0.55 : 0.5;

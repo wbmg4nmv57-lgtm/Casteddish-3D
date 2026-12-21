@@ -242,7 +242,7 @@ const VARS = {
     ['rifle', {}, { armL: 1.7, armR: 0.75, lwR: 4, sp: 0.75, abil: 'gun' }],
     ['mace', { blade: '#8a8a7a' }, { hump: 11, headS: 1.3, hunch: 9, hs: 0.9, sp: 0.75, abil: 'plasma' }]
   ],
-  wraith: [['scythe', { ghost: 1 }], ['sword', { ghost: 1 }], ['lantern', { ghost: 1, glow: '#8fe8ff' }], ['spear', { ghost: 1 }], ['trident', { ghost: 1 }]],
+  wraith: [['scythe', { ghost: 1 }, { abil: 'void' }], ['sword', { ghost: 1 }, { abil: 'void' }], ['lantern', { ghost: 1, glow: '#8fe8ff' }, { abil: 'void' }], ['spear', { ghost: 1 }, { abil: 'void' }], ['trident', { ghost: 1 }, { abil: 'void' }]],   // abil 'void': raggio nero (vedi special() in mechanics-ai.js)
   witch: [
     ['staff', { style: 0, orb: '#e060ff' }],
     ['staff', { style: 1, orb: '#4dff6a', handle: '#3a4a22' }, { ws: 0.8, hs: 1.08, sp: 2 }],

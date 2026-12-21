@@ -520,7 +520,7 @@ function duel(e, dt) {
    ====================================================================== */
 
 // Special attacks of the cripples: plasma from the mouth, electricity, thrown rocks and props, firearms
-const ABIL = { plasma: [2.6, 13, 0.5], elec: [3.8, 7, 0.5], throw: [2.8, 11, 0.45], gun: [2.2, 14, 0.5] };
+const ABIL = { plasma: [2.6, 13, 0.5], elec: [3.8, 7, 0.5], throw: [2.8, 11, 0.45], gun: [2.2, 14, 0.5], void: [5.5, 9, 0.6] };   // [pausa tra due colpi, portata, preparazione]
 function special(e, dt, dist) {
   const A = ABIL[e.abil];
   e.shotT = (e.shotT || 0) - dt; e.cast = (e.cast || 0) - dt;
@@ -529,12 +529,18 @@ function special(e, dt, dist) {
     if (e.burstT <= 0) { aimShot(e, (Math.random() - 0.5) * 0.08, { kind: 'bullet', sp: 14, dmg: 6 * e.pw }); sfxAt('shot_rifle', e.x, e.y, 18, 0.7); e.burst--; e.burstT = 0.12; }
     return true;
   }
+  if (e.wind > 0) {   // spettro: ferma, alza il braccio e carica; poi parte il raggio nero
+    e.wind -= dt; e.state = 'attack';
+    if (e.wind <= 0) { beamOn(e, 1.1, 18 * e.pw, 'K'); e.zap = 1.1; sfxAt('wraith_beam', e.x, e.y, 22, 1); }
+    return true;
+  }
   if (e.zap > 0) { e.zap -= dt; e.state = 'attack'; return true; }
   if (e.cast > 0) { e.state = 'attack'; return true; }
   if (e.shotT > 0 || dist > A[1] || dist < 1.6 || !los(e.x, e.y, player.x, player.y)) return false;
   e.shotT = A[0] + Math.random(); e.cast = A[2];
   if (e.abil === 'plasma') { aimShot(e, 0, { kind: 'plasma', sp: 5, dmg: 14 * e.pw }); sfxAt('witch_cast', e.x, e.y, 16, 0.8); }
   else if (e.abil === 'throw') aimShot(e, 0, { kind: 'throw', obj: Math.floor(Math.random() * 3), sp: 6, dmg: 12 * e.pw });
+  else if (e.abil === 'void') { e.wind = 0.8; sfxAt('wraith_charge', e.x, e.y, 20, 0.9); }
   else if (e.abil === 'elec') { beamOn(e, 0.9, 24 * e.pw, 'B'); e.zap = 0.9; }
   else if (VARS[e.type][e.v][0] === 'shotgun') { fan(e, 3, 0.14, { kind: 'bullet', sp: 13, dmg: 5 * e.pw }); sfxAt('shot_shotgun', e.x, e.y, 18, 0.8); }
   else { e.burst = 3; e.burstT = 0; }
@@ -642,7 +648,8 @@ function updateCombatFx(dt) {
     const b = beams[i], e = b.e; b.t -= dt;
     if (!e.alive || b.t <= 0) { beams.splice(i, 1); continue; }
     b.ok = dstP(e) < 16 && los(e.x, e.y, player.x, player.y);
-    if (b.ok) { hurt(b.dps * dt, e.x, e.y); if ((b.s -= dt) <= 0) { b.s = 0.2; sfxAt('sizzle', e.x, e.y, 16, 0.7); } }
+    if (b.ok) { if (b.col === 'K' && !b.hit) { b.hit = true; hurt(8, e.x, e.y); }   // il raggio nero all'inizio da una botta (e scuote la visuale)
+      hurt(b.dps * dt, e.x, e.y); if ((b.s -= dt) <= 0) { b.s = 0.2; sfxAt('sizzle', e.x, e.y, 16, 0.7); } }
   }
   for (let i = fxs.length - 1; i >= 0; i--) { fxs[i].t += dt; if (fxs[i].t >= fxs[i].life) fxs.splice(i, 1); }
 }

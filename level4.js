@@ -316,17 +316,22 @@ function t3Chand4(c) {   // lampadari di ferro battuto (candele) o bracieri appe
 }
 
 /* ======================================================================
-   Lo spettro (wraith) in 3D, fatto sul modello della foto e sul codice "SPETTRO v3" dell'utente: figura incappucciata con un lungo mantello a pieghe
-   verticali e orlo a brandelli appuntiti (con buchi nella stoffa), cappuccio a becco con il volto vuoto, maniche lunghe e strappate, una mano scheletrica
-   a cinque dita con artigli, fumo alla base. Il mantello e scolpito con le stesse pieghe del codice (qui avvolto a 360 gradi, non piatto).
-   Livelli di dettaglio: da vicino ~50 mila triangoli per il mantello e ~11 mila per il cappuccio, da lontano pochi migliaia; le geometrie sono condivise.
+   Lo spettro (wraith) in 3D - seconda versione, dopo la ricerca sul design dell'orrore.
+   Cosa ho preso dalla ricerca (vedi la risposta in chat): il volto resta TOTALMENTE nascosto (nessun occhio: l'assenza di occhi lo rende freddo e vuoto), la mano
+   si vede solo per un attimo (esce dalla manica solo per attaccare), scivola senza far rumore, il mantello e animato a parte rispetto al corpo (in ritardo,
+   trascinato dal movimento), la silhouette resta molto riconoscibile, il fumo gli sta intorno.
+   Andatura: scivola con inerzia (ritardo sulla posizione e sulle svolte), fluttua piano, si inclina in avanti quando corre e si piega nelle curve.
+   Mantello e maniche: i lembi svolazzano in senso opposto al movimento, con una molla (ritardo e rimbalzo) e un'onda continua; si torcono nelle curve (vertex shader).
+   Attacco: ferma, alza il braccio, la mano esce dalla manica e l'indice punta il bersaglio; particelle bianche e nere si raccolgono sulla punta del dito; poi parte
+   un raggio NERO con una SPIRALE BIANCA attorno, con particelle bianche e nere intorno al raggio e nel punto di impatto. Il danno e la durata sono nel gioco: ABIL.void (mechanics-ai.js).
    ====================================================================== */
 const L4W = { cu: 176, cv: 140, lu: 56, lv: 40, hu: 88, hv: 64 };   // risoluzione del mantello (vicino/lontano) e del cappuccio
+L4.T = { value: 0 };   // tempo condiviso dai vertex shader del mantello
 const l4Sm = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
 const l4Strip = a => Math.pow(Math.max(0, Math.sin(9 * a + 1.6 * Math.sin(3 * a + 0.7))), 0.7) + 0.4 * Math.pow(Math.max(0, Math.sin(23 * a + 2 * Math.sin(5 * a))), 1.2);   // lingue appuntite dell'orlo
 const L4_PROF = [[0, 0.27], [0.1, 0.255], [0.3, 0.19], [0.5, 0.15], [0.68, 0.175], [0.8, 0.135], [0.92, 0.1], [1, 0.085]];   // raggio del mantello dall'orlo al collo
 function l4Prof(t) { for (let i = 0; i < L4_PROF.length - 1; i++) { const A = L4_PROF[i], B = L4_PROF[i + 1]; if (t <= B[0]) return A[1] + (B[1] - A[1]) * l4Sm(A[0], B[0], t); } return L4_PROF[L4_PROF.length - 1][1]; }
-function l4Grid(P, U, nu, nv, wrap) {   // indici di una griglia (nu+1) x (nv+1)
+function l4Grid(P, U, nu, nv) {   // indici di una griglia (nu+1) x (nv+1)
   const I = [], w = nu + 1; for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const p = j * w + i; I.push(p, p + w, p + 1, p + 1, p + w, p + w + 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals(); return g;
 }
@@ -340,16 +345,17 @@ function l4CloakGeo(nu, nv) {
   }
   return l4Grid(P, U, nu, nv);
 }
-function l4HoodGeo(nu, nv) {   // cappuccio a becco come nel codice (sfera schiacciata, punta in avanti, incavo per il volto)
+function l4HoodGeo(nu, nv) {   // cappuccio a becco come nel codice dell'utente; la parte bassa si allarga sulle spalle (copre collo e apertura del mantello)
   const g = new THREE.SphereGeometry(1, nu, nv), p = g.attributes.position, s = 0.098;
   for (let i = 0; i < p.count; i++) {
     let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
     if (y > 0) y = y * 1.45 + y * y * 0.55; if (y > 0.08) z += y * 0.42; if (z > 0.22 && y > -0.12 && y < 0.5) { z *= 0.55; x *= 0.7; }
+    if (y < 0) { const k = 1 + 0.95 * Math.pow(-y, 0.9); x *= k; z *= k; y *= 1.1; }
     z += Math.sin(y * 9) * 0.025 + Math.sin(x * 14) * 0.015; p.setXYZ(i, x * s, y * s, z * s * 1.05);
   }
   g.computeVertexNormals(); return g;
 }
-function l4SleeveGeo(path, nu, nv, tatter) {   // manica: un tubo che segue il percorso, si allarga al polso e finisce a brandelli
+function l4SleeveGeo(path, nu, nv, tatter) {   // manica: tubo lungo il percorso, si allarga al polso e finisce a brandelli
   const P = [], U = [], V3 = THREE.Vector3;
   for (let j = 0; j <= nv; j++) {
     const t = j / nv, s = t * (path.length - 1), k = Math.min(path.length - 2, s | 0), f = s - k, A = path[k], B = path[k + 1];
@@ -362,21 +368,23 @@ function l4SleeveGeo(path, nu, nv, tatter) {   // manica: un tubo che segue il p
   }
   return l4Grid(P, U, nu, nv);
 }
-function l4HandGeo() {   // mano scheletrica: palmo, metacarpi, cinque dita a tre falangi con giunti e artigli, in un solo pezzo
+function l4HandGeo(point) {   // mano scheletrica: palmo, metacarpi, cinque dita a tre falangi con giunti e artigli, in un solo pezzo. point = indice teso, le altre dita chiuse
   const M = l3M(), bn = l3K(224, 220, 200), dk = l3K(138, 134, 122);
   l3Ell(M, [0, -0.03, 0], [0.028, 0.034, 0.011], bn, 8); l3Cyl(M, [0, 0.03, 0], [0, -0.01, 0], 0.014, 0.012, 7, bn);
   for (let k = 0; k < 4; k++) l3Cyl(M, [-0.018 + k * 0.012, 0, 0], [-0.019 + k * 0.0125, -0.05, 0.002], 0.006, 0.0055, 6, dk, false);
-  for (const [bx, L, curl, dv] of [[-0.0215, 0.085, 0.4, 0.05], [-0.007, 0.1, 0.5, 0], [0.008, 0.095, 0.6, 0], [0.0225, 0.075, 0.7, 0.04], [0.04, 0.055, 0.9, 0.35]]) {
+  const F = point ? [[-0.0215, 0.085, 1.9, 0], [-0.007, 0.1, 0, 0], [0.008, 0.095, 1.9, 0], [0.0225, 0.075, 1.9, 0], [0.04, 0.055, 1.3, 0.2]] : [[-0.0215, 0.085, 0.4, 0.05], [-0.007, 0.1, 0.5, 0], [0.008, 0.095, 0.6, 0], [0.0225, 0.075, 0.7, 0.04], [0.04, 0.055, 0.9, 0.35]];
+  for (const [bx, L, curl, dv] of F) {
     let px = bx, py = bx > 0.03 ? -0.035 : -0.055, pz = 0, th = 0;
     for (let s = 0; s < 3; s++) {
       const len = L * [0.42, 0.33, 0.25][s]; th += curl * 0.45;
       const nx = px + dv * len * 1.2, ny = py - Math.cos(th) * len, nz = pz + Math.sin(th) * len;
       l3Cyl(M, [px, py, pz], [nx, ny, nz], 0.0058 - s * 0.0008, 0.0048 - s * 0.0008, 7, bn, false); l3Ell(M, [nx, ny, nz], [0.0066, 0.0066, 0.0066], dk, 5); px = nx; py = ny; pz = nz;
     }
-    l3Cyl(M, [px, py, pz], [px + dv * 0.02, py - 0.024, pz + 0.014], 0.004, 0.0005, 5, dk, true);   // artiglio
+    l3Cyl(M, [px, py, pz], [px + dv * 0.02, py - 0.024 * (curl > 1.5 ? 0.4 : 1), pz + 0.014], 0.004, 0.0005, 5, dk, true);   // artiglio
   }
   return l3Mesh(M, null).geometry;
 }
+const L4_TIP = [-0.007, -0.172, 0];   // punta dell'indice teso, nel sistema della mano
 function l4WraithTex() {   // colore del mantello come nel codice: sfumatura dal collo all'orlo, venature, muffa verdastra, sbiaditure; piu buchi nella stoffa (trasparenti)
   const n = 512, c = l4Cv(n), g = c.getContext('2d'), R = hwRng(4242), gr = g.createLinearGradient(0, 0, 0, n);
   gr.addColorStop(0, '#2a3548'); gr.addColorStop(0.3, '#1a2334'); gr.addColorStop(0.6, '#0e1522'); gr.addColorStop(1, '#05070c'); g.fillStyle = gr; g.fillRect(0, 0, n, n);
@@ -395,51 +403,139 @@ function l4WraithBump() {   // rilievo delle pieghe: lo stesso "sculpt" del codi
   }
   g.putImageData(img, 0, 0); return c;
 }
+function l4SpiralTex() {   // spirale bianca su fondo trasparente (due eliche): avvolta attorno al cilindro del raggio
+  const n = 256, c = l4Cv(n), g = c.getContext('2d'); g.lineCap = 'round';
+  for (const off of [0, 128]) for (const sh of [-n, 0, n]) { g.strokeStyle = 'rgba(255,255,255,0.95)'; g.shadowColor = 'rgba(255,255,255,0.9)'; g.shadowBlur = 8; g.lineWidth = 11; g.beginPath(); g.moveTo(-n, off + sh - n); g.lineTo(2 * n, off + sh + 2 * n); g.stroke(); }
+  return c;
+}
+function l4DotTex(white) {   // pallino morbido per le particelle (bianco luminoso o nero)
+  const n = 64, c = l4Cv(n), g = c.getContext('2d'), gr = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
+  gr.addColorStop(0, white ? 'rgba(255,255,255,1)' : 'rgba(0,0,0,1)'); gr.addColorStop(0.45, white ? 'rgba(235,240,255,0.55)' : 'rgba(0,0,0,0.6)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, n, n); return c;
+}
+function l4Flutter(mat, U, mode) {   // lembi che svolazzano: spostano i vertici in basso (orlo del mantello) o in punta (maniche) nel verso opposto al movimento, con ondulazione e torsione nelle curve
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uTime = L4.T; sh.uniforms.uDrag = U.drag; sh.uniforms.uTurn = U.turn; sh.uniforms.uMode = { value: mode };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime; uniform vec3 uDrag; uniform float uTurn; uniform float uMode;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+      float wH = uMode < 0.5 ? pow(1.0 - clamp(uv.y, 0.0, 1.0), 1.7) : smoothstep(0.34, 0.5, uv.y);
+      float ph = uTime * 2.4 + position.x * 11.0 + position.z * 9.0 + position.y * 5.0;
+      vec3 off = vec3(sin(ph) * 0.016 * wH, 0.0, cos(ph * 1.3) * 0.016 * wH);
+      off += uDrag * wH * (0.55 + 0.45 * sin(ph * 0.7 + 1.3));
+      off.y -= length(uDrag) * wH * 0.3;
+      transformed += off;
+      float ta = uTurn * wH; transformed.xz = mat2(cos(ta), -sin(ta), sin(ta), cos(ta)) * transformed.xz;`);
+  };
+  mat.customProgramCacheKey = () => 'l4flutter' + mode;
+}
 function l4WraithParts() {   // tutto si costruisce una volta sola e si condivide tra gli spettri
   if (L4.wp) return L4.wp;
   const tex = hwTex(l4WraithTex()), bump = hwTex(l4WraithBump()), base = { map: tex, bumpMap: bump, bumpScale: 1.2, roughness: 0.92, metalness: 0.05, side: THREE.DoubleSide, emissive: 0x0a1226, emissiveIntensity: 0.45 };
   const sR = [[0, 0, 0], [0.06, -0.12, 0.07], [0.05, -0.22, 0.2], [0.03, -0.27, 0.27]], sL = [[0, 0, 0], [-0.05, -0.14, -0.02], [-0.07, -0.28, -0.06], [-0.06, -0.4, -0.1]];
+  const beam = new THREE.CylinderGeometry(1, 1, 1, 14, 1, true); beam.rotateX(Math.PI / 2); beam.translate(0, 0, 0.5);   // cilindro lungo l'asse z, da 0 a 1
   return (L4.wp = {
     cloak: [l4CloakGeo(L4W.cu, L4W.cv), l4CloakGeo(L4W.lu, L4W.lv)], hood: [l4HoodGeo(L4W.hu, L4W.hv), l4HoodGeo(30, 22)],
-    sleeveR: [l4SleeveGeo(sR, 40, 40, 0.5), l4SleeveGeo(sR, 14, 12, 0.5)], sleeveL: [l4SleeveGeo(sL, 40, 44, 1.6), l4SleeveGeo(sL, 14, 14, 1.6)], hand: l4HandGeo(),
-    cloakMat: new THREE.MeshStandardMaterial(Object.assign({ alphaTest: 0.5 }, base)), hoodMat: new THREE.MeshStandardMaterial(base), boneMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.05 }),
-    voidG: new THREE.SphereGeometry(1, 16, 12), voidM: new THREE.MeshBasicMaterial({ color: 0x000000 }), eyeG: new THREE.SphereGeometry(1, 8, 6), eyeM: new THREE.MeshBasicMaterial({ color: 0x9fe8ff })
+    sleeveR: [l4SleeveGeo(sR, 40, 40, 0.5), l4SleeveGeo(sR, 14, 12, 0.5)], sleeveL: [l4SleeveGeo(sL, 40, 44, 1.6), l4SleeveGeo(sL, 14, 14, 1.6)], hand: l4HandGeo(false), handPoint: l4HandGeo(true),
+    cloakMat: new THREE.MeshStandardMaterial(Object.assign({ alphaTest: 0.5 }, base)), hoodMat: new THREE.MeshStandardMaterial(Object.assign({}, base, { side: THREE.FrontSide })), boneMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.05 }),
+    voidG: new THREE.SphereGeometry(1, 16, 12), voidM: new THREE.MeshBasicMaterial({ color: 0x000000 }), discG: new THREE.CircleGeometry(0.075, 14), beam,
+    spiral: hwTex(l4SpiralTex()), dotW: new THREE.CanvasTexture(l4DotTex(true)), dotB: new THREE.CanvasTexture(l4DotTex(false))
   });
 }
+function l4WraithFx(m, P) {   // raggio nero con spirale bianca + particelle: si crea la prima volta che lo spettro attacca
+  const g = new THREE.Group(), core = new THREE.Mesh(P.beam, new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.97, depthWrite: false })), aura = new THREE.Mesh(P.beam, new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide }));
+  const st = P.spiral.clone(); st.needsUpdate = true; st.wrapS = st.wrapT = THREE.RepeatWrapping;
+  const spiral = new THREE.Mesh(P.beam, new THREE.MeshBasicMaterial({ map: st, transparent: true, opacity: 1, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+  const tipB = new THREE.Sprite(new THREE.SpriteMaterial({ map: P.dotB, transparent: true, opacity: 0, depthWrite: false })), tipW = new THREE.Sprite(new THREE.SpriteMaterial({ map: P.dotW, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })), hitB = new THREE.Sprite(new THREE.SpriteMaterial({ map: P.dotB, transparent: true, opacity: 0, depthWrite: false })), hitW = new THREE.Sprite(new THREE.SpriteMaterial({ map: P.dotW, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+  g.add(core, aura, spiral, tipB, tipW, hitB, hitW); const parts = [];
+  for (let i = 0; i < 44; i++) { const white = i % 2 === 0, sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: white ? P.dotW : P.dotB, transparent: true, opacity: 0, depthWrite: false, blending: white ? THREE.AdditiveBlending : THREE.NormalBlending })); sp.visible = false; g.add(sp); parts.push({ sp, white, age: 9, max: 1, mode: i < 28 ? 'b' : i < 36 ? 'c' : 'i', a: 0, r: 0, s: 0, vx: 0, vy: 0, vz: 0 }); }
+  g.visible = false; m.add(g); return { g, core, aura, spiral, st, tipB, tipW, hitB, hitW, parts, len: 1, t: 0 };
+}
 function t3Wraith(e) {
-  const P = l4WraithParts(), g = new THREE.Group(), u = g.userData, v = (e.v | 0) % 5, ph = hwHash(e.x * 10, e.y * 10, 71) * 6.28;
-  const tint = [[1, 1, 1], [1.15, 0.95, 1.2], [0.9, 1.15, 1], [1.2, 1, 0.9], [0.95, 1.05, 1.25]][v] || [1, 1, 1], cm = P.cloakMat.clone(), hm = P.hoodMat.clone(); cm.color.setRGB(tint[0], tint[1], tint[2]); hm.color.setRGB(tint[0], tint[1], tint[2]);
+  const P = l4WraithParts(), g = new THREE.Group(), u = g.userData, v = (e.v | 0) % 5, ph = hwHash(e.x * 10, e.y * 10, 71) * 6.28, U = { drag: { value: new THREE.Vector3() }, turn: { value: 0 } };
+  const tint = [[1, 1, 1], [1.15, 0.95, 1.2], [0.9, 1.15, 1], [1.2, 1, 0.9], [0.95, 1.05, 1.25]][v] || [1, 1, 1], cm = P.cloakMat.clone(), sm = P.cloakMat.clone(), hm = P.hoodMat.clone();
+  for (const mt of [cm, sm, hm]) mt.color.setRGB(tint[0], tint[1], tint[2]); l4Flutter(cm, U, 0); l4Flutter(sm, U, 1);
   const bd = new THREE.Group(); g.add(bd);
   const cloak = new THREE.Mesh(P.cloak[0], cm), hood = new THREE.Mesh(P.hood[0], hm); hood.position.set(0, 0.745, 0.012); bd.add(cloak, hood);
-  const face = new THREE.Mesh(P.voidG, P.voidM); face.position.set(0, 0.735, 0.085); face.scale.set(0.062, 0.085, 0.045); bd.add(face);   // il vuoto del volto
-  const eyes = new THREE.Group(); for (const s of [-1, 1]) { const ey = new THREE.Mesh(P.eyeG, P.eyeM); ey.position.set(s * 0.022, 0.752, 0.108); ey.scale.set(0.008, 0.005, 0.004); eyes.add(ey); } bd.add(eyes);   // due bagliori freddi appena visibili
-  const halo = l3Halo(0x7fe8ff, 0.22, 0.5); halo.position.set(0, 0.75, 0.12); bd.add(halo);
+  const face = new THREE.Mesh(P.voidG, P.voidM); face.position.set(0, 0.735, 0.075); face.scale.set(0.066, 0.092, 0.05); bd.add(face);   // dentro il cappuccio c'e solo buio: niente occhi, niente volto
   const aR = new THREE.Group(), aL = new THREE.Group(); aR.position.set(0.14, 0.58, 0); aL.position.set(-0.14, 0.58, 0); bd.add(aR, aL);
-  const sleeveR = new THREE.Mesh(P.sleeveR[0], cm), sleeveL = new THREE.Mesh(P.sleeveL[0], cm); aR.add(sleeveR); aL.add(sleeveL);
-  const hand = new THREE.Mesh(P.hand, P.boneMat); hand.position.set(0.03, -0.27, 0.27); hand.rotation.x = -1.15; aR.add(hand);   // mano scheletrica protesa in avanti
+  const sleeveR = new THREE.Mesh(P.sleeveR[0], sm), sleeveL = new THREE.Mesh(P.sleeveL[0], sm); aR.add(sleeveR); aL.add(sleeveL);
+  for (const [grp, p, d] of [[aR, [0.03, -0.27, 0.27], [-0.02, -0.05, 0.07]], [aL, [-0.06, -0.4, -0.1], [-0.01, -0.12, -0.04]]]) { const disc = new THREE.Mesh(P.discG, P.voidM); disc.position.set(p[0] - d[0] * 0.5, p[1] - d[1] * 0.5, p[2] - d[2] * 0.5); disc.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(d[0], d[1], d[2]).normalize()); grp.add(disc); }   // fondo nero nelle maniche: dentro non si vede nulla
+  const hand = new THREE.Mesh(P.hand, P.boneMat); hand.position.set(0.03, -0.27, 0.27); hand.rotation.x = -1.15; hand.visible = false; aR.add(hand);   // la mano sta nascosta nella manica: esce solo per attaccare
   const smoke = [], tx = T3.smokeTex || (typeof SH !== 'undefined' && SH.smoke ? (T3.smokeTex = new THREE.CanvasTexture(SH.smoke)) : null);
   if (tx) for (let i = 0; i < 6; i++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, color: 0x5a6a8a, transparent: true, opacity: 0.15, depthWrite: false })); sp.userData = { a: i * 1.05 + ph, r: 0.22 + (i % 3) * 0.06, s: 0.3 + (i % 4) * 0.08 }; bd.add(sp); smoke.push(sp); }   // fumo intorno all'orlo
   e.bp = true;   // niente pozza di sangue: e uno spettro
   g.scale.setScalar(0.92 + hwHash(e.x * 10, e.y * 10, 72) * 0.2);
-  Object.assign(u, { ghost: true, bd, cloak, hood, sleeveR, sleeveL, aL, aR, cm, hm, eyes, halo, smoke, P, ph, sc: g.scale.x, spd: 0, px: e.x, py: e.y, hd: 0, at: 0, dt: 0, hi: true, anim: t3AnimWraith });
+  if (typeof SH !== 'undefined' && !SH.sparkK) SH.sparkK = SH.sparkB || SH.bullet;   // il raggio nero ('K') usa le scintille del 2D se si ripiega sul 2D
+  Object.assign(u, { ghost: true, bd, cloak, hood, sleeveR, sleeveL, aL, aR, hand, cm, sm, hm, smoke, U, P, ph, sc: g.scale.x, spd: 0, px: e.x, py: e.y, hd: 0, dt: 0, hi: true, raise: 0, turn: 0, dg: { x: 0, z: 0 }, dv: { x: 0, z: 0 }, fx: null, pointing: false, anim: t3AnimWraith });
   return g;
 }
 function t3AnimWraith(m, e, mv, d2) {
-  const u = m.userData, dt = T3.dt || 0.016, t = tNow + u.ph, P = u.P; mv = mv || 0;
+  const u = m.userData, dt = Math.min(T3.dt || 0.016, 0.05), t = tNow + u.ph, P = u.P, V = THREE.Vector3; mv = mv || 0;
   const hi = d2 < 144;   // da vicino il modello dettagliato, da lontano quello leggero
-  if (hi !== u.hi) { const k = hi ? 0 : 1; u.hi = hi; u.cloak.geometry = P.cloak[k]; u.hood.geometry = P.hood[k]; u.sleeveR.geometry = P.sleeveR[k]; u.sleeveL.geometry = P.sleeveL[k]; u.halo.visible = hi; }
-  let da = u.hd - m.rotation.y; da = Math.atan2(Math.sin(da), Math.cos(da)); m.rotation.y += da * Math.min(1, dt * 7);
-  u.spd += (mv / dt - u.spd) * Math.min(1, dt * 6); const k = Math.min(1, u.spd / 2.2);
-  for (const sp of u.smoke) { const d = sp.userData, ph = (t * 0.25 + d.a) % 1; sp.position.set(Math.cos(d.a + t * 0.3) * d.r, 0.08 + ph * 0.28, Math.sin(d.a + t * 0.3) * d.r * 0.8); sp.scale.setScalar(d.s * (0.7 + ph * 0.8)); sp.material.opacity = (e.alive ? 0.17 : 0.06) * Math.sin(ph * Math.PI); }
-  if (e.alive) {
-    u.bd.position.y = 0.03 + 0.04 * Math.sin(t * 1.8); u.bd.rotation.x = 0.05 + 0.25 * k; u.bd.rotation.z = Math.sin(t * 1.1) * 0.04;
-    u.cloak.scale.set(1 + 0.03 * Math.sin(t * 1.7), 1, 1 + 0.03 * Math.sin(t * 1.3 + 1)); u.cloak.rotation.y = Math.sin(t * 0.7) * 0.06;   // il mantello respira e ondeggia
-    u.at = e.state === 'attack' ? u.at + dt : 0; const sw = Math.sin(Math.min(1, u.at / 0.5) * Math.PI);
-    u.aR.rotation.x = -0.15 - 1.3 * sw + Math.sin(t * 1.4) * 0.07; u.aR.rotation.z = -0.1; u.aL.rotation.x = -0.1 + Math.sin(t * 1.7 + 1) * 0.08 - 0.5 * sw; u.aL.rotation.z = 0.12 + Math.sin(t * 1.3) * 0.05;
-    u.halo.material.opacity = 0.4 + 0.15 * Math.sin(t * 3.1) + (e.state === 'attack' ? 0.2 : 0);
-    if (u.cm.transparent) { u.cm.transparent = false; u.hm.transparent = false; u.cm.opacity = u.hm.opacity = 1; }
-  } else {   // da morto si dissolve: sale un poco e svanisce
-    u.dt += dt; const f = Math.min(1, u.dt / 1.8); u.cm.transparent = u.hm.transparent = true; u.cm.opacity = u.hm.opacity = 1 - f; u.bd.position.y += dt * 0.25; u.eyes.visible = false; u.halo.visible = false; if (f >= 1) m.visible = false;
+  if (hi !== u.hi) { const k = hi ? 0 : 1; u.hi = hi; u.cloak.geometry = P.cloak[k]; u.hood.geometry = P.hood[k]; u.sleeveR.geometry = P.sleeveR[k]; u.sleeveL.geometry = P.sleeveL[k]; }
+  // ---- andatura: scivola con inerzia (la posizione segue il gioco con un ritardo morbido)
+  if (u.sx === undefined || Math.hypot(m.position.x - u.sx, m.position.z - u.sz) > 3) { u.sx = m.position.x; u.sz = m.position.z; u.vx = u.vz = 0; }
+  const k = 1 - Math.exp(-dt * 6), nx = u.sx + (m.position.x - u.sx) * k, nz = u.sz + (m.position.z - u.sz) * k, a = Math.min(1, dt * 8);
+  u.vx += ((nx - u.sx) / dt - u.vx) * a; u.vz += ((nz - u.sz) / dt - u.vz) * a; u.sx = nx; u.sz = nz; m.position.x = nx; m.position.z = nz;
+  const yaw0 = m.rotation.y; let da = u.hd - yaw0; da = Math.atan2(Math.sin(da), Math.cos(da)); m.rotation.y += Math.max(-3.2 * dt, Math.min(3.2 * dt, da * Math.min(1, dt * 5)));   // si volta con calma
+  u.turn += ((m.rotation.y - yaw0) / dt - u.turn) * Math.min(1, dt * 6);
+  const cy = Math.cos(m.rotation.y), sy = Math.sin(m.rotation.y), lx = u.vx * cy - u.vz * sy, lz = u.vx * sy + u.vz * cy, spd = Math.hypot(lx, lz), sp1 = Math.min(1, spd / 2.2);
+  // ---- lembi: molla che trascina il mantello in senso opposto al moto (con ritardo e rimbalzo)
+  let tx = -lx * 0.1, tz = -lz * 0.1; const tl = Math.hypot(tx, tz); if (tl > 0.26) { tx *= 0.26 / tl; tz *= 0.26 / tl; }
+  u.dv.x += ((tx - u.dg.x) * 30 - u.dv.x * 5.5) * dt; u.dv.z += ((tz - u.dg.z) * 30 - u.dv.z * 5.5) * dt; u.dg.x += u.dv.x * dt; u.dg.z += u.dv.z * dt;
+  u.U.drag.value.set(u.dg.x, 0, u.dg.z); u.U.turn.value = Math.max(-0.5, Math.min(0.5, u.turn * 0.06));
+  // ---- fumo
+  for (const s of u.smoke) { const d = s.userData, p = (t * 0.25 + d.a) % 1; s.position.set(Math.cos(d.a + t * 0.3) * d.r - u.dg.x * 2, 0.08 + p * 0.28, Math.sin(d.a + t * 0.3) * d.r * 0.8 - u.dg.z * 2); s.scale.setScalar(d.s * (0.7 + p * 0.8)); s.material.opacity = (e.alive ? 0.17 : 0.06) * Math.sin(p * Math.PI); }
+  if (!e.alive) {   // da morto si dissolve: sale un poco e svanisce
+    u.dt += dt; const f = Math.min(1, u.dt / 1.8); for (const mt of [u.cm, u.sm, u.hm]) { mt.transparent = true; mt.opacity = 1 - f; } u.bd.position.y += dt * 0.25; u.hand.visible = false; if (u.fx) u.fx.g.visible = false; if (f >= 1) m.visible = false; return;
+  }
+  if (u.cm.transparent) for (const mt of [u.cm, u.sm, u.hm]) { mt.transparent = false; mt.opacity = 1; }
+  // ---- corpo: fluttua piano, si inclina in avanti quando corre, si piega nelle curve
+  u.bd.position.y = 0.05 + 0.045 * Math.sin(1.3 * t) + 0.02 * Math.sin(2.9 * t + 1) * (0.4 + sp1) + 0.07 * u.raise;
+  u.bd.rotation.x = 0.04 + 0.24 * sp1 + 0.03 * Math.sin(0.9 * t) - 0.2 * u.raise; u.bd.rotation.z = Math.max(-0.22, Math.min(0.22, -u.turn * 0.05)) + Math.sin(1.1 * t) * 0.04;
+  u.cloak.scale.set(1 + 0.03 * Math.sin(t * 1.7), 1 + 0.04 * sp1 * Math.sin(t * 5), 1 + 0.03 * Math.sin(t * 1.3 + 1));
+  // ---- attacco: braccio che si alza, la mano esce dalla manica, l'indice punta, parte il raggio
+  const bm = typeof beams !== 'undefined' ? beams.find(b => b.e === e && b.col === 'K') : null, charging = e.wind > 0, firing = !!(bm && bm.t > 0), want = charging || firing ? 1 : 0;
+  u.raise += (want - u.raise) * Math.min(1, dt * (want ? 4.5 : 3)); const R = u.raise, ez = R * R * (3 - 2 * R);
+  u.aR.rotation.x = -0.15 - 1.25 * ez + Math.sin(t * 1.4) * 0.05 * (1 - ez); u.aR.rotation.z = -0.1 - 0.25 * ez; u.aL.rotation.x = -0.1 + Math.sin(t * 1.7 + 1) * 0.08 + 0.35 * ez; u.aL.rotation.z = 0.12 + Math.sin(t * 1.3) * 0.05;
+  u.hand.visible = ez > 0.12; u.hand.scale.setScalar(Math.min(1, ez * 1.6));
+  if (ez > 0.12) {
+    const pointing = ez > 0.3; if (pointing !== u.pointing) { u.pointing = pointing; u.hand.geometry = pointing ? P.handPoint : P.hand; }
+    const tgtW = new V(player.x, 0.5, player.y);
+    if (pointing) { m.updateMatrixWorld(true); const dirA = u.aR.worldToLocal(tgtW.clone()).sub(u.hand.position).normalize(); u.hand.quaternion.setFromUnitVectors(new V(0, -1, 0), dirA); } else u.hand.rotation.x = -1.15;
+    if ((charging || firing || ez > 0.3)) l4WraithFxUpdate(m, u, e, dt, t, charging, firing, tgtW, bm);
+  } else if (u.fx && u.fx.g.visible) u.fx.g.visible = false;
+}
+function l4WraithFxUpdate(m, u, e, dt, t, charging, firing, tgtW, bm) {   // punta dell'indice, raggio, particelle
+  const P = u.P, V = THREE.Vector3, F = u.fx || (u.fx = l4WraithFx(m, P)); F.g.visible = true;
+  m.updateMatrixWorld(true); u.hand.updateMatrixWorld(true);
+  const tipL = m.worldToLocal(u.hand.localToWorld(new V(L4_TIP[0], L4_TIP[1], L4_TIP[2]))), tgtL = m.worldToLocal(tgtW.clone());
+  const dir = tgtL.clone().sub(tipL), dist = dir.length(), len = Math.min(14, dist); dir.normalize();
+  F.t += dt; const on = firing ? 1 : 0, pulse = 0.85 + 0.15 * Math.sin(t * 40), chg = charging ? Math.min(1, 1 - e.wind / 0.8) : 1;
+  const e1 = new V().crossVectors(dir, Math.abs(dir.y) > 0.9 ? new V(1, 0, 0) : new V(0, 1, 0)).normalize(), e2 = new V().crossVectors(dir, e1);
+  // raggio: nucleo nero + alone nero + spirale bianca che corre lungo il raggio
+  for (const o of [F.core, F.aura, F.spiral]) { o.visible = firing; o.position.copy(tipL); o.quaternion.setFromUnitVectors(new V(0, 0, 1), dir); }
+  if (firing) {
+    const grow = Math.min(1, (1.1 - bm.t) / 0.12 + 0.05), L = len * grow; F.core.scale.set(0.022 * pulse, 0.022 * pulse, L); F.aura.scale.set(0.05, 0.05, L); F.spiral.scale.set(0.05 * pulse, 0.05 * pulse, L);
+    F.st.repeat.set(1, Math.max(1, L * 1.8)); F.st.offset.y -= dt * 3.2; F.spiral.material.opacity = 0.75 + 0.25 * Math.sin(t * 30);
+  }
+  // sfere sulla punta del dito (nera + bagliore bianco) e sul punto d'impatto
+  F.tipB.position.copy(tipL); F.tipW.position.copy(tipL); F.tipB.scale.setScalar(0.1 + 0.1 * chg + 0.05 * on); F.tipW.scale.setScalar(0.05 + 0.05 * chg + 0.04 * on * pulse); F.tipB.material.opacity = 0.85 * chg; F.tipW.material.opacity = 0.5 + 0.4 * on * pulse;
+  const hitP = tipL.clone().add(dir.clone().multiplyScalar(len)); F.hitB.position.copy(hitP); F.hitW.position.copy(hitP); F.hitB.scale.setScalar(0.28 * on * pulse + 0.001); F.hitW.scale.setScalar(0.14 * on * pulse + 0.001); F.hitB.material.opacity = 0.7 * on; F.hitW.material.opacity = 0.45 * on;
+  // particelle: 'c' si raccolgono sulla punta mentre carica, 'b' girano attorno al raggio, 'i' schizzano dal punto d'impatto
+  for (const p of F.parts) {
+    const act = p.mode === 'c' ? charging : p.mode === 'b' ? firing : firing;
+    p.age += dt; if (p.age >= p.max) {
+      if (!act) { p.sp.visible = false; continue; }
+      p.age = 0; p.max = 0.45 + Math.random() * 0.5; p.a = Math.random() * 6.28; p.sp.visible = true;
+      if (p.mode === 'b') { p.s = Math.random(); p.r = 0.05 + Math.random() * 0.05; }
+      else if (p.mode === 'c') { p.r = 0.2 + Math.random() * 0.15; p.vx = Math.random() * 2 - 1; p.vy = Math.random() * 2 - 1; p.vz = Math.random() * 2 - 1; const l = Math.hypot(p.vx, p.vy, p.vz) || 1; p.vx /= l; p.vy /= l; p.vz /= l; }
+      else { p.vx = (Math.random() - 0.5) * 0.9; p.vy = (Math.random() - 0.5) * 0.9; p.vz = (Math.random() - 0.5) * 0.9 - 0.2; }
+    }
+    const u1 = p.age / p.max, fade = Math.sin(Math.PI * u1);
+    if (p.mode === 'b') { const A = p.a + p.age * 9, r = p.r + p.age * 0.22; p.sp.position.copy(tipL).addScaledVector(dir, p.s * len).addScaledVector(e1, Math.cos(A) * r).addScaledVector(e2, Math.sin(A) * r); p.sp.scale.setScalar((p.white ? 0.03 : 0.05) * (0.7 + u1)); }
+    else if (p.mode === 'c') { const r = p.r * (1 - u1); p.sp.position.set(tipL.x + p.vx * r, tipL.y + p.vy * r, tipL.z + p.vz * r); p.sp.scale.setScalar((p.white ? 0.025 : 0.04) * (0.6 + u1)); }
+    else { p.sp.position.set(hitP.x + p.vx * p.age * 0.5 - dir.x * p.age * 0.15, hitP.y + p.vy * p.age * 0.5 - dir.y * p.age * 0.15, hitP.z + p.vz * p.age * 0.5 - dir.z * p.age * 0.15); p.sp.scale.setScalar((p.white ? 0.035 : 0.06) * (1 + u1)); }
+    p.sp.material.opacity = (p.white ? 0.9 : 0.8) * fade;
   }
 }
 function l4Restore() {   // si lascia il piano 4: le luci tornano com'erano
@@ -452,7 +548,7 @@ function l4Restore() {   // si lascia il piano 4: le luci tornano com'erano
    Aggiornamento a ogni fotogramma: fiamme, lampadari che oscillano, zone vicine
    ====================================================================== */
 function t3Sync4() {
-  const t = tNow, px = player.x, py = player.y;
+  const t = tNow, px = player.x, py = player.y; L4.T.value = t;   // tempo per i lembi che svolazzano
   for (const c of L4.chunks) {   // zone da 8x8: non si disegnano quelle lontane ne quelle dietro le spalle
     const dx = c.x - px, dz = c.z - py, d2 = dx * dx + dz * dz, v = d2 < L4CFG.view * L4CFG.view && (d2 < 100 || dx * (player.dirX || 0) + dz * (player.dirY || 0) > 0.2 * Math.sqrt(d2));
     if (v !== c.vis) { c.vis = v; for (const m of c.ms) m.visible = v; }

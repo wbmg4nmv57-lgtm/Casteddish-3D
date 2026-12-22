@@ -814,6 +814,25 @@ function closeEditor(save) {
   };
   if (ok) finish(); else { document.getElementById('edMsg').textContent = 'Salvataggio non riuscito: la disposizione vale solo per questa sessione.'; setTimeout(finish, 2200); }
 }
+function setupCheats() {   // sottomenu TRUCCHI del menu principale
+  const menu = document.getElementById('menu'), sr = menu && menu.querySelector('.startRow'); if (!sr) return;
+  const css = document.createElement('style');
+  css.textContent = '#btnCheats,#cheatPanel .back{cursor:pointer;padding:.5em 1.4em;border-radius:30px;border:2px solid #8a4a2a;background:rgba(30,12,10,.7);color:#ffd9a8;font:bold clamp(11px,3vh,15px) "Trebuchet MS",sans-serif;letter-spacing:.12em;touch-action:manipulation}#btnCheats.on{border-color:#ffd23a;box-shadow:0 0 14px rgba(255,200,40,.55)}'
+    + '#cheatPanel{position:absolute;inset:0;z-index:20;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:radial-gradient(ellipse at 50% 120%,#3a1206,#0a0405 65%)}#cheatPanel.open{display:flex}#cheatPanel h2{margin:0;font-size:clamp(22px,8vh,40px);letter-spacing:.16em;color:#ffb13a}'
+    + '#godRow{display:flex;align-items:center;gap:14px;cursor:pointer;padding:12px 18px;border:2px solid #6a2a1a;border-radius:12px;background:#1c0a0b;color:#ffe0b0;font:bold 14px "Trebuchet MS",sans-serif;letter-spacing:.1em;text-align:left}#godRow small{display:block;font-weight:normal;letter-spacing:0;color:#b99a80}#godRow.on{border-color:#ffd23a}'
+    + '#godRow i{position:relative;flex:none;width:42px;height:22px;border-radius:11px;background:#333}#godRow i::after{content:"";position:absolute;left:2px;top:2px;width:18px;height:18px;border-radius:50%;background:#999;transition:transform .2s}#godRow.on i{background:#b01a0a}#godRow.on i::after{transform:translateX(20px);background:#fff}';
+  document.head.appendChild(css);
+  const btn = document.createElement('button'); btn.id = 'btnCheats'; btn.type = 'button'; btn.textContent = 'TRUCCHI'; sr.appendChild(btn); sr.style.flexWrap = 'wrap'; sr.style.justifyContent = 'center';
+  const panel = document.createElement('div'); panel.id = 'cheatPanel';
+  panel.innerHTML = '<h2>TRUCCHI</h2><button id="godRow" type="button" role="switch"><i></i><span>IMMORTALITÀ<small>La vita resta sempre al 100%</small></span></button><button class="back" type="button">INDIETRO</button>';
+  menu.appendChild(panel);
+  const god = panel.querySelector('#godRow'), open = (v) => panel.classList.toggle('open', v);
+  const paint = () => { god.classList.toggle('on', CHEATS.god); god.setAttribute('aria-checked', CHEATS.god); btn.classList.toggle('on', CHEATS.god); };
+  btn.addEventListener('click', () => open(true)); panel.querySelector('.back').addEventListener('click', () => open(false));
+  god.addEventListener('click', () => { CHEATS.god = !CHEATS.god; try { localStorage.setItem('casteddish_god', CHEATS.god ? '1' : '0'); } catch (e) { /* ignora */ } paint(); });
+  window.addEventListener('keydown', (e) => { if (gameStarted || !panel.classList.contains('open')) return; e.stopImmediatePropagation(); if (e.key === 'Escape') open(false); }, true);
+  paint();
+}
 function setupSettings() {
   document.getElementById('btnSettings').addEventListener('click', () => openEditor('menu'));
   document.getElementById('btnGear').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); setPaused(true); });
@@ -860,7 +879,7 @@ window.onload = () => {
   setupMenu(prefs);
   measureStage(); window.addEventListener('resize', measureStage); window.addEventListener('orientationchange', measureStage);
   loadLayout(); applyLayout(); for (const [id] of ELEMS) clampLayoutEl(id);
-  setupSettings();
+  setupSettings(); setupCheats();
   document.getElementById('btnRetry').addEventListener('click', () => { if (diffKey === 'hard') relaunch(true); else respawn(); });
   document.getElementById('btnMenu').addEventListener('click', () => relaunch(false));
   if (prefs.auto && DIFFS[prefs.diff]) { savePrefs({ diff: prefs.diff, timed: !!prefs.timed, level: prefs.level || 0, auto: false }); startGame(prefs.diff, !!prefs.timed, prefs.level || 0); }

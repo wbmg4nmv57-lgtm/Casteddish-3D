@@ -377,47 +377,66 @@ function l4SleeveGeo(path, nu, nv, tatter) {   // manica: tubo lungo il percorso
   }
   return l4Grid(P, U, nu, nv);
 }
-/* ---------- mano scheletrica: tanti triangoli, ossa lisce ---------- */
 function l4BoneShade(x, y, z) { return 0.82 + 0.16 * Math.sin(x * 310 + 2 * Math.sin(y * 270)) * Math.sin(z * 290 + 1.7 * Math.sin(x * 240)) + 0.05 * Math.sin(y * 90); }   // grana e macchie dell'osso
-function l4Shaft(M, a, b, rm, seg, rings, col, swell, taper) {   // osso lungo: fusto liscio con le estremita piu grosse (swell) o appuntito (taper)
-  const ax = b[0] - a[0], ay = b[1] - a[1], az = b[2] - a[2], L = Math.hypot(ax, ay, az) || 1, dx = ax / L, dy = ay / L, dz = az / L;
-  let ux = 1, uy = 0, uz = 0; if (Math.abs(dx) > 0.9) { ux = 0; uy = 1; }
-  let vx = dy * uz - dz * uy, vy = dz * ux - dx * uz, vz = dx * uy - dy * ux; const vl = Math.hypot(vx, vy, vz) || 1; vx /= vl; vy /= vl; vz /= vl;
-  ux = vy * dz - vz * dy; uy = vz * dx - vx * dz; uz = vx * dy - vy * dx;
-  const base = M.p.length / 3;
-  for (let j = 0; j <= rings; j++) {
-    const t = j / rings, e = Math.min(t, 1 - t), r = rm * (1 + (swell || 0) * (e < 0.22 ? Math.pow(1 - e / 0.22, 2) : 0)) * (1 - (taper || 0) * t), cx = a[0] + ax * t, cy = a[1] + ay * t, cz = a[2] + az * t;
-    for (let i = 0; i <= seg; i++) { const w = i / seg * 6.2832, cs = Math.cos(w), sn = Math.sin(w), nx = ux * cs + vx * sn, ny = uy * cs + vy * sn, nz = uz * cs + vz * sn, px = cx + nx * r, py = cy + ny * r, pz = cz + nz * r, g = l4BoneShade(px, py, pz); M.p.push(px, py, pz); M.n.push(nx, ny, nz); M.c.push(col[0] * g, col[1] * g, col[2] * g); }
-  }
-  const w = seg + 1; for (let j = 0; j < rings; j++) for (let i = 0; i < seg; i++) { const p = base + j * w + i; M.i.push(p, p + w, p + 1, p + 1, p + w, p + w + 1); }
-}
-function l4Ball(M, c, r, col, nu, nv) {   // giunto: ellissoide liscio
-  const base = M.p.length / 3;
-  for (let j = 0; j <= nv; j++) {
-    const ph = Math.PI * j / nv, sy = Math.cos(ph), sr = Math.sin(ph);
-    for (let i = 0; i <= nu; i++) { const th = i / nu * 6.2832, nx = sr * Math.cos(th), nz = sr * Math.sin(th), px = c[0] + nx * r[0], py = c[1] + sy * r[1], pz = c[2] + nz * r[2], g = l4BoneShade(px, py, pz), q = Math.hypot(nx / r[0], sy / r[1], nz / r[2]) || 1; M.p.push(px, py, pz); M.n.push(nx / r[0] / q, sy / r[1] / q, nz / r[2] / q); M.c.push(col[0] * g, col[1] * g, col[2] * g); }
-  }
-  const w = nu + 1; for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const p = base + j * w + i; M.i.push(p, p + w, p + 1, p + 1, p + w, p + w + 1); }
-}
-function l4HandGeo(point, hi) {   // mano scheletrica: avambraccio (radio e ulna), carpo, metacarpi, cinque dita a tre falangi con giunti e artigli. point = indice teso, le altre dita chiuse
-  const M = l3M(), seg = hi ? 32 : 10, rg = hi ? 16 : 3, bu = hi ? 38 : 9, bv = hi ? 30 : 7, bone = [0.9, 0.88, 0.8], dark = [0.66, 0.64, 0.58];
-  l4Shaft(M, [-0.009, 0.2, 0], [-0.007, 0.035, 0.002], 0.0085, seg, rg * 2, bone, 0.5); l4Shaft(M, [0.01, 0.2, 0.002], [0.008, 0.035, -0.002], 0.0065, seg, rg * 2, bone, 0.5);
-  for (let k = 0; k < 8; k++) { const row = k < 4 ? 0 : 1, i = k % 4; l4Ball(M, [-0.019 + i * 0.0125 + (row ? 0.004 : 0), 0.026 - row * 0.016, k % 2 ? 0.003 : -0.003], [0.0075, 0.007, 0.0065], dark, bu, bv); }   // ossa del carpo
-  const F = point ? [[-0.0215, 0.085, 1.9, 0], [-0.007, 0.1, 0, 0], [0.008, 0.095, 1.9, 0], [0.0225, 0.075, 1.9, 0], [0.04, 0.055, 1.3, 0.2]] : [[-0.0215, 0.085, 0.4, 0.05], [-0.007, 0.1, 0.5, 0], [0.008, 0.095, 0.6, 0], [0.0225, 0.075, 0.7, 0.04], [0.04, 0.055, 0.9, 0.35]];
-  for (const [bx, L, curl, dv] of F) {
-    const thumb = bx > 0.03, y0 = thumb ? -0.035 : -0.055;
-    l4Shaft(M, [bx * 0.6, -0.008, 0], [bx, y0, 0.001], 0.0063, seg, rg, bone, 0.55); l4Ball(M, [bx, y0, 0.001], [0.0078, 0.0072, 0.0072], dark, bu, bv);   // metacarpo e nocca
-    let px = bx, py = y0, pz = 0, th = 0, dx = 0, dy = -1, dz = 0;
-    for (let s = 0; s < 3; s++) {
-      const len = L * [0.42, 0.33, 0.25][s]; th += curl * 0.45;
-      dx = dv * 1.2 * 0.5; dy = -Math.cos(th); dz = Math.sin(th); const dl = Math.hypot(dx, dy, dz) || 1, nx = px + dx / dl * len, ny = py + dy / dl * len, nz = pz + dz / dl * len;
-      l4Shaft(M, [px, py, pz], [nx, ny, nz], 0.0056 - s * 0.0008, seg, rg, bone, 0.5); l4Ball(M, [nx, ny, nz], [0.0066 - s * 0.0006, 0.0062 - s * 0.0005, 0.0062 - s * 0.0005], dark, bu, bv); px = nx; py = ny; pz = nz;
-      if (s === 2) { const dl2 = Math.hypot(dx, dy, dz) || 1; l4Shaft(M, [px, py, pz], [px + dx / dl2 * 0.03, py + dy / dl2 * 0.03 * (curl > 1.5 ? 0.5 : 1), pz + dz / dl2 * 0.03 + 0.006], 0.0042, hi ? 14 : 6, hi ? 8 : 2, dark, 0, 0.92); }   // artiglio
+/* ---------- mano scheletrica articolata: una sola mesh con scheletro, ogni falange si piega ---------- */
+// dita partendo dal lato del pollice (indice, medio, anulare, mignolo, pollice): [x, y della base, lunghezze dei tre segmenti]
+const L4_FG = [[0.0165, -0.052, [0.04, 0.026, 0.02]], [0.0045, -0.056, [0.045, 0.03, 0.021]], [-0.008, -0.052, [0.041, 0.028, 0.02]], [-0.0195, -0.045, [0.032, 0.021, 0.018]], [0.017, 0.012, [0.034, 0.029, 0.022]]];
+function l4Bone(M, a, b, o) {   // osso: epifisi ingrossate con condili, fusto arcuato, sezione appiattita; serve anche per carpo, cartilagini, tendini e artigli
+  const V = THREE.Vector3, A = new V(a[0], a[1], a[2]), d = new V(b[0], b[1], b[2]).sub(A), L = d.length(); d.divideScalar(L);
+  const u = new V(0, 0, 1).addScaledVector(d, -d.z).normalize(), w = new V().crossVectors(d, u), seg = M.hi ? o.seg || 22 : 7, rg = M.hi ? o.rg || 28 : 6, base = M.p.length / 3, col = o.col || [0.84, 0.78, 0.62];
+  for (let j = 0; j <= rg; j++) {
+    const s = j / rg, t = 0.5 * s + 0.25 * (1 - Math.cos(Math.PI * s)), end = Math.min(1, Math.min(t, 1 - t) / (o.cap || 0.09)), cap = Math.sqrt(Math.max(0, end * (2 - end)));
+    const e0 = o.ka ? Math.exp(-t * t / 0.018) : 0, e1 = o.kb ? Math.exp(-(1 - t) * (1 - t) / 0.012) : 0, r = o.r * (1 + (o.ka || 0) * e0 + (o.kb || 0) * e1) * cap * (1 - (o.taper || 0) * t);
+    const z = -(o.bow || 0) * Math.sin(Math.PI * t) + (o.hook || 0) * t * t, grime = 0.8 * Math.max(e0, e1);
+    for (let i = 0; i < seg; i++) {
+      const an = i / seg * 6.2832, cs = Math.cos(an), sn = Math.sin(an), m = r * (1 - 0.24 * e1 * Math.pow(sn * sn, 3) + 0.12 * Math.pow(Math.max(0, -sn), 6) + (o.lump || 0) * Math.sin(3 * an + 7 * t + a[0] * 900));
+      const p = A.clone().addScaledVector(d, t * L).addScaledVector(w, cs * m).addScaledVector(u, sn * m * 0.86 + z), g = l4BoneShade(p.x, p.y, p.z) * (Math.abs(Math.sin(p.x * 1300 + 2.5 * Math.sin(p.y * 520))) < 0.07 ? 0.72 : 1);
+      M.p.push(p.x, p.y, p.z); [0.34, 0.23, 0.13].forEach((dk, k) => M.c.push((col[k] + (dk - col[k]) * grime) * g)); M.s.push(o.bi || 0, 0, 0, 0); M.w.push(1, 0, 0, 0);
     }
   }
-  return l3Mesh(M, null).geometry;
+  for (let j = 0; j < rg; j++) for (let i = 0; i < seg; i++) { const p = base + j * seg + i, q = base + j * seg + (i + 1) % seg; M.i.push(p, p + seg, q, q, p + seg, q + seg); }
 }
-const L4_TIP = [-0.007, -0.168, 0];   // punta dell'indice teso, nel sistema della mano
+function l4HandGeo(hi) {
+  const M = { p: [], c: [], i: [], s: [], w: [], hi }, joint = [0.5, 0.4, 0.27], dry = [0.3, 0.2, 0.12];
+  l4Bone(M, [0.0085, 0.125, 0], [0.008, 0.027, 0], { r: 0.0064, kb: 0.95, bow: 0.003 }); l4Bone(M, [-0.009, 0.125, 0], [-0.009, 0.029, 0], { r: 0.005, kb: 0.6, bow: -0.001 });   // radio e ulna
+  for (const [x, y] of [[0.013, 0.022], [0.002, 0.023], [-0.009, 0.022], [-0.016, 0.019], [0.015, 0.009], [0.004, 0.01], [-0.006, 0.01], [-0.015, 0.008]]) l4Bone(M, [x, y + 0.0068, 14 * x * x], [x * 1.05, y - 0.0068, 14 * x * x], { r: 0.0062, cap: 0.5, lump: 0.16, rg: 14, seg: 18, col: [0.72, 0.64, 0.48] });   // otto ossa del carpo ad arco
+  L4_FG.forEach(([x, y, len], f) => {
+    const th = f === 4;
+    if (!th) { l4Bone(M, [x * 0.6, 0.008, 10 * x * x], [x, y + 0.001, 0], { r: 0.0042, ka: 0.8, kb: 0.9, bow: 0.0045 }); l4Bone(M, [x * 0.4, 0.045, -0.008], [x, y, -0.0075], { r: 0.001, bow: 0.002, col: dry, seg: 7, rg: 14 }); }   // metacarpo e tendine secco
+    let py = y;
+    for (let s = 0; s < 3; s++) {
+      const r = (th ? [0.0052, 0.0047, 0.0037] : [0.0043, 0.0036, 0.003])[s], bi = 1 + f * 3 + s;
+      l4Bone(M, [x, py + r * 0.7, 0], [x, py - r * 0.7, 0], { r: r * 1.12, cap: 0.5, col: joint, bi, rg: 10, seg: 14 });
+      l4Bone(M, [x, py - 0.0012, 0], [x, py - len[s] + 0.0012, 0], { r, ka: 0.68, kb: s < 2 ? 0.55 : 0.2, bow: 0.0016, bi });
+      py -= len[s];
+    }
+    l4Bone(M, [x, py + 0.003, 0], [x, py - 0.019, 0], { r: 0.0029, taper: 0.94, hook: 0.0042, cap: 0.04, col: [0.2, 0.14, 0.09], bi: 3 + f * 3 });   // artiglio
+  });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(M.p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(M.c, 3));
+  g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(M.s, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(M.w, 4)); g.setIndex(M.i); g.computeVertexNormals(); return g;
+}
+function l4HandRig(geo, mat) {
+  const mesh = new THREE.SkinnedMesh(geo, mat), root = new THREE.Bone(), bones = [root], F = []; mesh.add(root);
+  for (const [x, y, len] of L4_FG) { let par = root; const chain = []; for (let s = 0; s < 3; s++) { const b = new THREE.Bone(); b.position.set(s ? 0 : x, s ? -len[s - 1] : y, 0); par.add(b); bones.push(b); chain.push(b); par = b; } F.push(chain); }
+  mesh.updateMatrixWorld(true); mesh.bind(new THREE.Skeleton(bones)); return { mesh, F };
+}
+// pose: flessione dei tre segmenti e apertura laterale, a riposo e a pugno chiuso
+const L4_REST = [[0.16, 0.28, 0.24, 0.13], [0.3, 0.45, 0.3, 0.02], [0.42, 0.55, 0.36, -0.09], [0.52, 0.62, 0.4, -0.2]];
+const L4_FIST = [[1, 1.25, 0.8, 0.02], [1.45, 1.6, 1.1, 0], [1.5, 1.65, 1.1, -0.03], [1.55, 1.65, 1.1, -0.07]];
+function l4HandPose(F, ez, charging, t) {   // prima le dita si chiudono, poi l'indice si solleva e si tende
+  const mix = (a, b, k) => a + (b - a) * k, fist = l4Sm(0, 0.6, ez), lift = l4Sm(0.4, 1, ez);
+  for (let f = 0; f < 4; f++) for (let s = 0; s < 3; s++) {
+    let v = mix(L4_REST[f][s], L4_FIST[f][s], fist) + 0.08 * (1 - fist) * Math.sin(t * 1.6 + f * 0.8 + s * 0.4) + (charging && f ? 0.035 * Math.sin(t * 31 + f * 2) : 0);
+    if (!f) v = mix(v, [-0.08, 0.02, 0.04][s], lift);
+    F[f][s].rotation.x = -v; if (!s) F[f][s].rotation.z = mix(L4_REST[f][3], L4_FIST[f][3], fist);
+  }
+  [[0.25, 0.65, 0.62, 0.2], [0.2, 0.25, -0.05, -0.75], [0.22, 0.35, 0, -0.25]].forEach((p, s) => F[4][s].rotation.set(-mix(p[0], p[1], fist), 0, mix(p[2], p[3], fist)));   // pollice che si ripiega sulle dita
+}
+function l4HandQuat(d, palm) {   // orienta la mano: d = direzione delle dita, palm = dove guarda il palmo
+  const Y = d.clone().negate().normalize(), Z = palm.clone().addScaledVector(Y, -palm.dot(Y)).normalize(), X = new THREE.Vector3().crossVectors(Y, Z);
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
+}
+const L4_TIP = [0, -0.039, 0.0042];   // punta dell'artiglio dell'indice, nel sistema dell'ultima falange
 function l4WraithTex() {   // tessuto spettrale: sfumatura liscia dal collo all'orlo, morbide ombre verticali; trasparente verso l'orlo e a chiazze sfumate (niente buchi netti)
   const n = 512, c = l4Cv(n), g = c.getContext('2d'), R = hwRng(4242), gr = g.createLinearGradient(0, 0, 0, n);
   gr.addColorStop(0, '#2c3a52'); gr.addColorStop(0.35, '#1b2639'); gr.addColorStop(0.7, '#101929'); gr.addColorStop(1, '#070b13'); g.fillStyle = gr; g.fillRect(0, 0, n, n);
@@ -464,15 +483,15 @@ function l4Flutter(mat, U, mode, ghost) {   // brezza e lembi: onde che corrono 
 function l4WraithParts() {   // tutto si costruisce una volta sola e si condivide tra gli spettri (si prepara durante la schermata di caricamento del piano 4)
   if (L4.wp) return L4.wp;
   const tex = hwTex(l4WraithTex()), base = { map: tex, transparent: true, roughness: 0.85, metalness: 0, depthWrite: false, emissive: 0x0b1424, emissiveIntensity: 0.6 };
-  const sR = [[0, 0, 0], [0.06, -0.12, 0.07], [0.05, -0.22, 0.2], [0.03, -0.27, 0.27]], sL = [[0, 0, 0], [-0.05, -0.14, -0.02], [-0.07, -0.28, -0.06], [-0.06, -0.4, -0.1]];
+  const sR = [[0, 0, 0], [0.06, -0.12, 0.07], [0.05, -0.22, 0.2], [0.03, -0.27, 0.27]];
   const beam = new THREE.CylinderGeometry(1, 1, 1, 14, 1, true); beam.rotateX(Math.PI / 2); beam.translate(0, 0, 0.5);   // cilindro lungo l'asse z, da 0 a 1
   return (L4.wp = {
     cloak: [l4CloakGeo(L4W.cu, L4W.cv), l4CloakGeo(L4W.lu, L4W.lv)], hood: [l4HoodGeo(L4W.hu, L4W.hv), l4HoodGeo(30, 22)],
-    sleeveR: [l4SleeveGeo(sR, 60, 60, 0.5), l4SleeveGeo(sR, 14, 12, 0.5)], sleeveL: [l4SleeveGeo(sL, 60, 64, 1.6), l4SleeveGeo(sL, 14, 14, 1.6)],
-    hand: [l4HandGeo(false, true), l4HandGeo(false, false)], handPoint: [l4HandGeo(true, true), l4HandGeo(true, false)],
+    sleeveR: [l4SleeveGeo(sR, 60, 60, 0.5), l4SleeveGeo(sR, 14, 12, 0.5)],
+    hand: [l4HandGeo(true), l4HandGeo(false)],
     frontMat: new THREE.MeshStandardMaterial(Object.assign({ side: THREE.FrontSide, opacity: 0.92 }, base)), backMat: new THREE.MeshStandardMaterial(Object.assign({ side: THREE.BackSide, opacity: 0.6 }, base)), sleeveMat: new THREE.MeshStandardMaterial(Object.assign({ side: THREE.DoubleSide, opacity: 0.9 }, base)),
-    hoodMat: new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.FrontSide }), boneMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.05, side: THREE.DoubleSide, emissive: 0x1c2230, emissiveIntensity: 0.5 }),
-    voidG: new THREE.SphereGeometry(1, 20, 14), voidM: new THREE.MeshBasicMaterial({ color: 0x000000 }), discG: new THREE.CircleGeometry(0.075, 14), beam,
+    hoodMat: new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.FrontSide }), boneMat: new THREE.MeshStandardMaterial({ skinning: true, vertexColors: true, roughness: 0.4, metalness: 0.05, side: THREE.DoubleSide, emissive: 0x1c2230, emissiveIntensity: 0.5 }),
+    voidG: new THREE.SphereGeometry(1, 20, 14), voidM: new THREE.MeshBasicMaterial({ color: 0x000000 }), beam,
     spiral: hwTex(l4SpiralTex()), dotW: new THREE.CanvasTexture(l4DotTex(true)), dotB: new THREE.CanvasTexture(l4DotTex(false))
   });
 }
@@ -493,23 +512,22 @@ function t3Wraith(e) {
   const bd = new THREE.Group(); g.add(bd);
   const cloakB = new THREE.Mesh(P.cloak[0], cB), cloakF = new THREE.Mesh(P.cloak[0], cF), hood = new THREE.Mesh(P.hood[0], hm); cloakB.renderOrder = 1; cloakF.renderOrder = 2; hood.position.set(0, 0.745, 0.012); bd.add(cloakB, cloakF, hood);   // prima il retro e poi il davanti: la trasparenza del tessuto viene pulita
   const face = new THREE.Mesh(P.voidG, P.voidM); face.position.set(0, 0.735, 0.03); face.scale.set(0.058, 0.082, 0.045); bd.add(face);   // dentro il cappuccio c'e solo nero: niente occhi, niente volto
-  const aR = new THREE.Group(), aL = new THREE.Group(); aR.position.set(0.14, 0.58, 0); aL.position.set(-0.14, 0.58, 0); bd.add(aR, aL);
-  const sleeveR = new THREE.Mesh(P.sleeveR[0], sm), sleeveL = new THREE.Mesh(P.sleeveL[0], sm); aR.add(sleeveR); aL.add(sleeveL);
-  const dL = [-0.01, -0.12, -0.04], disc = new THREE.Mesh(P.discG, P.voidM); disc.position.set(-0.06 - dL[0] * 0.5, -0.4 - dL[1] * 0.5, -0.1 - dL[2] * 0.5); disc.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(dL[0], dL[1], dL[2]).normalize()); aL.add(disc);   // la manica sinistra e vuota: dentro c'e solo buio
-  const dN = new THREE.Vector3(-0.02, -0.05, 0.07).normalize(), hand = new THREE.Mesh(P.hand[0], P.boneMat);   // la mano destra esce dalla manica e resta sempre visibile (l'unica che si vede)
-  hand.position.set(0.03 + dN.x * 0.02, -0.27 + dN.y * 0.02, 0.27 + dN.z * 0.02); hand.scale.setScalar(1.7); hand.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dN); aR.add(hand);
+  const aR = new THREE.Group(); aR.position.set(0.14, 0.58, 0); bd.add(aR);
+  const sleeveR = new THREE.Mesh(P.sleeveR[0], sm); aR.add(sleeveR);
+  const dN = new THREE.Vector3(-0.02, -0.05, 0.07).normalize(), bm = P.boneMat.clone(), rig = l4HandRig(P.hand[0], bm), hand = rig.mesh;   // la mano destra esce dalla manica e resta sempre visibile (l'unica che si vede)
+  hand.position.set(0.03 + dN.x * 0.035, -0.27 + dN.y * 0.035, 0.27 + dN.z * 0.035); hand.scale.setScalar(1.9); aR.add(hand);
   const smoke = [], tx = T3.smokeTex || (typeof SH !== 'undefined' && SH.smoke ? (T3.smokeTex = new THREE.CanvasTexture(SH.smoke)) : null);
   if (tx) for (let i = 0; i < 6; i++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, color: 0x5a6a8a, transparent: true, opacity: 0.15, depthWrite: false })); sp.userData = { a: i * 1.05 + ph, r: 0.22 + (i % 3) * 0.06, s: 0.3 + (i % 4) * 0.08 }; bd.add(sp); smoke.push(sp); }   // fumo intorno all'orlo
   e.bp = true;   // niente pozza di sangue: e uno spettro
   g.scale.setScalar(0.92 + hwHash(e.x * 10, e.y * 10, 72) * 0.2);
   if (typeof SH !== 'undefined' && !SH.sparkK) SH.sparkK = SH.sparkB || SH.bullet;   // il raggio nero ('K') usa le scintille del 2D se si ripiega sul 2D
-  Object.assign(u, { ghost: true, bd, cloakB, cloakF, hood, sleeveR, sleeveL, aL, aR, hand, dN, mats: [[cF, 0.92], [cB, 0.6], [sm, 0.9], [hm, 1]], smoke, U, P, ph, sc: g.scale.x, spd: 0, px: e.x, py: e.y, hd: 0, dt: 0, hi: true, raise: 0, turn: 0, dg: { x: 0, z: 0 }, dv: { x: 0, z: 0 }, fx: null, pointing: false, anim: t3AnimWraith });
+  Object.assign(u, { ghost: true, bd, cloakB, cloakF, hood, sleeveR, aR, hand, F: rig.F, skel: hand.skeleton, mats: [[cF, 0.92], [cB, 0.6], [sm, 0.9], [hm, 1], [bm, 1]], smoke, U, P, ph, sc: g.scale.x, spd: 0, px: e.x, py: e.y, hd: 0, dt: 0, hi: true, raise: 0, turn: 0, dg: { x: 0, z: 0 }, dv: { x: 0, z: 0 }, fx: null, anim: t3AnimWraith });
   return g;
 }
 function t3AnimWraith(m, e, mv, d2) {
   const u = m.userData, dt = Math.min(T3.dt || 0.016, 0.05), t = tNow + u.ph, P = u.P, V = THREE.Vector3; mv = mv || 0;
   const hi = d2 < 144, k0 = hi ? 0 : 1;   // da vicino il modello dettagliato, da lontano quello leggero
-  if (hi !== u.hi) { u.hi = hi; u.cloakB.geometry = u.cloakF.geometry = P.cloak[k0]; u.hood.geometry = P.hood[k0]; u.sleeveR.geometry = P.sleeveR[k0]; u.sleeveL.geometry = P.sleeveL[k0]; u.hand.geometry = (u.pointing ? P.handPoint : P.hand)[k0]; }
+  if (hi !== u.hi) { u.hi = hi; u.cloakB.geometry = u.cloakF.geometry = P.cloak[k0]; u.hood.geometry = P.hood[k0]; u.sleeveR.geometry = P.sleeveR[k0]; u.hand.geometry = P.hand[k0]; }
   // ---- andatura: scivola con inerzia (la posizione segue il gioco con un ritardo morbido)
   if (u.sx === undefined || Math.hypot(m.position.x - u.sx, m.position.z - u.sz) > 3) { u.sx = m.position.x; u.sz = m.position.z; u.vx = u.vz = 0; }
   const k = 1 - Math.exp(-dt * 6), nx = u.sx + (m.position.x - u.sx) * k, nz = u.sz + (m.position.z - u.sz) * k, a = Math.min(1, dt * 8);
@@ -534,16 +552,20 @@ function t3AnimWraith(m, e, mv, d2) {
   // ---- attacco: braccio che si alza, l'indice si tende e punta, parte il raggio
   const bm = typeof beams !== 'undefined' ? beams.find(b => b.e === e && b.col === 'K') : null, charging = e.wind > 0, firing = !!(bm && bm.t > 0), want = charging || firing ? 1 : 0;
   u.raise += (want - u.raise) * Math.min(1, dt * (want ? 4.5 : 3)); const R = u.raise, ez = R * R * (3 - 2 * R);
-  u.aR.rotation.x = -0.15 - 1.25 * ez + Math.sin(t * 1.4) * 0.05 * (1 - ez); u.aR.rotation.z = -0.1 - 0.25 * ez; u.aL.rotation.x = -0.1 + Math.sin(t * 1.7 + 1) * 0.08 + 0.35 * ez; u.aL.rotation.z = 0.12 + Math.sin(t * 1.3) * 0.05;
-  const pointing = ez > 0.3; if (pointing !== u.pointing) { u.pointing = pointing; u.hand.geometry = (pointing ? P.handPoint : P.hand)[k0]; }
-  if (pointing) { const tgtW = new V(player.x, 0.5, player.y); m.updateMatrixWorld(true); const dirA = u.aR.worldToLocal(tgtW.clone()).sub(u.hand.position).normalize(); u.hand.quaternion.setFromUnitVectors(new V(0, -1, 0), dirA); }
-  else { u.hand.quaternion.setFromUnitVectors(new V(0, -1, 0), u.dN); u.hand.rotation.x += Math.sin(t * 1.3) * 0.0; }   // a riposo la mano pende aperta, in linea con la manica
+  u.aR.rotation.x = -0.15 - 0.95 * ez + Math.sin(t * 1.4) * 0.05 * (1 - ez); u.aR.rotation.z = -0.1 - 0.15 * ez;
+  const q = l4HandQuat(new V(-0.12, -0.72, 0.68), new V(-0.35, -0.45, -0.82));   // a riposo: dorso in vista, dita socchiuse
+  if (ez > 0.001) {   // attacco: l'indice mira al giocatore, palmo in basso
+    m.updateMatrixWorld(true); const inv = u.aR.getWorldQuaternion(new THREE.Quaternion()).invert();
+    const dirA = u.aR.worldToLocal(new V(player.x, 0.5, player.y)).sub(u.hand.position).normalize(), palm = new V(-0.6, -0.8, 0).applyQuaternion(m.getWorldQuaternion(new THREE.Quaternion())).applyQuaternion(inv);
+    q.slerp(l4HandQuat(dirA, palm), l4Sm(0, 0.85, ez));
+  }
+  u.hand.quaternion.copy(q); l4HandPose(u.F, ez, charging, t);
   if (ez > 0.12) l4WraithFxUpdate(m, u, e, dt, t, charging, firing, new V(player.x, 0.5, player.y), bm); else if (u.fx && u.fx.g.visible) u.fx.g.visible = false;
 }
 function l4WraithFxUpdate(m, u, e, dt, t, charging, firing, tgtW, bm) {   // punta dell'indice, raggio, particelle
   const P = u.P, V = THREE.Vector3, F = u.fx || (u.fx = l4WraithFx(m, P)); F.g.visible = true;
   m.updateMatrixWorld(true); u.hand.updateMatrixWorld(true);
-  const tipL = m.worldToLocal(u.hand.localToWorld(new V(L4_TIP[0], L4_TIP[1], L4_TIP[2]))), tgtL = m.worldToLocal(tgtW.clone());
+  const tipL = m.worldToLocal(u.F[0][2].localToWorld(new V(L4_TIP[0], L4_TIP[1], L4_TIP[2]))), tgtL = m.worldToLocal(tgtW.clone());
   const dir = tgtL.clone().sub(tipL), dist = dir.length(), len = Math.min(14, dist); dir.normalize();
   F.t += dt; const on = firing ? 1 : 0, pulse = 0.85 + 0.15 * Math.sin(t * 40), chg = charging ? Math.min(1, 1 - e.wind / 0.8) : 1;
   const e1 = new V().crossVectors(dir, Math.abs(dir.y) > 0.9 ? new V(1, 0, 0) : new V(0, 1, 0)).normalize(), e2 = new V().crossVectors(dir, e1);

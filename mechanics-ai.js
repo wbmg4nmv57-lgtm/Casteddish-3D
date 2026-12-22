@@ -336,8 +336,12 @@ function rotatePlayer(a) {
 let rawDt = 0, tNow = 0, fieldT = 0, doorOpen = false, won = false, remaining = 0;
 const eShots = [], field = new Int16Array(NMAX * NMAX);
 
+const CHEATS = { god: false };   // trucchi: si attivano dal menu principale
+try { CHEATS.god = localStorage.getItem('casteddish_god') === '1'; } catch (e) { /* memoria non disponibile */ }
+
 function hurt(d, sx, sy) {   // (sx, sy) = da dove arriva il colpo, se si sa: serve a scuotere la visuale dal lato giusto (damage-fx.js)
   if (player.hp <= 0 || won) return;
+  if (CHEATS.god) { player.hp = 100; return; }   // immortalita: nessun danno, nemmeno all'armatura
   d *= DIFF.dmg; const d0 = d;
   if (armor.t >= 0 && armor.ap > 0) {
     const a = Math.min(armor.ap, d * ARMORS[armor.t].abs); armor.ap -= a; d -= a;
@@ -978,6 +982,7 @@ function update(dt) {
   settleBlastFx(dt);
   if (fireCooldown > 0) fireCooldown -= dt;
   if (toastT > 0) toastT -= dt;
+  if (CHEATS.god && !won) player.hp = 100;
   if (player.hp <= 0 || won || innerHeight > innerWidth) return;
   updateMagic(dt, rawDt);
   updatePower(dt); updateCombatFx(dt); if (player.slow > 0) player.slow -= dt;
@@ -986,7 +991,7 @@ function update(dt) {
     timeLeft -= rawDt;
     const th = document.getElementById('timerHud'), t = Math.max(0, Math.ceil(timeLeft));
     if (t !== th._t) { th._t = t; th.textContent = '\u23f1 ' + Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); th.classList.toggle('low', t <= 30); }
-    if (timeLeft <= 0 && player.hp > 0) { deathCause = 'time'; player.hp = 0; }
+    if (timeLeft <= 0 && player.hp > 0 && !CHEATS.god) { deathCause = 'time'; player.hp = 0; }
   }
 
   const inLiq = liq[(player.y | 0) * N + (player.x | 0)];

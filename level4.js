@@ -703,12 +703,12 @@ function l4hdCandles(B) {
   const K = t3PropKit().mat;
   K.wax = K.wax || new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, emissive: 0x6a3a12, emissiveIntensity: 0.3 });
   B.L.wax = B.L.wax || []; B.fl = [];
-  B.candle = (p, h) => {
+  B.candle = (p, h, nf) => {
     const x = p[0], y = p[1], z = p[2], r = 0.014, W = '#e6d9b8', o = { ao: false };
-    B.lat('wax', [[0, 0], [r * 1.8, 0], [r * 1.5, 0.004], [r * 1.05, 0.01], [r, h * 0.5], [r * 0.96, h * 0.93], [r * 0.85, h], [r * 0.6, h - 0.002], [0, h - 0.006]], p, W, { w: 18, ao: false });
+    let it; B.lat('wax', [[0, 0], [r * 1.8, 0], [r * 1.5, 0.004], [r * 1.05, 0.01], [r, h * 0.5], [r * 0.96, h * 0.93], [r * 0.85, h], [r * 0.6, h - 0.002], [0, h - 0.006]], p, W, { w: 18, ao: false }); it = B.L.wax[B.L.wax.length - 1];
     for (let i = 0; i < 5; i++) { const a = i * 1.9 + x * 40, L = h * (0.2 + 0.11 * ((i * 3) % 5)), q = [x + Math.cos(a) * r, y + h - L, z + Math.sin(a) * r]; B.seg('wax', [q[0], y + h - 0.003, q[2]], q, 0.0022, 0.0032, W, 6, o); B.sph('wax', [0.0036, 0.005, 0.0036], q, W, o); }
     B.seg('iron', [x, y + h - 0.006, z], [x + 0.002, y + h + 0.012, z], 0.0013, 0.0008, '#0a0806', 5, o);
-    B.fl.push([x, y + h + 0.006, z]);
+    if (!nf) { const v = new THREE.Vector3(x, y + h + 0.006, z); if (it && it.m && it.m.isMatrix4) v.set(0, h + 0.006, 0).applyMatrix4(it.m); B.fl.push([v.x, v.y, v.z]); }
   };
 }
 function l4hdBuilder(seed) { const B = t3PB(hwRng(seed)); l4hdPatch(B); t3Parts(B); l4hdCandles(B); return B; }
@@ -791,7 +791,7 @@ function l4hdWall(f, C, H, root, tq) {
       inWall(() => { B.seg('iron', [-0.21, 0.94, 0.055], [0.21, 0.94, 0.055], 0.01, 0.01, '#6a5a3a'); for (const x of [-0.21, 0.21]) { B.sph('iron', [0.02, 0.02, 0.02], [x, 0.94, 0.055], '#b8903a'); B.seg('iron', [x * 0.9, 0.94, 0.055], [x * 0.9, 0.97, 0], 0.007, 0.007, IR); } for (const x of [-0.13, 0, 0.13]) B.tor('iron', [0.017, 0.0045], [x, 0.93, 0.055], '#b8903a', { r: [0, 1.5708, 0] }); });
     } else if (r < 0.28) {   // mensola con teschio e candele
       inWall(() => { B.box('wood', [0.36, 0.036, 0.15], [0, 0.5, 0.078], '#4a3018'); for (const x of [-0.13, 0.13]) { B.seg('iron', [x, 0.49, 0.12], [x, 0.4, 0.008], 0.009, 0.009, IR); B.box('iron', [0.028, 0.13, 0.01], [x, 0.43, 0.006], IR); } B.skull([-0.075, 0.57, 0.08], 0.7, [0, 0.35, 0]); B.candle([0.06, 0.518, 0.08], 0.1); B.candle([0.12, 0.518, 0.055], 0.06); });
-      for (const p of B.fl.splice(0)) put(l4hdFlame(W(p[0], p[1], p[2]), 0.032, 0.07));
+      for (const p of B.fl.splice(0)) put(l4hdFlame(p, 0.032, 0.07));
       halo(0xffa850, 0.34, 0.6, W(0.08, 0.63, 0.1), true);
     } else {
       const w = l4G('window', l4hdWindow);
@@ -807,16 +807,7 @@ function l4hdBake(CH, root) {
 }
 {
   const props = t3Props4, chand = t3Chand4;
-  t3Props4 = function (q) {   // arredi: stessi disegni, spigoli smussati, curve fitte, materiali PBR, candele vere
-    const pb = t3PB, parts = t3Parts; let g;
-    t3PB = (R) => { const B = pb(R); l4hdPatch(B); return B; };
-    t3Parts = (B) => { parts(B); l4hdCandles(B); };
-    try { g = props(q); } catch (err) { console.error('Arredo HD non disponibile:', err); } finally { t3PB = pb; t3Parts = parts; }
-    if (!g) return props(q);
-    g.traverse((o) => { if (o.isMesh) o.material = l4hdSwap(o.material); });
-    const c = T3.pg && T3.pg[g.userData.brk]; if (c && c.B && c.B.fl) for (const p of c.B.fl) g.add(l4hdFlame(p, 0.032, 0.07));
-    return g;
-  };
+  t3Props4 = l4hdProps(props, true);
   t3Chand4 = function (c) {
     if (c.v !== 0) { const g = chand(c); g.add(l4hdFlame([0, -0.18, 0], 0.17, 0.27)); return g; }   // braciere: fiamma viva
     try {
@@ -829,5 +820,74 @@ function l4hdBake(CH, root) {
       const halo = l3Halo(0xffa850, 1.1, 0.5); halo.position.y = -0.18; g.add(halo);
       g.userData.halo = halo; g.userData.hop = 0.5; g.userData.sd = B.R() * 6.28; g.userData.chand4 = true; return g;
     } catch (err) { console.error('Lampadario HD non disponibile:', err); return chand(c); }
+  };
+}
+
+/* ============ arredi e segni sui muri "stile Unity" anche per i piani 1-3 ============ */
+function l4hdProps(orig, candles) {   // stessi arredi: spigoli smussati, curve fitte, materiali PBR, candele con fiamma viva
+  return function (q) {
+    if (L4HD.dp) return orig.apply(this, arguments);
+    const pb = t3PB, parts = t3Parts; let g;
+    L4HD.dp = 1;
+    t3PB = (R) => { const B = pb(R); l4hdPatch(B); return B; };
+    if (candles) t3Parts = (B) => { parts(B); l4hdCandles(B); };
+    try { g = orig.apply(this, arguments); } catch (err) { console.error('Arredo HD non disponibile:', err); } finally { t3PB = pb; t3Parts = parts; L4HD.dp = 0; }
+    if (!g) return orig.apply(this, arguments);
+    g.traverse((o) => { if (o.isMesh) o.material = l4hdSwap(o.material); });
+    const c = candles && T3.pg && g.userData.brk && T3.pg[g.userData.brk]; if (c && c.B && c.B.fl) for (const p of c.B.fl) g.add(l4hdFlame(p, 0.032, 0.07));
+    return g;
+  };
+}
+const l4hdDone = [];
+function l4hdScene() {   // dopo la costruzione del piano: rilievo, lucentezza e riflessi a tutto cio che sta sui muri
+  try {
+    const env = VMHD.env || (VMHD.env = vmhdEnv(T3.gl)), G = VMHD_GLSL.replace(/\bvObj\b/g, 'vDet').replace(/\bvh\b/g, 'dh').replace(/\bvn\b/g, 'dn');
+    T3.scene.traverse((o) => { for (const m of [].concat(o.material || [])) {
+      if (!m.isMeshStandardMaterial || m.skinning || (m.userData && m.userData.hdd) || /^(l4hd|vmhd)_/.test(String(m.customProgramCacheKey()))) continue;
+      m.userData = m.userData || {};
+      if (m.map && m.transparent && m.polygonOffset) {   // segni piatti (sangue, bruciature, scritte): in rilievo e un po' lucidi
+        m.userData.hdd = 1; m.bumpMap = m.bumpMap || m.map; m.bumpScale = Math.max(m.bumpScale || 0, 1.4); m.roughness *= 0.65; m.envMap = env; m.envMapIntensity = 0.25; m.needsUpdate = true;
+      } else if (m.vertexColors && !m.map && !m.transparent) {   // pezzi applicati ai muri: grana, ammaccature, riflessi
+        m.userData.hdd = 1;
+        const old = m.onBeforeCompile, key = m.customProgramCacheKey, sig = 'hddet|' + String(old);
+        l4hdDone.push([m, old, key]);
+        m.onBeforeCompile = (s, r) => {
+          if (old) old.call(m, s, r);
+          s.vertexShader = 'varying vec3 vDet;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvDet=position;');
+          s.fragmentShader = G + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb*=.76+.3*dn(vDet*23.)+.18*dn(vDet*95.);')
+            .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor*(.65+.65*dn(vDet*40.)),.05,1.);')
+            .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n{float h=(dn(vDet*45.)*.003+dn(vDet*170.)*.0008)*clamp(1.6-length(vViewPosition)*.4,0.,1.);vec3 sx=dFdx(-vViewPosition),sy=dFdy(-vViewPosition),bumpA=cross(sy,normal),bumpB=cross(normal,sx);float det=dot(sx,bumpA);normal=normalize(abs(det)*normal-sign(det)*(dFdx(h)*bumpA+dFdy(h)*bumpB));}');
+        };
+        m.customProgramCacheKey = () => sig; m.extensions = { derivatives: true }; m.envMap = env; m.envMapIntensity = 0.12; m.needsUpdate = true;
+      }
+    } });
+  } catch (err) { console.error('Rifiniture dei muri non applicate:', err); }
+}
+{
+  const swap = l4hdSwap;
+  l4hdSwap = function (m) {   // metallo verniciato, plastica, specchi e vetri del piano 2: riflessi d'ambiente
+    const K = t3PropKit().mat, k = Object.keys(K).find(n => K[n] === m), e = { paint: 0.3, plastic: 0.22, mirror: 1.1, glass: 0.8 }[k];
+    if (e && !m.envMap) { m.envMap = VMHD.env || (VMHD.env = vmhdEnv(T3.gl)); m.envMapIntensity = e; if (k === 'mirror') m.metalness = 0.85; m.needsUpdate = true; }
+    return swap(m);
+  };
+  if (typeof t3Props === 'function') t3Props = l4hdProps(t3Props, true);
+  if (typeof t3Props2 === 'function') t3Props2 = l4hdProps(t3Props2, true);
+  if (typeof t3Props3 === 'function') t3Props3 = l4hdProps(t3Props3, true);
+  if (typeof t3Chand2 === 'function') t3Chand2 = l4hdProps(t3Chand2, false);
+  if (typeof t3Chand3 === 'function') t3Chand3 = l4hdProps(t3Chand3, false);
+  const chm = t3MChand; t3MChand = function (B) { l4hdPatch(B); return chm(B); };
+  const after = (f) => function () { const r = f.apply(this, arguments); l4hdScene(); return r; };
+  if (typeof t3Build === 'function') t3Build = after(t3Build);
+  if (typeof t3Build2 === 'function') t3Build2 = after(t3Build2);
+  if (typeof t3Build3 === 'function') t3Build3 = after(t3Build3);
+  if (typeof t3MarkBuild === 'function') { const mk = t3MarkBuild; t3MarkBuild = function () {   // segni dei colpi sui muri: in rilievo
+    const V = mk.apply(this, arguments), m = V && V.im && V.im.material;
+    if (m && m.isMeshStandardMaterial && m.map) { m.bumpMap = m.map; m.bumpScale = 1.8; m.roughness *= 0.7; m.envMap = VMHD.env || (VMHD.env = vmhdEnv(T3.gl)); m.envMapIntensity = 0.25; m.needsUpdate = true; }
+    return V;
+  }; }
+  const vm = t3VMRender; t3VMRender = function () {   // protezione: se la scheda grafica rifiuta le rifiniture, tornano i muri di prima
+    const r = vm.apply(this, arguments);
+    if (l4hdDone.length && (T3.gl.info.programs || []).some(p => p.diagnostics && !p.diagnostics.runnable && String(p.cacheKey).indexOf('hddet|') >= 0)) for (const [m, o, k] of l4hdDone.splice(0)) { m.onBeforeCompile = o; m.customProgramCacheKey = k; m.needsUpdate = true; }
+    return r;
   };
 }

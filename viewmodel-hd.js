@@ -36,7 +36,7 @@ function vmhdMat(key) {
     s.fragmentShader = VMHD_GLSL + s.fragmentShader
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb=pow(diffuseColor.rgb,vec3(2.2));\n' + k.a)
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + k.r)
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n{float h=' + k.h + ';vec3 sx=dFdx(-vViewPosition),sy=dFdy(-vViewPosition),r1=cross(sy,normal),r2=cross(normal,sx);float det=dot(sx,r1);normal=normalize(abs(det)*normal-sign(det)*(dFdx(h)*r1+dFdy(h)*r2));}')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n{float h=' + k.h + ';vec3 sx=dFdx(-vViewPosition),sy=dFdy(-vViewPosition),bumpA=cross(sy,normal),bumpB=cross(normal,sx);float det=dot(sx,bumpA);normal=normalize(abs(det)*normal-sign(det)*(dFdx(h)*bumpA+dFdy(h)*bumpB));}')
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + (key === 'hand' ? VMHD_SSS : ''));
   };
   m.extensions = { derivatives: true }; m.customProgramCacheKey = () => 'vmhd_' + key;
@@ -103,8 +103,9 @@ function vmhdSmooth(rs) {   // triplica gli anelli dei tubi di mano e avambracci
     t3PB = (R) => { const B = pb(R); vmhdPatch(B); return B; };
     vmhTube = (rs, seg, n) => tube(vmhdSmooth(rs), Math.max(24, (seg || 12) * 4), n);
     try { o = weapon(k); } finally { t3PB = pb; vmhTube = tube; }
+    if (VMHD.off) return o;
     o.g.traverse((q) => {
-      if (!q.isMesh) return; const K = T3.pk.mat, key = Object.keys(K).find(n => K[n] === q.material); if (!key) return;
+      if (!q.isMesh) return; q.userData.base = q.material; const K = T3.pk.mat, key = Object.keys(K).find(n => K[n] === q.material); if (!key) return;
       if (key !== 'decal' && key !== 'glow' && key !== 'flame') q.material = vmhdMat(key);
       else { if (!VMHD.m[key]) { const c = q.material.clone(); if (c.map) { c.map = c.map.clone(); c.map.encoding = THREE.sRGBEncoding; c.map.needsUpdate = true; } VMHD.m[key] = c; } q.material = VMHD.m[key]; }
     });
@@ -112,8 +113,15 @@ function vmhdSmooth(rs) {   // triplica gli anelli dei tubi di mano e avambracci
   };
   t3VMRender = function () {   // solo l'arma viene disegnata con colori lineari e tonemapping filmico: il mondo resta com'era
     if (!T3.vm) t3VMInit();
+    if (VMHD.off) return render();
     const gl = T3.gl, tm = gl.toneMapping, ex = gl.toneMappingExposure, enc = gl.outputEncoding;
     gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.15; gl.outputEncoding = THREE.sRGBEncoding;
     try { render(); } finally { gl.toneMapping = tm; gl.toneMappingExposure = ex; gl.outputEncoding = enc; }
+    // protezione: se la scheda grafica rifiuta uno dei materiali nuovi, si torna alla grafica di prima (braccio e arma non spariscono mai)
+    if ((gl.info.programs || []).some(p => p.diagnostics && !p.diagnostics.runnable && String(p.cacheKey).indexOf('vmhd_') >= 0)) {
+      VMHD.off = true; console.error('Resa HD disattivata: torno ai materiali di prima');
+      T3.vm.w.forEach(o => o && o.g.traverse(q => { if (q.userData.base) q.material = q.userData.base; }));
+      T3.vm.scene.children.filter(o => o.isLight).forEach((l, i) => { if (i < 3) l.intensity = [0.62, 0.95, 0.28][i]; });
+    }
   };
 }

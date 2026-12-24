@@ -3110,11 +3110,11 @@ const NEW_ASSETS = [
   ['n_crate_hit', 2], ['n_crate_break', 1], ['n_pickup_med', 1], ['n_pickup_ammo', 1], ['n_pickup_weapon', 1], ['n_pickup_armor', 1], ['n_armor_break', 1], ['n_chest_open', 1],
   ['n_key', 1], ['n_key_whoosh', 1], ['n_key_insert', 1], ['n_key_turn', 1], ['n_lock_open', 1], ['n_lock_fall', 1], ['n_door_rumble', 1],
   // livello 1 (dungeon dei demoni)
-  ['l1_demon_idle', 3], ['l1_demon_hurt', 3], ['l1_demon_death', 1], ['l1_step_demon', 3], ['l1_summon', 1], ['l1_loop_torch', 1], ['l1_loop_brazier', 1], ['l1_loop_candle', 1], ['l1_loop_fire', 1],
+  ['l1_demon_idle', 3], ['l1_demon_hurt', 3], ['l1_demon_death', 3], ['l1_demon_attack', 3], ['l1_demon_dying', 3], ['l1_step_demon', 3], ['l1_summon', 1], ['l1_loop_torch', 1], ['l1_loop_brazier', 1], ['l1_loop_candle', 1], ['l1_loop_fire', 1],
   // livello 2 (edificio abbandonato: ghoul)
-  ['l2_ghoul_idle', 3], ['l2_ghoul_hurt', 3], ['l2_ghoul_death', 1], ['l2_step_ghoul', 3],
+  ['l2_ghoul_idle', 3], ['l2_ghoul_hurt', 3], ['l2_ghoul_death', 3], ['l2_ghoul_attack', 3], ['l2_ghoul_dying', 3], ['l2_step_ghoul', 3],
   // livello 3 (palude: streghe)
-  ['l3_witch_idle', 3], ['l3_witch_cast', 3], ['l3_witch_zap', 2], ['l3_witch_hurt', 2], ['l3_witch_death', 1], ['l3_summon', 1], ['l3_step_witch', 3],
+  ['l3_witch_idle', 3], ['l3_witch_cast', 3], ['l3_witch_zap', 2], ['l3_witch_hurt', 3], ['l3_witch_death', 3], ['l3_witch_attack', 3], ['l3_witch_dying', 3], ['l3_summon', 1], ['l3_step_witch', 3],
   // V3
   ['n_splash', 2], ['n_sludge', 2], ['n_step_p_marble', 4], ['n_bomb_tick', 1], ['n_bomb_tick2', 1], ['n_wraith_charge', 1], ['n_wraith_beam', 1], ['n_loop_tube', 1], ['n_loop_bulb', 1], ['n_loop_lantern', 1], ['n_loop_moss', 1], ['n_loop_candle', 1], ['n_loop_torch', 1], ['n_loop_brazier', 1], ['n_loop_fire', 1],
   ['n_throw', 2], ['n_step_boss', 3], ['n_step_skel', 3], ['n_summon', 1], ['n_boss_idle', 2], ['n_boss_hurt', 2], ['n_boss_death', 1], ['n_skel_idle', 2], ['n_skel_hurt', 2], ['n_skel_death', 1],
@@ -4141,6 +4141,56 @@ function dspLibNew(SR) {
   G.n_skel_hurt = () => { const d = buf(0.8); debris(d, 0, 45, 0.3, 900, 3500, 0.7); for (let k = 0; k < 8; k++) knock(d, R(0, 0.3), R(500, 1500), 0.6); return rm(d, 0.4); };
   G.n_skel_death = () => { const d = buf(1.6); debris(d, 0, 60, 0.8, 800, 4000, 0.7); for (let k = 0; k < 18; k++) { const t = Math.pow(k / 17, 1.4) * 1.0; knock(d, t, R(350, 1500), 1 - k * 0.04); } add(d, thump(0.3, 110, 45, 0.06), N(0.45), 0.8); return rm(d, 0.7); };
 
+  // ======================================================== V6: voci per stato (riposo, attacco, ferito, fin di vita, morte)
+  function croc(sec, rate, open, env) {   // ringhio da coccodrillo: impulsi glottali distinti (15-45 al secondo) dentro una cassa toracica enorme
+    const x = buf(sec), n = x.length, w = N(0.0025), L = N(0.007); let t = 0;
+    while (t < sec) { const i = (t * SR) | 0, a = R(0.5, 1.2); for (let k = 0; k < L && i + k < n; k++) x[i + k] += a * ((k < w ? Math.sin(Math.PI * k / w) : 0) + R(-0.35, 0.35) * Math.exp(-k / w)); t += (RND() < 0.07 ? 0.5 : 1) / (rate(t) * R(0.83, 1.18)); }
+    const bp = [0, 1, 2, 3].map(() => BQ('bp', 300, 5)), y = buf(sec);
+    for (let i = 0; i < n; i++) { if ((i & 63) === 0) { const o = open(i / SR), F = [90 + 40 * o, 250 + 320 * o, 700 + 600 * o, 2100 + 500 * o]; for (let k = 0; k < 4; k++) bp[k].set(F[k], 4 + (k % 3)); } y[i] = bp[0].run(x[i]) * 1.6 + bp[1].run(x[i]) + bp[2].run(x[i]) * 0.55 + bp[3].run(x[i]) * 0.25; }
+    rmsNorm(y); for (let i = 0; i < n; i++) y[i] = Math.tanh(y[i] * 0.65) * env(i / SR); return y;
+  }
+  const hiss = (d, t, s, g) => add(d, breath(s, { f: (u) => lerp(3200, 1500, u / s), env: (u) => Math.sin(Math.PI * clamp(u / s, 0, 1)) * g, flutter: 13, flutD: 0.4 }), N(t), 1);
+  const chomp = (d, t) => { add(d, thump(0.15, 130, 60, 0.025), N(t), 1); knock(d, t, R(500, 700), 1); crack(d, N(t), R(1500, 3000), 0.003, 0.9); knock(d, t + 0.014, R(900, 1300), 0.6); };
+  const beastMix = (sec, r0, r1, mouth, f0, env, low) => { const d = buf(sec + 0.3), op = (t) => mouth * Math.sin(Math.PI * clamp(t / sec, 0, 1)); add(d, croc(sec, (t) => lerp(r0, r1, t / sec), op, env), 0, 1); add(d, roar(sec, (t) => f0 * (1 - 0.3 * t / sec), (t) => [220 + 300 * op(t), 600 + 500 * op(t), 1800], 0.3, 0.3, env), 0, low); return d; };
+  const cave = (d) => room(d, STONE, 0.9, 0.36, 850, 0.05);
+  G.l1_demon_idle = (v) => { const n = (v | 0) % 3, s = R(1.8, 2.5), d = beastMix(s, [22, 30, 17][n], [17, 21, 24][n], [0.25, 0.45, 0.15][n], [52, 63, 44][n], shape(s, 0.35, 0.7), 0.45); if (n === 2) hiss(d, 0.1, 1.1, 0.25); else hiss(d, s * 0.55, 0.7, 0.1); return cave(d); };
+  G.l1_demon_attack = (v) => { const n = (v | 0) % 3, s = [0.8, 1.0, 0.65][n], d = buf(s + 0.7); hiss(d, 0, 0.3, 0.45); add(d, beastMix(s, 28, 48, 1, [88, 75, 105][n], shape(s, 0.08, 0.15), 0.8), N(0.14), 1); chomp(d, s + 0.2); if (n === 1) chomp(d, s + 0.42); return cave(d); };
+  G.l1_demon_hurt = (v) => { const n = (v | 0) % 3, s = [0.7, 0.9, 0.55][n]; return cave(beastMix(s, [48, 36, 55][n], 22, 0.9, [130, 95, 160][n], shape(s, 0.01, 0.35), 0.9)); };
+  G.l1_demon_dying = (v) => { const n = (v | 0) % 3, s = R(1.7, 2.2), w = (t) => shape(s, 0.3, 0.6)(t) * (0.55 + 0.45 * Math.abs(Math.sin(TAU * (0.9 + 0.3 * n) * t + n))), d = beastMix(s, 19, 9, 0.35, 58 - 6 * n, w, 0.35); hiss(d, 0, 0.6, 0.3); hiss(d, s * 0.6, 0.7, 0.22); add(d, water(s * 0.7, 30, 100, 500, 400, 0.05), N(s * 0.25), 0.45); return cave(d); };
+  G.l1_demon_death = (v) => { const n = (v | 0) % 3, s = 2.8 + n * 0.3, d = buf(s + 0.8); add(d, beastMix(s, 45 - n * 5, 6, 0.8, 110 - n * 15, shape(s, 0.02, 1.3), 0.7), 0, 1); add(d, water(1.3, 45, 80, 420, 350, 0.08), N(s * 0.45), 0.55); hiss(d, s - 0.8, 1.0, 0.25); add(d, thump(0.6, 70, 28, 0.14), N(s), 1); add(d, burst(0.3, 'lp', 500, 0.7, 0.07, 0.003), N(s), 0.6); return cave(d); };
+  // ---- ghoul: urla strette e strozzate (gola serrata, gargarismo, voce che si chiude a scatti)
+  function shriek(sec, f, env, garg) {
+    const x = roar(sec, (t) => f(t) * (1 + 0.05 * Math.sin(TAU * 13 * t) + R(-0.025, 0.025)), (t) => [950 + 250 * Math.sin(TAU * 3 * t), 2000, 3300], 0.24, 0.9, env);
+    const h = filt(x, 'hp', 380, 0.7), fl = flutter(h.length, garg, 0.8), w = wander(h.length, 11, 0, 1);
+    for (let i = 0; i < h.length; i++) h[i] *= fl[i] * clamp((w[i] - 0.18) * 5, 0.08, 1);
+    const y = sat(norm(h, 1), 2.6); add(y, pitched(y, 1.5), 0, 0.22); return y;
+  }
+  const gh = (s, f, atk, rel, garg, gasp, gurg) => { const d = buf(s + 0.45); if (gasp) add(d, breath(0.22, { f: (t) => lerp(900, 3000, t / 0.22), env: (t) => Math.sin(Math.PI * clamp(t / 0.22, 0, 1)) * 0.22 }), 0, 1); add(d, shriek(s, f, shape(s, atk, rel), garg), N(0.16), 1); if (gurg) add(d, water(0.8, 30, 250, 1400, 900, 0.05), N(s * 0.55), gurg); return room(d, STONE, 0.6, 0.25, 1000, 0.035); };
+  const arc = (a, b, c, s) => (t) => (t < s * 0.25 ? lerp(a, b, t / (s * 0.25)) : lerp(b, c, (t - s * 0.25) / (s * 0.75)));
+  G.l2_ghoul_idle = (v) => { const n = (v | 0) % 3, s = [1.1, 0.8, 1.4][n]; return gh(s, arc([150, 230, 110][n], [240, 300, 170][n], 120, s), 0.12, 0.3, [28, 36, 22][n], n !== 1, 0.3); };
+  G.l2_ghoul_attack = (v) => { const n = (v | 0) % 3, s = [0.9, 0.7, 1.15][n]; return gh(s, arc(330, [720, 850, 640][n], 430, s), 0.015, 0.12, [48, 60, 42][n], true, 0); };
+  G.l2_ghoul_hurt = (v) => { const n = (v | 0) % 3, s = [0.5, 0.65, 0.4][n]; return gh(s, arc([500, 380, 620][n], [830, 600, 900][n], 260, s), 0.006, 0.14, 45, false, 0); };
+  G.l2_ghoul_dying = (v) => { const n = (v | 0) % 3, s = R(1.3, 1.7); return gh(s, (t) => [420, 340, 500][n] * (1 - 0.45 * t / s) * (1 + 0.1 * Math.sin(TAU * 6 * t)), 0.2, 0.5, 24, true, 0.6); };
+  G.l2_ghoul_death = (v) => { const n = (v | 0) % 3, s = 2.0 + n * 0.3; return gh(s, arc(400, [850, 700, 930][n], 90, s), 0.01, 1.0, 33 + n * 6, n === 1, 0.9); };
+  // ---- streghe: lingua inventata nuova, con parole e recitazione diverse per ogni stato
+  function hag(text, o) {
+    const rate = o.r || 1, segs = phon(text, { fs: 1.14, rate, breath: 0.1 }), tot = segs.total;
+    const f0 = (t, st) => o.f * o.c(Math.min(1, t / tot)) * (1 + 0.1 * st) * (1 + (o.tr || 0.015) * Math.sin(TAU * 6.5 * t));
+    const dp = phon(text, { fs: 0.85, rate, breath: 0.1 }); dp.forEach((g, i) => { if (segs[i]) { g.t0 = segs[i].t0; g.t1 = segs[i].t1; } }); dp.total = tot;
+    const a = rmsNorm(speak(segs, { f0, rasp: o.ra, breathy: 0.08, tail: 0.3 })), b = rmsNorm(speak(segs, { f0, whisper: true, tail: 0.3 })), c = rmsNorm(speak(dp, { f0: (t, st) => f0(t, st) * 0.5, rasp: 0.6, breathy: 0.05, tail: 0.3 }));
+    const x = new Float32Array(a.length); add(x, a, 0, o.v); add(x, b, N(0.012), o.w); add(x, c, N(0.006), o.d); return x;
+  }
+  const crypt = (x) => room(x, [[0.05, 0.22, 2000], [0.13, 0.15, 1300], [0.27, 0.1, 900]], 1.0, 0.45, 1100, 0.07);
+  const say = (list, v, o) => hag(list[(v | 0) % list.length], o);
+  G.l3_witch_idle = (v) => crypt(say(["nyethra vel somun, ashka dir oneth", "vhal umbrek, sil tauren ma", "oss'ira ke mullun vath, esha"], v, { f: 165, c: (u) => 1 + 0.12 * Math.sin(u * 9), r: 1.15, ra: 0.4, v: 0.07, w: 0.17, d: 0.04 }));
+  G.l3_witch_attack = (v) => crypt(say(["khar'zan, vek'thul", "zhi'akka, ruun", "drath vun sakhar"], v, { f: 285, c: (u) => 1 + 0.3 * u, r: 0.75, ra: 0.6, v: 0.24, w: 0.07, d: 0.09 }));
+  G.l3_witch_hurt = (v) => { const x = buf(2.2); add(x, shriek(0.35, arc(500, 950, 450, 0.35), shape(0.35, 0.006, 0.12), 35), 0, 0.45); add(x, say(["akh, ssira", "vah'ruk tho", "ngai, teth"], v, { f: 330, c: (u) => 1.25 - 0.55 * u, r: 0.8, ra: 0.65, v: 0.2, w: 0.08, d: 0.05 }), N(0.28), 1); return crypt(x); };
+  G.l3_witch_dying = (v) => { const c = say(["lethe vor, shan, na", "ishra, mor'anna", "vel, ashu, nei"], v, { f: 215, c: (u) => 1 - 0.3 * u, r: 1.5, tr: 0.08, ra: 0.6, v: 0.1, w: 0.17, d: 0.04 }), x = new Float32Array(c.length + N(0.4)); add(x, breath(0.4, { f: (t) => lerp(800, 2500, t / 0.4), env: (t) => Math.sin(Math.PI * clamp(t / 0.4, 0, 1)) * 0.2 }), 0, 1); add(x, c, N(0.35), 1); return crypt(x); };
+  G.l3_witch_death = (v) => { const c = say(["orrum thazhak, ve'n sulari, mhor", "kha'rethis ul vomra, nenna", "sha'dul azkarim, veth, veth"], v, { f: 290, c: (u) => 1.2 - 0.75 * u, r: 1.25, tr: 0.06, ra: 0.7, v: 0.2, w: 0.14, d: 0.1 }), x = new Float32Array(c.length + N(0.8)); add(x, shriek(0.8, arc(450, 1000, 200, 0.8), shape(0.8, 0.01, 0.4), 30), 0, 0.4); add(x, c, N(0.65), 1); return crypt(x); };
+  G.l3_witch_cast = (v) => { const c = say(["azhem korvath ul'nai, shi'ra dun", "maleth ish varuun, kho thessa", "nazgha lorim veth'aka"], v, { f: 185, c: (u) => 1 + 0.35 * u * u, r: 0.9, ra: 0.5, v: 0.19, w: 0.14, d: 0.13 }), rs = revswell(c, 0.5), x = new Float32Array(c.length + rs.length); add(x, rs, 0, 0.4); add(x, c, rs.length, 1); add(x, swirl(c.length / SR), rs.length - N(0.1), 0.5); return crypt(x); };
+  G.l3_witch_zap = (v) => { const c = say(["tsakh'ur", "vri'zeth"], v, { f: 260, c: (u) => 1 - 0.1 * u, r: 0.8, ra: 0.5, v: 0.22, w: 0.08, d: 0.07 }), z = G.n_plasma(), o = c.length * 0.5 | 0, x = new Float32Array(Math.max(c.length, o + z.length)); add(x, c, 0, 1); add(x, z, o, 0.3); return crypt(x); };
+  G.l3_summon = () => { const t = "ghor ulthenai, vashkaar dum ossira, nathum", o = { r: 1.3, ra: 0.5, v: 0.15, w: 0.1, d: 0.14 }, a = hag(t, Object.assign({ f: 150, c: (u) => 1 + 0.4 * u }, o)), b = hag(t, Object.assign({ f: 224, c: (u) => 1 + 0.3 * u }, o)), x = new Float32Array(Math.max(a.length, b.length) + N(0.3)); add(x, a, 0, 1); add(x, b, N(0.09), 0.55); add(x, swirl(x.length / SR), 0, 0.7); add(x, thump(0.9, 58, 26, 0.3), x.length - N(1.1), 0.6); return crypt(x); };
+
   const PEAK = { n_step_p_stone: 0.5, n_step_p_concrete: 0.5, n_step_p_mud: 0.5, n_step_p_water: 0.5, l3_step_witch: 0.5, l2_step_ghoul: 0.55, l1_step_demon: 0.8, n_door_rumble: 0.8 };
   const RMS = { n_loop_torch: 0.06, n_loop_brazier: 0.07, n_loop_candle: 0.04, n_loop_fire: 0.1, n_loop_lantern: 0.04, n_loop_tube: 0.06, n_loop_bulb: 0.05, n_loop_moss: 0.05, l1_loop_torch: 0.06, l1_loop_brazier: 0.07, l1_loop_candle: 0.04, l1_loop_fire: 0.1, n_loop_flamer: 0.115 };
   return {
@@ -4271,7 +4321,7 @@ const tone = () => {};
 // ---- Light sources: the nearest ones crackle, hum or buzz, with volume and stereo position from where they are
 const STRIDE = { demon: 0.95, ghoul: 0.8, witch: 0.65, skel: 0.45, boss: 1.3 };      // distance per step (wraiths float: no steps)
 const CHSND = [['candle', 'brazier'], ['tube', 'bulb'], ['candle', 'candle'], ['lantern', 'moss'], ['sodium', 'warn']];
-const LOUD = { torch: 0.55, brazier: 0.65, candle: 0.25, tube: 0.5, bulb: 0.45, lantern: 0.32, moss: 0.3, sodium: 0.45, warn: 0.45, fire: 0.9 };
+const LOUD = { torch: 0.275, brazier: 0.325, candle: 0.125, tube: 0.25, bulb: 0.225, lantern: 0.32, moss: 0.3, sodium: 0.45, warn: 0.45, fire: 0.9 };
 const EM = Array.from({ length: 6 }, () => ({ kind: null, src: null, g: null, lp: null, pn: null }));
 function setEmitter(em, c) {
   const now = audioCtx.currentTime;
@@ -4696,12 +4746,14 @@ function toggleWeaponMenu(force) {
 let voices = 0;
 function enemyVoice(e, kind) {
   if (!audioCtx || voices >= 8) return;
-  const R = { idle: 7, hurt: 9, death: 11 }[kind] * (TYPES[e.type].boss ? 1.6 : 1);
+  if ((kind === 'idle' || kind === 'hurt') && /^(demon|ghoul|witch)$/.test(e.type) && !TYPES[e.type].boss && e.hp < e.mhp * 0.3) kind = 'dying';   // in fin di vita
+  const R = { idle: 7, hurt: 9, death: 11, attack: 9, dying: 9 }[kind] * (TYPES[e.type].boss ? 1.6 : 1);
   const dx = e.x - player.x, dy = e.y - player.y, d = Math.hypot(dx, dy);
   if (d > R) return;
   const vol = Math.pow(1 - Math.max(0, d - 1.5) / (R - 1.5), 2);
   const seen = d < 2.5 || los(e.x, e.y, player.x, player.y);
-  const sn = playBuf((TYPES[e.type].boss ? 'boss' : e.type) + '_' + kind, { vol: 0.95 * vol, pan: relPan(dx, dy), lp: (seen ? 3000 : 600) + 9000 * vol, wet: 0.2, hi: true });
+  const nm = (TYPES[e.type].boss ? 'boss' : e.type) + '_', op = { vol: 0.95 * vol, pan: relPan(dx, dy), lp: (seen ? 3000 : 600) + 9000 * vol, wet: 0.2, hi: true };
+  const sn = playBuf(nm + kind, op) || (kind === 'attack' || kind === 'dying' ? playBuf(nm + 'hurt', op) : null);
   if (sn) { voices++; sn.addEventListener('ended', () => { voices--; }); }
 }
 function enemyStep(e) { sfxAt('step_' + (TYPES[e.type].boss ? 'boss' : e.type), e.x, e.y, TYPES[e.type].boss ? 9 : 6.5, TYPES[e.type].boss ? 1.1 : 0.7, false); }
@@ -5909,6 +5961,8 @@ function update(dt) {
     if (!e.alive) { e.deathTimer += dt; continue; }
     e.back = false;
     e.vC -= dt;
+    e.atkV = (e.atkV || 0) - dt;
+    if (e.state === 'attack' && e.atkV <= 0 && /^(demon|ghoul|witch)$/.test(e.type) && !TYPES[e.type].boss && !(e.type === 'witch' && (e.cast > 0 || e.zap > 0))) { e.atkV = 1.6 + Math.random(); enemyVoice(e, 'attack'); }
     const vd = Math.hypot(e.x - player.x, e.y - player.y), vr = 7 * (TYPES[e.type].boss ? 1.6 : 1);
     if (vd < vr) {
       if (!e.near) { e.near = true; e.vT = Math.min(e.vT, 0.1 + Math.random() * 0.35); }   // it notices you: cries almost at once

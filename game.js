@@ -39,9 +39,9 @@ const PAL = [
   { fire: [], glow: '120,255,150', fog: [6, 16, 10], amb: 0.62, kind: 'lantern' },
   { fire: [], glow: '255,70,40', fog: [6, 18, 4], amb: 0.6, kind: 'warn' }
 ];
-const FLOOR_NAMES = ['DUNGEON DEI DEMONI', 'EDIFICIO ABBANDONATO', 'CASTELLO DI TRANSILVANIA', 'PALUDE MALEDETTA', 'FABBRICA TOSSICA'];
+const FLOOR_NAMES = ['DUNGEON DEI DEMONI', 'EDIFICIO ABBANDONATO', 'CASTELLO DI TRANSILVANIA', 'PALUDE MALEDETTA', 'FABBRICA TOSSICA', 'STAZIONE ORBITALE'];
 const ENEMY_OF = ['demon', 'ghoul', 'wraith', 'witch'];
-const FLOOR_ORDER = [0, 1, 3, 2, 4];   // the third and fourth levels are swapped: progress index -> level
+const FLOOR_ORDER = [0, 1, 3, 2, 5, 4];   // the third and fourth levels are swapped: progress index -> level
 let progress = 0;
 let map = new Uint8Array(NMAX * NMAX), torches = [], rooms = [], stairs = null, doorCell = -1, curFloor = 0, sr = 1;
 const srand = () => (sr = (sr * 16807) % 2147483647) / 2147483647;
@@ -622,7 +622,7 @@ function loadFloor(prog) {
     used.push([x, y]); blk[c] = 9;
     props.push({ type: 'crate', x: x + 0.5, y: y + 0.5, hp: 60, open: false, cell: c });
   }
-  if (f < 4) {
+  if (f !== 4) {
     const order = props.map((q, i) => i).sort(() => srand() - 0.5);
     const want = Math.min(9 * FM[f], Math.max(3, Math.floor(props.length * 0.6)));   // bauli x4 ai piani 1, 2 e 3; le chiavi restano 3 (slice sotto)
     let nch = 0;
@@ -723,7 +723,7 @@ function loadFloor(prog) {
   (f === 4 ? [2, 2, 3, 3, 3, 1, 4, 5, 6, 7] : (f === 0 ? [1, 1, 2, 2, 3, 4, 5, 7] : [1, 2, 3, 4, 5, 5, 6, 7]).flatMap(k => Array(FM[f]).fill(k))).forEach(k => { const q = pc(); pickups.push({ kind: k, x: q[0], y: q[1], taken: false }); });
   for (let i = 0; i < (f === 4 ? 8 : 6 * FM[f]); i++) { const q = pc(); pickups.push({ kind: 'med', x: q[0], y: q[1], taken: false }); }
   for (let i = 0; i < 4 * FM[f]; i++) { const q = pc(); pickups.push({ kind: 'ammo', w: 1 + Math.floor(srand() * 7), x: q[0], y: q[1], taken: false }); }
-  const AW = [[0.6, 0.35, 0.05, 0], [0.3, 0.45, 0.2, 0.05], [0.15, 0.35, 0.4, 0.1], [0.05, 0.25, 0.45, 0.25], [0, 0.1, 0.4, 0.5]][f];
+  const AW = [[0.6, 0.35, 0.05, 0], [0.3, 0.45, 0.2, 0.05], [0.15, 0.35, 0.4, 0.1], [0.05, 0.25, 0.45, 0.25], [0, 0.1, 0.4, 0.5]][Math.min(f, 4)];
   for (let i = 0; i < FM[f]; i++) {   // one wearable armor per floor (x4 on floors 1, 2 and 3)
     let r = srand(), t = 0; while (t < 3 && r >= AW[t]) { r -= AW[t]; t++; }
     const q = pc(); pickups.push({ kind: 'arm', t, x: q[0], y: q[1], taken: false });
@@ -4761,7 +4761,7 @@ function playerStepTick(moved, liquid) {
   player.sd = (player.sd || 0) + moved;
   if (player.sd < 1.05) return;
   player.sd -= 1.05; player.foot = !player.foot;
-  const surf = liquid ? (curFloor === 4 ? 'toxic' : 'water') : ['stone', 'concrete', 'marble', 'mud', 'metal'][curFloor];
+  const surf = liquid ? (curFloor === 4 ? 'toxic' : 'water') : ['stone', 'concrete', 'marble', 'mud', 'metal', 'metal'][curFloor];
   const nw = !!raw['n_step_p_' + surf];   // passi nuovi (campione a livello basso) oppure originali: volume scelto in modo che siano flebili in entrambi i casi
   sfx('step_p_' + surf, nw ? (liquid ? 0.34 : 0.3) : (liquid ? 0.3 : 0.2), player.foot ? 0.15 : -0.15, false);
 }
@@ -5961,6 +5961,7 @@ function update(dt) {
     if (!e.alive) { e.deathTimer += dt; continue; }
     e.back = false;
     e.vC -= dt;
+    if (e.custom) { e.custom(dt); continue; }
     e.atkV = (e.atkV || 0) - dt;
     if (e.state === 'attack' && e.atkV <= 0 && /^(demon|ghoul|witch)$/.test(e.type) && !TYPES[e.type].boss && !(e.type === 'witch' && (e.cast > 0 || e.zap > 0))) { e.atkV = 1.6 + Math.random(); enemyVoice(e, 'attack'); }
     const vd = Math.hypot(e.x - player.x, e.y - player.y), vr = 7 * (TYPES[e.type].boss ? 1.6 : 1);

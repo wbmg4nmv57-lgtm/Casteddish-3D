@@ -417,7 +417,7 @@ function renderGun() {
     ctx.fillStyle = col; ctx.fillText(t, x, y);
   };
   const lyI = layoutBegin('info', 100, 34.5);
-  txt('PIANO ' + (progress + 1) + '/5', 8, 16, '#dddddd');
+  txt('PIANO ' + (progress + 1) + '/6', 8, 16, '#dddddd');
   const ready = remaining === 0 && keys >= keysNeed;
   txt(curFloor === 4 ? 'COPPIA ' + (pairIdx + 1) + '/5  UCCIDI I BOSS' : ready ? 'VAI ALLE SCALE!' : 'NEMICI: ' + remaining + '  CHIAVI: ' + keys + '/' + keysNeed, 8, 30, curFloor === 4 || !ready ? '#ffff77' : '#77ff77');
   txt(WEAPONS[cur].name + ' ' + (ammo[cur] === Infinity ? '\u221e' : ammo[cur]), 8, 44, '#ffd24a');

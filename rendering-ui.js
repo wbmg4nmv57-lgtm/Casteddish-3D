@@ -430,11 +430,11 @@ function renderGun() {
   layoutEnd(lyC);
   const bosses = enemies.filter(e => e.alive && TYPES[e.type].boss);
   if (bosses.length || ed.on) {
-    const lyB = layoutBegin('boss', cx, 49);
+    const lyB = layoutBegin('boss', cx, 20);
     for (let i = 0; i < Math.max(1, bosses.length); i++) {
-      const b = bosses[i], y = 38 + i * 15, frac = b ? Math.max(0, b.hp) / b.mhp : 1;
+      const b = bosses[i], y = 12 + i * 18, frac = b ? Math.max(0, b.hp) / b.mhp : 1;
       ctx.font = 'bold 8px monospace'; txt(b ? TYPES[b.type].name : 'BOSS', cx, y - 2, '#ffd9d0', 'center');
-      ctx.fillStyle = '#300'; ctx.fillRect(cx - 110, y, 220, 6); ctx.fillStyle = '#d22'; ctx.fillRect(cx - 110, y, 220 * frac, 6);
+      ctx.fillStyle = '#300'; ctx.fillRect(cx - 55, y, 110, 6); ctx.fillStyle = '#d22'; ctx.fillRect(cx - 55, y, 110 * frac, 6);
     }
     layoutEnd(lyB);
     ctx.font = 'bold 12px monospace';

@@ -57,10 +57,11 @@ function dark(root) {
 /* ---------- nemici: preparazione ---------- */
 function setup() {
   enemies.length = 0; hordes.length = 0; L.bat = 100; L.grids = []; L.stations = []; L.scene = null; L.mesh.clear(); conv.clear(); L.flow = new Int16Array(N * N); L.ft = 0; L.shake = 0; L.red = 0;
-  L.c = { st: 'hide', t: 9, x: 1.5, y: 1.5, hp: 320, keys: 0, pend: 0, cd: 2, a: 0, yaw: 0, ph: 0, step: 0 };
+  L.c = { st: 'roam', t: 0, x: 1.5, y: 1.5, hp: 320, keys: 0, cd: 1, yaw: 0, face: 0, ph: 0, step: 0, wait: 0, spd: 0, field: null, n: null };
   const d = new Int16Array(N * N); bfs(blk, cell(player.x, player.y), d);
   const cells = []; for (let i = 0; i < N * N; i++) if (d[i] > 12 && d[i] < 9999) cells.push(i);
   const pick = (list, min) => { let c, k = 0; do c = cells[(srand() * cells.length) | 0]; while (k++ < 60 && list.some((o) => Math.hypot(o.x - (c % N) - 0.5, o.y - ((c / N) | 0) - 0.5) < min)); return { x: (c % N) + 0.5, y: ((c / N) | 0) + 0.5 }; };
+  { const q = pick([], 0); Object.assign(L.c, { x: q.x, y: q.y, field: new Int16Array(N * N).fill(9999) }); }
   for (let i = 0; i < Math.round(24 * DIFF.count); i++) {
     const hp = TYPES.l5shade.hp * DIFF.hp;
     const e = Object.assign(pick(enemies, 4), { type: 'l5shade', hp, mhp: hp, alive: true, state: 'walk', frame: 0, animTimer: 0, deathTimer: 0, r: 0.42, z0: 0, z1: 1.1, hs: 1, v: 0, vC: 0, vT: 2, cd: 1, atk: 0, ph: srand() * 6, pose: 0, cast: 0, bh: 'normal', bs: 'idle' });
@@ -89,54 +90,57 @@ function ai(e, dt) {
   if (d > 0.75) chase(e, (L.bat > 0 ? 2.3 : 3.2) * dt); else if (e.cd <= 0) { e.cd = 1.1; e.atk = 0.6; hurt(16, e.x, e.y); }
 }
 
-/* ---------- il Braccatore: appare, spaventa, poi caccia ---------- */
-function glimpse(c) {   // attraversa di corsa il fascio, in lontananza
-  for (let k = 0; k < 20; k++) {
-    const d = 3.5 + rnd() * 5, x = player.x + player.dirX * d, y = player.y + player.dirY * d;
-    if (!free(x, y) || !los(player.x, player.y, x, y)) continue;
-    const reach = (s) => { let l = 0; while (l < 4 && free(x - player.dirY * s * (l + 0.5), y + player.dirX * s * (l + 0.5))) l += 0.5; return l; };
-    const a = reach(1), b = reach(-1); if (a + b < 1) continue;
-    Object.assign(c, { st: 'run', x: x - player.dirY * a, y: y + player.dirX * a, tx: x + player.dirY * b, ty: y - player.dirX * b, t: 0 });
-    sfxAt('l5_skitter', x, y, 16, 0.9); return true;
+/* ---------- il mostro: sempre presente nella mappa, cammina solo nei corridoi ---------- */
+function walk(c, field, speed, dt) {   // da centro cella a centro cella: non puo attraversare i muri
+  let left = speed * dt;
+  while (left > 0) {
+    if (!c.n) { let best = field[cell(c.x, c.y)]; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const v = field[cell(c.x + a, c.y + b)]; if (v < best && free(c.x + a, c.y + b)) { best = v; c.n = { x: (c.x | 0) + a + 0.5, y: (c.y | 0) + b + 0.5 }; } } if (!c.n) return false; }
+    const dx = c.n.x - c.x, dy = c.n.y - c.y, d = Math.hypot(dx, dy); if (d > 0.01) c.face = Math.atan2(dx, dy);
+    if (d <= left) { c.x = c.n.x; c.y = c.n.y; c.n = null; left -= d; } else { c.x += dx / d * left; c.y += dy / d * left; left = 0; }
   }
-  return false;
+  return true;
 }
-function scare(c) { Object.assign(c, { st: 'scare', t: 0, hit: false, move: 'scare' }); sfx('l5_sting', 1); sfx('l5_screech', 1); L.shake = 0.7; L.red = 0.5; }
+function goal(c, lo, hi, ahead) {
+  for (let k = 0; k < 300; k++) {
+    const x = 1.5 + ((rnd() * (N - 2)) | 0), y = 1.5 + ((rnd() * (N - 2)) | 0), f = L.flow[cell(x, y)];
+    if (!free(x, y) || f < lo || f > hi) continue;
+    if (ahead && k < 220) { const dx = x - player.x, dy = y - player.y; if ((dx * player.dirX + dy * player.dirY) / (Math.hypot(dx, dy) || 1) < 0.75 || !los(player.x, player.y, x, y)) continue; }
+    c.field.fill(9999); bfs(blk, cell(x, y), c.field); return;
+  }
+}
+const turn = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 function stalker(dt) {
-  const c = L.c, px = player.x, py = player.y; c.cd -= dt; c.flinch = Math.max(0, (c.flinch || 0) - dt);
-  if (keys > c.keys) { c.keys = keys; if (keys >= 3) { c.st = 'hide'; c.t = 1.5; say('È A CACCIA. CORRI!'); } else c.pend = 1.8; }
-  if (c.pend > 0 && (c.pend -= dt) <= 0) scare(c);
-  const d = Math.hypot(c.x - px, c.y - py), ox = c.x, oy = c.y;
-  if (c.st !== 'hide') for (let i = projectiles.length - 1; i >= 0; i--) { const p = projectiles[i]; if (Math.hypot(p.x - c.x, p.y - c.y) < 0.55) { c.hp -= p.dmg; c.flinch = 0.2; projectiles.splice(i, 1); if (c.hp <= 0) { sfxAt('l5_screech', c.x, c.y, 18, 1); c.hp = 320; c.st = 'flee'; c.t = 0; c.back = 8; } } }
-  if (c.st === 'hide') {
-    if ((c.t -= dt) > 0) return;
-    if (c.keys >= 3) {   // riappare alle spalle
-      for (let k = 0; k < 30; k++) { const a = rnd() * TAU, r = 4 + rnd() * 4, x = px + Math.cos(a) * r, y = py + Math.sin(a) * r; if (free(x, y) && (x - px) * player.dirX + (y - py) * player.dirY < 0) { Object.assign(c, { st: 'hunt', x, y, cd: 0.8 }); sfxAt('l5_screech', x, y, 20, 0.9); break; } }
-    } else if (!glimpse(c)) c.t = 0.7;
-    return;
-  }
-  if (c.st === 'run') { move(c, c.tx, c.ty, 6.5 * dt); if ((c.t += dt) > 1.6 || Math.hypot(c.tx - c.x, c.ty - c.y) < 0.2) { c.st = 'hide'; c.t = 8 + rnd() * 8; } }
-  else if (c.st === 'scare') {
-    let r = 1.05; while (r > 0.4 && !free(px + player.dirX * r, py + player.dirY * r)) r -= 0.1;
-    r -= 0.35 * Math.max(0, Math.sin(Math.PI * clamp01((c.t - 0.4) / 0.5))); c.x = px + player.dirX * r; c.y = py + player.dirY * r; c.t += dt;
-    if (!c.hit && c.t > 0.6) { c.hit = true; hurt(15, c.x, c.y); L.shake = 0.5; }
-    if (c.t > 1.5) { c.st = 'flee'; c.t = 0; c.back = 10; }
-    c.yaw = Math.atan2(px - c.x, py - c.y); return;
-  } else if (c.st === 'flee') { move(c, c.x * 2 - px, c.y * 2 - py, 7 * dt); if ((c.t += dt) > 1.1) { c.st = 'hide'; c.t = c.back || 6; } }
-  else {   // caccia continua: artigliate, balzo, urlo
-    if (c.move) {
-      c.t += dt; const dur = c.move === 'pounce' ? 0.9 : 0.7;
-      if (c.move === 'pounce' && c.t > 0.25 && c.t < 0.7 && d > 0.8) move(c, px, py, 6 * dt);
-      if (!c.hit && c.t > dur * 0.6) { c.hit = true; if (d < 1.4) { hurt(c.move === 'pounce' ? 24 : 14, c.x, c.y); L.shake = 0.35; L.red = 0.3; } }
-      if (c.t > dur) { c.move = null; c.cd = 0.5 + rnd() * 0.5; }
-    } else {
-      chase(c, 3 * dt); const see = los(c.x, c.y, px, py);
-      if (c.cd <= 0 && see && d < 3.2) { c.move = d > 1.5 ? 'pounce' : rnd() < 0.5 ? 'slashL' : 'slashR'; c.t = 0; c.hit = false; sfxAt('l5_screech', c.x, c.y, 16, 0.7); }
-      if ((c.step -= dt) <= 0) { c.step = 0.8; sfxAt('l5_skitter', c.x, c.y, 14, 0.7); }
+  const c = L.c, px = player.x, py = player.y, d = Math.hypot(c.x - px, c.y - py), see = los(c.x, c.y, px, py), ox = c.x, oy = c.y;
+  c.cd -= dt; c.flinch = Math.max(0, (c.flinch || 0) - dt);
+  if (keys > c.keys) { c.keys = keys; c.move = null; c.wait = 0; c.st = keys >= 3 ? 'hunt' : 'rush'; sfxAt('l5_screech', c.x, c.y, 40, 1); if (keys >= 3) say('È A CACCIA. CORRI!'); }
+  for (let i = projectiles.length - 1; i >= 0; i--) { const p = projectiles[i]; if (Math.hypot(p.x - c.x, p.y - c.y) < 0.45) { c.hp -= p.dmg; c.flinch = 0.25; projectiles.splice(i, 1); if (c.hp <= 0) { c.hp = 320; c.st = 'flee'; c.t = 0; c.move = null; goal(c, 16, 99); sfxAt('l5_screech', c.x, c.y, 20, 1); } } }
+  if (c.st === 'roam') {
+    if (c.wait > 0) { c.wait -= dt; c.face = Math.atan2(px - c.x, py - c.y); }
+    else {
+      if (d < 3 && c.run !== 2) { c.run = 2; goal(c, 12, 30); }
+      if (!walk(c, c.field, c.run ? 4.2 : 1.3, dt)) { goal(c, 4, 16, rnd() < 0.65); c.run = rnd() < 0.65 ? 1 : 0; if (d > 4 && d < 10 && see && rnd() < 0.4) c.wait = 1.5 + rnd() * 1.5; }
     }
+  } else if (c.st === 'rush') {
+    walk(c, L.flow, 6, dt);
+    if (d < 1.8 && see) { Object.assign(c, { st: 'scare', t: 0, hit: false, n: null }); sfx('l5_sting', 1); sfx('l5_screech', 1); L.shake = 0.8; L.red = 0.4; }
+  } else if (c.st === 'scare') {
+    c.t += dt; const a = Math.atan2(player.dirY, player.dirX), na = a + turn(a, Math.atan2(c.y - py, c.x - px)) * Math.min(1, dt * 14);   // lo sguardo scatta verso di lui
+    player.dirX = Math.cos(na); player.dirY = Math.sin(na); player.planeX = -player.dirY * 0.9; player.planeY = player.dirX * 0.9;
+    if (d > 0.9 && c.t > 0.3) move(c, px, py, 4 * dt);
+    if (!c.hit && c.t > 0.65) { c.hit = true; hurt(15, c.x, c.y); L.shake = 0.5; }
+    if (c.t > 1.7) { c.st = 'flee'; c.t = 0; goal(c, 18, 99); }
+  } else if (c.st === 'flee') { if (!walk(c, c.field, 6, dt) || (c.t += dt) > 3) { c.st = 'roam'; c.run = 1; goal(c, 6, 18); } }
+  else if (c.move) {   // caccia: artigliate e affondi
+    c.t += dt; if (c.move === 'lunge' && c.t > 0.3 && c.t < 0.65 && d > 0.8) move(c, px, py, 4.5 * dt);
+    if (!c.hit && c.t > 0.5) { c.hit = true; if (d < 1.45 && see) { hurt(c.move === 'lunge' ? 22 : 13, c.x, c.y); L.shake = 0.35; L.red = 0.3; } }
+    if (c.t > 0.85) { c.move = null; c.cd = 0.4 + rnd() * 0.5; }
+  } else {
+    if (c.cd <= 0 && see && d < 1.7) { c.move = d > 1.2 ? 'lunge' : rnd() < 0.5 ? 'slashL' : 'slashR'; c.t = 0; c.hit = false; c.n = null; sfxAt('l5_screech', c.x, c.y, 16, 0.7); }
+    else if (d > 0.95) walk(c, L.flow, d > 3.5 ? 4.3 : 2.7, dt);
   }
-  const mv = Math.hypot(c.x - ox, c.y - oy); c.ph += mv * 7;
-  if (c.st === 'hunt' && c.move) c.yaw = Math.atan2(px - c.x, py - c.y); else if (mv > 0.002) c.yaw = Math.atan2(c.x - ox, c.y - oy);
+  const mv = Math.hypot(c.x - ox, c.y - oy); c.spd += (mv / dt - c.spd) * Math.min(1, dt * 8); c.ph += mv * (c.spd > 3.2 ? 4.5 : 7);
+  const want = c.st === 'scare' || c.move || (c.st === 'hunt' && d < 1.2) ? Math.atan2(px - c.x, py - c.y) : c.face; c.yaw += turn(c.yaw, want) * Math.min(1, dt * 10);
+  if (mv > 0 && (c.step -= dt) <= 0) { c.step = c.spd > 3.2 ? 0.6 : 1.2; sfxAt('l5_skitter', c.x, c.y, 14, 0.7); }
 }
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 function tick(dt) {
@@ -156,7 +160,14 @@ function tick(dt) {
 /* ---------- modelli ---------- */
 let M = null;
 const G = {}, geo = (k, f) => G[k] || (G[k] = f());
-const cyl = (a, b, h) => geo('c' + [a, b, h], () => new THREE.CylinderGeometry(a, b, h, 14)), ball = (r) => geo('s' + r, () => new THREE.SphereGeometry(r, 24, 18)), box = (x, y, z) => geo('b' + [x, y, z], () => new THREE.BoxGeometry(x, y, z)), cone = (r, h) => geo('k' + [r, h], () => new THREE.ConeGeometry(r, h, 10));
+const dent = (g, k) => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), f = 1 + k * Math.sin(x * 91 + y * 53 + 1) * Math.sin(y * 77 + z * 61 + 2) * Math.sin(z * 83 + x * 47 + 3); p.setXYZ(i, x * f, y * f, z * f); } g.computeVertexNormals(); return g; };
+const cyl = (a, b, h) => geo('c' + [a, b, h], () => dent(new THREE.CylinderGeometry(a, b, h, 42, 5), 0.14)), ball = (r) => geo('s' + r, () => dent(new THREE.SphereGeometry(r, 42, 31), 0.13)), box = (x, y, z) => geo('b' + [x, y, z], () => dent(new THREE.BoxGeometry(x, y, z, 4, 4, 4), 0.07)), cone = (r, h) => geo('k' + [r, h], () => new THREE.ConeGeometry(r, h, 30, 3));
+function wreck(g) {   // danni diversi per ogni androide: lamiere piegate, cavi penzolanti, a volte un avambraccio strappato
+  const u = g.userData; u.tilt = rnd() * 1.1 - 0.55; u.limp = rnd() < 0.6 ? (rnd() < 0.5 ? 0 : 1) : -1;
+  for (let i = 0; i < 7; i++) { const to = [u.torso, u.leg[0], u.leg[1], u.arm[0], u.arm[1]][i % 5], q = part(to, box(0.05 + rnd() * 0.04, 0.07 + rnd() * 0.05, 0.006), M.rust, rnd() * 0.12 - 0.06, to === u.torso ? 0.08 + rnd() * 0.2 : -rnd() * 0.18, rnd() < 0.5 ? 0.06 : -0.06); q.rotation.set(rnd() - 0.5, rnd() * 3, rnd() * 1.6 - 0.8); }
+  for (let i = 0; i < 5; i++) { const x = rnd() * 0.2 - 0.1, z = rnd() * 0.1 - 0.02; cable(u.torso, [[x * 0.4, 0.3, 0], [x, 0.14, z + 0.07], [x * 1.4, -0.06 - rnd() * 0.14, z]], 0.004 + rnd() * 0.004); }
+  if (rnd() < 0.4) { const i = rnd() < 0.5 ? 0 : 1, f = u.fore[i]; f.visible = false; for (let k = 0; k < 4; k++) cable(u.arm[i], [[0, -0.23, 0], [rnd() * 0.06 - 0.03, -0.3, rnd() * 0.06], [rnd() * 0.1 - 0.05, -0.36 - rnd() * 0.08, rnd() * 0.04]], 0.004); }
+}
 const joint = (p, x, y, z) => { const j = new THREE.Group(); j.position.set(x || 0, y || 0, z || 0); p.add(j); return j; };
 const seg = (p, len, r, m) => { part(p, ball(r * 1.4), M.chrome, 0, 0, 0); part(p, cyl(r, r * 0.6, len), m, 0, -len / 2, 0); part(p, cyl(r * 0.25, r * 0.25, len * 0.8), M.chrome, r * 1.15, -len / 2, -r * 0.7); return joint(p, 0, -len, 0); };
 const cable = (p, pts, r) => part(p, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((v) => new THREE.Vector3(...v))), 16, r, 6), M.cable, 0, 0, 0);
@@ -190,21 +201,40 @@ function robot() {   // androide scorticato: maschera di porcellana crepata, cos
     u.arm.push(a); u.fore.push(f);
     const t = joint(u.hips, s * 0.07); const k = seg(t, 0.24, 0.028, M.rust); const ft = seg(k, 0.24, 0.022, M.chrome); part(ft, box(0.055, 0.025, 0.13), M.rust, 0, 0, 0.035); u.leg.push(t); u.shin.push(k);
   }
+  wreck(g);
   dark(g); L.scene.add(g); return g;
 }
-function creature() {   // il Braccatore: quattro zampe a trampolo, torso scarno, fauci nel petto, grappolo di occhi
-  const g = new THREE.Group(), u = g.userData; u.body = joint(g, 0, 0.5);
-  part(u.body, ball(0.14), M.flesh, 0, 0, -0.08).scale.set(1, 0.8, 1.5);
-  u.torso = joint(u.body, 0, 0.04, 0.08); part(u.torso, cyl(0.12, 0.06, 0.34), M.flesh, 0, 0.17, 0); part(u.torso, box(0.07, 0.24, 0.02), M.red, 0, 0.18, 0.09);
-  u.maw = [-1, 1].map((s) => { const j = joint(u.torso, s * 0.085, 0.18, 0.085); part(j, box(0.085, 0.27, 0.035), M.flesh, -s * 0.042, 0, 0.012); for (let i = 0; i < 9; i++) part(j, cone(0.008, 0.055), M.tooth, -s * 0.085, -0.12 + i * 0.03, 0.01).rotation.z = s * Math.PI / 2; return j; });
-  for (let i = 0; i < 14; i++) { const q = part(u.torso, cone(0.012, 0.11 + (i % 3) * 0.05), M.tooth, (i % 2 ? 1 : -1) * 0.05, 0.05 + i * 0.024, -0.11); q.rotation.set(-1.2, 0, (i % 2 ? -1 : 1) * 0.5); }
-  u.head = joint(u.torso, 0, 0.37, 0.04); part(u.head, ball(0.085), M.flesh, 0, 0.04, 0).scale.set(1.15, 0.9, 1);
-  [[-0.05, 0.06, 0.02], [0.02, 0.09, 0.016], [0.05, 0.05, 0.024], [-0.015, 0.045, 0.012], [0.07, 0.085, 0.01], [-0.07, 0.025, 0.011], [0.005, 0.02, 0.009]].forEach(([x, y, r]) => part(u.head, ball(r), M.eye, x, y, 0.082 - Math.abs(x) * 0.3));
-  u.jaw = [-1, 1].map((s) => { const j = joint(u.head, s * 0.05, -0.01, 0.05); part(j, cone(0.02, 0.16), M.tooth, -s * 0.015, -0.06, 0.03).rotation.set(Math.PI - 0.5, 0, s * -0.35); return j; });
-  u.arm = []; u.fore = [];
-  for (const s of [-1, 1]) { const a = joint(u.torso, s * 0.14, 0.28); const f = seg(a, 0.3, 0.025, M.flesh); const h = seg(f, 0.3, 0.02, M.flesh); for (let k = -1; k <= 1; k++) { const b = joint(h, k * 0.02); b.rotation.set(-0.5, 0, k * 0.3); part(b, cone(0.014, 0.24), M.tooth, 0, -0.12, 0).rotation.x = Math.PI; } u.arm.push(a); u.fore.push(f); }
-  u.leg = [[1, 1], [-1, 1], [1, -1], [-1, -1]].map(([sx, sz]) => { const hip = joint(u.body, sx * 0.09, 0, sz * 0.12), yaw = Math.atan2(-sz * 0.8, sx); hip.rotation.y = yaw; const th = joint(hip); th.rotation.z = 2.1; const kn = seg(th, 0.34, 0.028, M.flesh); kn.rotation.z = -2; const ft = seg(kn, 0.68, 0.022, M.flesh); part(ft, cone(0.022, 0.12), M.tooth, 0, -0.01, 0).rotation.x = Math.PI; return { hip, th, kn, yaw }; });
-  g.scale.setScalar(1.12); dark(g); L.scene.add(g); return g;
+function creature() {   // scheletrico e nero: testa liscia senza occhi, bocca spalancata, braccia fino a terra, dita lunghissime
+  const g = new THREE.Group(), u = g.userData;
+  const skin = mat('#2b2724', (gx, n) => { blotch(['rgba(0,0,0,.55)', 'rgba(95,80,66,.3)', 'rgba(60,20,20,.25)'], 160)(gx, n); veins('rgba(8,5,5,.85)', 110)(gx, n); }, 0.34, 0.12);
+  const lathe = (pts, sg) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), sg || 36);
+  const sculpt = (gm, fn) => { const p = gm.attributes.position; for (let i = 0; i < p.count; i++) { const v = fn(p.getX(i), p.getY(i), p.getZ(i)); p.setXYZ(i, v[0], v[1], v[2]); } gm.computeVertexNormals(); return gm; };
+  const limb = (p, len, a, b, c) => { part(p, lathe([[0.001, -len - c * 0.5], [c * 1.25, -len * 0.96], [c * 0.8, -len * 0.82], [b * 0.75, -len * 0.62], [b, -len * 0.3], [a * 0.8, -len * 0.1], [a, -len * 0.02], [0.001, a * 0.5]]), skin, 0, 0, 0); return joint(p, 0, -len, 0); };
+  const knob = (p, r, x, y, z) => part(p, ball(r), skin, x, y, z);
+  u.hips = joint(g, 0, 0.54); knob(u.hips, 0.052, 0, 0, 0).scale.set(1.3, 0.9, 0.8);
+  u.spine = joint(u.hips); u.chest = joint(u.spine, 0, 0.17);
+  const trunk = (prof, ribs) => { const pts = []; for (let i = 0; i < prof.length - 1; i++) for (let k = 0; k < 8; k++) pts.push([prof[i][0] + (prof[i + 1][0] - prof[i][0]) * k / 8, prof[i][1] + (prof[i + 1][1] - prof[i][1]) * k / 8]); pts.push(prof[prof.length - 1]);
+    return sculpt(lathe(pts, 96), (x, y, z) => { const r = Math.hypot(x, z) || 1; let f = 1; if (ribs) f += 0.13 * Math.pow(Math.max(0, Math.sin((y + Math.abs(x) * 0.35) * 170)), 3) - (z > 0 && Math.abs(x) < 0.012 ? 0.12 : 0); const spine = z < 0 && Math.abs(x) < 0.02 ? 0.016 * Math.max(0, Math.sin(y * 150)) : 0; return [x * f, y, z * f * 0.62 - spine]; }); };
+  part(u.spine, trunk([[0.05, -0.01], [0.036, 0.06], [0.03, 0.11], [0.055, 0.18]], false), skin, 0, 0, 0);
+  part(u.chest, trunk([[0.052, -0.01], [0.09, 0.05], [0.108, 0.1], [0.11, 0.135], [0.06, 0.165], [0.001, 0.18]], true), skin, 0, 0, 0);
+  u.neck = joint(u.chest, 0, 0.15, 0.015); limb(joint(u.neck, 0, 0.08), 0.08, 0.025, 0.022, 0.028);
+  u.head = joint(u.neck, 0, 0.075, 0.01);
+  part(u.head, sculpt(new THREE.SphereGeometry(0.066, 72, 56), (x, y, z) => { const jaw = y < -0.01 ? 1 + (y + 0.01) * 4 : 1, sock = z > 0 ? 0.011 * Math.max(0, 1 - ((Math.abs(x) - 0.026) ** 2 + (y - 0.018) ** 2) / 0.0004) : 0, mouth = z > 0 ? 0.03 * Math.max(0, 1 - (x / 0.03) ** 2 - ((y + 0.028) / 0.045) ** 2) : 0; return [x * jaw * 0.94, y * (y < 0 ? 1.55 : 1.25), z * jaw - sock - mouth]; }), skin, 0, 0.035, 0);
+  u.mouth = joint(u.head, 0, -0.008, 0.047); part(u.mouth, ball(0.027), M.black, 0, 0, -0.004).scale.set(0.95, 1.75, 0.45);
+  part(u.mouth, geo('lip', () => new THREE.TorusGeometry(0.027, 0.006, 16, 56)), skin, 0, 0, 0.006).scale.set(0.98, 1.75, 1);
+  for (let i = -3; i <= 3; i++) { part(u.mouth, cone(0.0028, 0.014), M.tooth, i * 0.0065, 0.038 - i * i * 0.0012, 0.008).rotation.x = Math.PI; part(u.mouth, cone(0.0025, 0.012), M.tooth, i * 0.0065, -0.039 + i * i * 0.0012, 0.008); }
+  u.arm = []; u.fore = []; u.hand = []; u.leg = []; u.shin = []; u.foot = [];
+  for (const s of [-1, 1]) {
+    const a = joint(u.chest, s * 0.115, 0.125); knob(a, 0.04, 0, 0, 0); cable(u.chest, [[s * 0.01, 0.13, 0.055], [s * 0.06, 0.15, 0.05], [s * 0.115, 0.135, 0.02]], 0.008).material = skin;
+    const f = limb(a, 0.36, 0.028, 0.022, 0.016); knob(f, 0.02, 0, 0, 0); const h = limb(f, 0.38, 0.018, 0.02, 0.012);
+    part(h, ball(0.026), skin, 0, -0.035, 0).scale.set(1.15, 1.7, 0.55);
+    for (let k = -2; k <= 2; k++) { const f1 = joint(h, k * 0.014, -0.05, 0); f1.rotation.set(-0.25, 0, k * 0.24); const f2 = limb(f1, 0.085, 0.009, 0.007, 0.0065); f2.rotation.x = -0.5; const f3 = limb(f2, 0.075, 0.0065, 0.005, 0.0045); f3.rotation.x = -0.45; part(f3, cone(0.0045, 0.045), M.black, 0, -0.022, 0).rotation.x = Math.PI; }
+    u.arm.push(a); u.fore.push(f); u.hand.push(h);
+    const t = joint(u.hips, s * 0.055, -0.01); const k = limb(t, 0.27, 0.036, 0.029, 0.02); knob(k, 0.026, 0, 0, 0.006); const ft = limb(k, 0.27, 0.022, 0.024, 0.012);
+    part(ft, ball(0.022), skin, 0, -0.008, 0.035).scale.set(1, 0.55, 2.3); for (let j = -2; j <= 2; j++) part(ft, cone(0.006, 0.05), skin, j * 0.009, -0.012, 0.095).rotation.x = Math.PI / 2;
+    u.leg.push(t); u.shin.push(k); u.foot.push(ft);
+  }
+  g.scale.setScalar(1.04); dark(g); L.scene.add(g); return g;
 }
 function chest(q) {   // contenitore stagno della stazione
   const g = new THREE.Group(), big = q.type === 'chest', w = big ? 0.56 : 0.42, h = big ? 0.24 : 0.3, d = 0.34, inner = joint(g);
@@ -225,25 +255,34 @@ function animRobot(m, e, dt) {
   m.rotation.y = Math.atan2(player.x - e.x, player.y - e.y);
   const k = 1 - Math.exp(-dt * 14), s = Math.sin(e.ph), a = e.atk > 0 ? 1 - e.atk / 0.6 : -1;
   u.hips.position.y = 0.5 + Math.abs(Math.cos(e.ph)) * 0.025;
-  ease(u.torso, k, 0.32 + 0.06 * s, s * 0.18, s * 0.06); ease(u.head, k, -0.2 + (rnd() < 0.03 ? rnd() - 0.5 : 0), -s * 0.2, rnd() < 0.04 ? rnd() * 1.4 - 0.7 : u.head.rotation.z * 0.9); ease(u.jaw, k, a >= 0 ? 1 : 0.15 + 0.15 * s);
-  for (let i = 0; i < 2; i++) { const q = i ? -s : s, c = (i ? -1 : 1) * Math.cos(e.ph); ease(u.leg[i], k, q * 0.75 - 0.15); ease(u.shin[i], k, Math.max(0, -c) * 1.3 + 0.15); ease(u.arm[i], k, a >= 0 ? (a < 0.4 ? -2.8 : -0.5) : -1.15 - q * 0.45, 0, (i ? 1 : -1) * (a >= 0 && a < 0.4 ? 0.9 : 0.15)); ease(u.fore[i], k, a >= 0 ? -0.3 : -0.55 + q * 0.3); }
+  ease(u.torso, k, 0.32 + 0.06 * s, s * 0.18, s * 0.2); ease(u.head, k, -0.2 + (rnd() < 0.03 ? rnd() - 0.5 : 0), -s * 0.2, rnd() < 0.05 ? u.tilt * 3 : u.tilt); ease(u.jaw, k, a >= 0 ? 1 : 0.15 + 0.15 * s);
+  for (let i = 0; i < 2; i++) { const q = i ? -s : s, c = (i ? -1 : 1) * Math.cos(e.ph); ease(u.leg[i], k, q * (i === u.limp ? 0.2 : 0.75) - 0.15, 0, i === u.limp ? (i ? 0.22 : -0.22) : 0); ease(u.shin[i], k, Math.max(0, -c) * 1.3 + 0.15); ease(u.arm[i], k, a >= 0 ? (a < 0.4 ? -2.8 : -0.5) : -1.15 - q * 0.45, 0, (i ? 1 : -1) * (a >= 0 && a < 0.4 ? 0.9 : 0.15)); ease(u.fore[i], k, a >= 0 ? -0.3 : -0.55 + q * 0.3); }
 }
 function animCreature(m, c, dt) {
-  const u = m.userData, k = 1 - Math.exp(-dt * 18), mv = c.move, p = clamp01(c.t / (mv === 'pounce' ? 0.9 : 0.7)), scr = c.st === 'scare', run = c.st === 'run' || c.st === 'flee';
-  m.visible = c.st !== 'hide'; m.position.set(c.x, mv === 'pounce' ? Math.sin(Math.PI * clamp01((p - 0.25) / 0.6)) * 0.3 : 0, c.y); m.rotation.y = c.yaw;
-  u.body.position.y += ((scr ? 0.2 + 0.08 * Math.sin(Math.PI * clamp01(c.t / 0.5)) : run ? 0.38 : mv === 'pounce' && p < 0.28 ? 0.3 : 0.48) - u.body.position.y) * k;
-  const rear = scr ? (c.t < 0.45 ? -0.35 : 0.35) : run ? 0.9 : mv ? (p < 0.45 ? -0.3 : 0.6) : 0.35, sh = scr || c.flinch ? (rnd() - 0.5) * 0.25 : 0;
-  ease(u.torso, k, rear + sh, mv === 'slashL' ? 0.6 - p * 1.2 : mv === 'slashR' ? p * 1.2 - 0.6 : 0);
-  ease(u.head, k, -rear * 0.8 + sh * 2, sh, scr ? 0.35 * Math.sin(c.t * 23) : 0.2 * Math.sin(L.t * 3));
-  const open = scr || mv ? 1 : 0.08 + 0.06 * Math.sin(L.t * 5);
-  u.maw.forEach((j, i) => ease(j, k, 0, (i ? 1 : -1) * open * 1.3)); u.jaw.forEach((j, i) => ease(j, k, 0, 0, (i ? 1 : -1) * open * 0.7));
+  const u = m.userData, k = 1 - Math.exp(-dt * 16), s = Math.sin(c.ph), co = Math.cos(c.ph), gal = c.spd > 3.2, moving = c.spd > 0.15, sc = c.st === 'scare', atk = c.move, T = L.t;
+  m.position.set(c.x, 0, c.y); m.rotation.y = c.yaw;
+  let hip = 0.54, sp = 0.3, ch = 0.12, nk = -0.3, tw = 0, hz = 0.22 * Math.sin(T * 1.3), mouth = 1 + 0.12 * Math.sin(T * 2.6);
+  const A = [], F = [], Z = [], H = [], K = [];
   for (let i = 0; i < 2; i++) {
-    const s = i ? 1 : -1, hitting = scr || mv === 'pounce' || mv === (i ? 'slashR' : 'slashL'), up = scr ? c.t < 0.45 : p < 0.45;
-    ease(u.arm[i], k, hitting ? (up ? -2.7 : -0.7) : run ? 0.8 : -0.5 + 0.25 * Math.sin(c.ph + i * 3), 0, s * (hitting ? (up ? 1.2 : 0.1) : 0.35)); ease(u.fore[i], k, hitting ? (up ? -1.2 : -0.1) : -0.9);
+    const q = i ? -s : s, cq = i ? -co : co, side = i ? 1 : -1;
+    if (gal) { A[i] = -1.45 + q * 0.75; F[i] = -0.25 - Math.max(0, cq) * 0.9; Z[i] = side * 0.12; H[i] = -0.9 - q * 0.65; K[i] = 1.25 + Math.max(0, cq) * 0.5; }
+    else { A[i] = -0.4 - (moving ? q * 0.45 : 0.02 * Math.sin(T * 2 + i * 2)); F[i] = -0.15 - (moving ? Math.max(0, cq) * 0.55 : 0); Z[i] = side * 0.16; H[i] = -0.28 + (moving ? q * 0.5 : 0); K[i] = 0.5 + (moving ? Math.max(0, -cq) * 0.85 : 0); }
+    if (sc || atk) {
+      const mine = sc || atk === 'lunge' || atk === (i ? 'slashR' : 'slashL'), up = c.t < (sc ? 0.4 : 0.42);
+      if (mine) { A[i] = up ? (sc ? -0.9 : -2.7) : -1.95; F[i] = up ? -1.1 : -0.25; Z[i] = side * (up ? 1.35 : atk && atk !== 'lunge' ? -0.35 : 0.42); }
+      H[i] = -0.75 + i * 0.3; K[i] = 1.2;
+    }
   }
-  u.leg.forEach((l, i) => { const a = c.ph + (i === 0 || i === 3 ? 0 : Math.PI); ease(l.hip, k, 0, l.yaw + Math.sin(a) * 0.45 * (i % 2 ? -1 : 1)); ease(l.th, k, 0, 0, 2.1 + Math.max(0, Math.cos(a)) * 0.45); ease(l.kn, k, 0, 0, -2 - Math.max(0, Math.cos(a)) * 0.2); });
+  if (gal) { hip = 0.4 + Math.abs(co) * 0.05; sp = 0.8; ch = 0.55; nk = -1.15; mouth = 1.35; }
+  if (sc) { const up = c.t < 0.4; hip = up ? 0.55 : 0.31; sp = up ? -0.15 : 0.6; ch = up ? -0.1 : 0.35; nk = up ? 0.2 : -0.95; mouth = up ? 1.2 : 2.1; hz = up ? 0.7 : (rnd() - 0.5) * 0.5; }
+  else if (atk) { hip = atk === 'lunge' ? 0.38 : 0.47; sp = c.t < 0.42 ? 0 : 0.7; ch = 0.25; nk = -0.6; mouth = 1.9; tw = atk === 'slashL' ? 0.7 - c.t * 1.7 : atk === 'slashR' ? c.t * 1.7 - 0.7 : 0; }
+  else if (c.wait > 0) { sp = 0.12; nk = -0.15; hz = 0.75 * Math.min(1, Math.sin(T * 0.9) * 3); mouth = 1.25 + 0.4 * Math.sin(T * 1.7); }
+  if (c.flinch > 0 || rnd() < 0.025) { tw += (rnd() - 0.5) * 0.7; hz += (rnd() - 0.5) * 1.2; }
+  u.hips.position.y += (hip - u.hips.position.y) * k;
+  ease(u.spine, k, sp, tw * 0.5, moving && !gal ? s * 0.07 : 0); ease(u.chest, k, ch, tw * 0.6); ease(u.neck, k, nk); ease(u.head, k, 0.05, 0, hz);
+  u.mouth.scale.y += (mouth - u.mouth.scale.y) * k; u.mouth.scale.x += (1 + (mouth - 1) * 0.3 - u.mouth.scale.x) * k;
+  for (let i = 0; i < 2; i++) { ease(u.arm[i], k, A[i], 0, Z[i]); ease(u.fore[i], k, F[i]); ease(u.hand[i], k, sc || atk ? -0.4 : -0.1); ease(u.leg[i], k, H[i], 0, (i ? 1 : -1) * 0.07); ease(u.shin[i], k, K[i]); ease(u.foot[i], k, -(H[i] + K[i])); }
 }
-
 /* ---------- scena ---------- */
 function build() {
   const S = L.scene = new THREE.Scene(); S.background = new THREE.Color(0); materials();
@@ -258,7 +297,7 @@ function build() {
     walls.push([x + 0.5, y + 0.5]); if ((x * 31 + y * 17) % 7 === 0) pipes.push([x + 0.5 + side[0] * 0.56, y + 0.5 + side[1] * 0.56]);
   }
   const inst = (g, m, list) => { const I = new THREE.InstancedMesh(g, m, list.length), o = new THREE.Object3D(); list.forEach((p, i) => { o.position.set(p[0], 0.575, p[1]); o.updateMatrix(); I.setMatrixAt(i, o.matrix); }); I.frustumCulled = false; S.add(I); };
-  inst(box(1, 1.15, 1), wallM, walls); inst(cyl(0.055, 0.055, 1.15), M.rust, pipes);
+  inst(new THREE.BoxGeometry(1, 1.15, 1), wallM, walls); inst(cyl(0.055, 0.055, 1.15), M.rust, pipes);
   L.spot = new THREE.SpotLight(0xe8f0ff, 2.6, 14, 1.15, 0.3, 1.3); L.spot.castShadow = true; L.spot.shadow.mapSize.set(1024, 1024); L.spot.shadow.camera.near = 0.1; L.spot.shadow.bias = -0.001; S.add(L.spot, L.spot.target);
   L.cam = new THREE.PerspectiveCamera(T3.cam.fov, T3.cam.aspect, 0.05, 40);
   for (const g of L.grids) { g.m = std({ color: 0x333a44, metalness: 0.7, roughness: 0.3 }); g.mesh = joint(S); for (let i = -3; i <= 3; i++) part(g.mesh, box(1.4, 0.015, 0.035), g.m, g.x, 0.01, g.y + i * 0.2, false); }
@@ -302,7 +341,7 @@ render3D = function () {
     if (!T3.on) t3Init(); T3.cv.style.display = ''; draw();
     T3.vmOn = false; if (!T3.vmFailed) { try { t3VMRender(); T3.vmOn = true; } catch (err) { T3.gl.autoClear = true; } }
     ctx.clearRect(0, 0, RENDER_WIDTH, RENDER_HEIGHT); if (L.red > 0) { ctx.fillStyle = 'rgba(120,0,0,' + L.red * 0.7 + ')'; ctx.fillRect(0, 0, RENDER_WIDTH, RENDER_HEIGHT); } renderGun(); renderMinimap();
-    ctx.fillStyle = '#000a'; ctx.fillRect(8, 36, 62, 7); ctx.fillStyle = L.bat < 20 ? '#ff5040' : '#7fd8ff'; ctx.fillRect(9, 37, 0.6 * L.bat, 5);
+    const ly = layoutBegin('info', 100, 34.5); ctx.font = 'bold 9px monospace'; ctx.fillStyle = '#dddddd'; ctx.fillText('TORCIA', 8, 73); ctx.fillStyle = '#000a'; ctx.fillRect(48, 66, 62, 7); ctx.fillStyle = L.bat < 20 ? '#ff5040' : '#7fd8ff'; ctx.fillRect(49, 67, 0.6 * L.bat, 5); layoutEnd(ly);
     return true;
   } catch (err) { console.error('Livello 5:', err); return false; }
 };

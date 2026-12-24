@@ -345,4 +345,5 @@ render3D = function () {
     return true;
   } catch (err) { console.error('Livello 5:', err); return false; }
 };
+window.KIT3 = { tex, panel, std, glow, part, joint, cyl, ball, box, cone, blotch, veins, chest, materials, get M() { return M; } };
 })();

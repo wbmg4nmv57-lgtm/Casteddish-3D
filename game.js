@@ -3115,6 +3115,10 @@ const NEW_ASSETS = [
   ['l2_ghoul_idle', 3], ['l2_ghoul_hurt', 3], ['l2_ghoul_death', 1], ['l2_step_ghoul', 3],
   // livello 3 (palude: streghe)
   ['l3_witch_idle', 3], ['l3_witch_cast', 3], ['l3_witch_zap', 2], ['l3_witch_hurt', 2], ['l3_witch_death', 1], ['l3_summon', 1], ['l3_step_witch', 3],
+  // V3
+  ['n_splash', 2], ['n_sludge', 2], ['n_step_p_marble', 4], ['n_bomb_tick', 1], ['n_bomb_tick2', 1], ['n_wraith_charge', 1], ['n_wraith_beam', 1], ['n_loop_tube', 1], ['n_loop_bulb', 1], ['n_loop_lantern', 1], ['n_loop_moss', 1], ['n_loop_candle', 1], ['n_loop_torch', 1], ['n_loop_brazier', 1], ['n_loop_fire', 1],
+  ['n_throw', 2], ['n_step_boss', 3], ['n_step_skel', 3], ['n_summon', 1], ['n_boss_idle', 2], ['n_boss_hurt', 2], ['n_boss_death', 1], ['n_skel_idle', 2], ['n_skel_hurt', 2], ['n_skel_death', 1],
+  ['l4_wraith_idle', 3], ['l4_wraith_hurt', 2], ['l4_wraith_death', 1],
 ];
 // introduzione (secondi) di un loop: il motore audio ripete soltanto la parte dopo l'introduzione
 const LOOP_INTRO = { n_loop_flamer: 0.45 };
@@ -3968,8 +3972,177 @@ function dspLibNew(SR) {
     return room(d, [[0.02, 0.06, 1500]], 0.12, 0.06, 800, 0.006);
   };
 
+  // ======================================================== V3: RISCRITTURA REALISTICA (sovrascrive le versioni precedenti; la lingua delle streghe resta identica)
+  const blast = (T, g) => { const x = buf(T * 7); for (let i = 0; i < x.length; i++) { const u = i / SR / T; x[i] = (1 - u) * Math.exp(-1.2 * u) * g; } return x; };   // onda d'urto di Friedlander
+  const STONE = [[0.017, 0.4, 3500], [0.033, 0.3, 2600], [0.061, 0.22, 1800], [0.11, 0.14, 1100]];
+  function casing(d, t, f) { let dt = 0.13, g = 0.09; for (let k = 0; k < 4; k++) { ring(d, N(t), [[f, 1, 0.035], [f * 1.53, 0.6, 0.025], [f * 2.31, 0.35, 0.015]], g); t += dt; dt *= 0.6; g *= 0.6; } }   // bossolo d'ottone che rimbalza
+  function gun(o) {
+    const d = buf(o.sec), j = R(0.95, 1.05);
+    add(d, blast(o.T * j, 1.3), 0); add(d, blast(o.T, 0.45), N(0.0045));
+    add(d, burst(0.06, 'hp', 1200, 0.7, 0.004, 0.00005), 0, 1.1);
+    add(d, burst(o.sec, 'lp', (t) => lerp(o.hi, 220, t / (o.dec * 3)), 0.7, o.dec, 0.0002), 0, 1.2);
+    add(d, thump(o.sec, o.f * j, o.f * 0.45, o.dec * 1.3), 0, o.boom);
+    const m = buf(o.sec + 1.2); add(m, room(sat(d, o.drive), STONE, o.tail, o.tail * 0.32, 1100, o.ta), 0);
+    for (const [t, f, g] of o.mech) clang(m, N(t), { f0: f * R(0.96, 1.04), tau: 0.012, g, tick: 0.9, body: 0.5 });
+    return m;
+  }
+  G.n_shot_pistol = () => { const m = gun({ sec: 0.25, T: 0.0009, hi: 5500, dec: 0.018, f: 190, boom: 0.5, drive: 2.6, tail: 0.5, ta: 0.07, mech: [[0.012, 900, 0.16], [0.055, 760, 0.13]] }); casing(m, R(0.4, 0.5), 4300); return m; };
+  G.n_shot_rifle = () => gun({ sec: 0.2, T: 0.0007, hi: 4200, dec: 0.025, f: 150, boom: 0.65, drive: 2.8, tail: 0.35, ta: 0.05, mech: [[0.02, 560, 0.25], [0.05, 470, 0.2]] });
+  G.n_shot_shotgun = () => { const m = gun({ sec: 0.7, T: 0.002, hi: 3500, dec: 0.085, f: 110, boom: 1.1, drive: 3, tail: 1.1, ta: 0.2, mech: [[0.48, 260, 0.5], [0.52, 320, 0.25], [0.68, 250, 0.55]] }); casing(m, 0.85, 1700); return m; };
+  const debris = (d, t0, rate, span, lo, hi, g) => poisson(rate, span, (t) => { const a = R(0.2, 1) * g * Math.exp(-t / (span * 0.45)); crack(d, N(t0 + t), R(lo, hi), R(0.002, 0.009), a); add(d, thump(0.05, lo * 0.4, lo * 0.2, 0.008), N(t0 + t), a * 0.4); });
+  G.n_explosion = () => {
+    const d = buf(4), roar = burst(3.5, 'lp', (t) => lerp(2600, 90, t / 1.5), 0.7, 0.7, 0.003), tu = wander(roar.length, 16, 0.3, 1);
+    for (let i = 0; i < roar.length; i++) roar[i] *= tu[i];
+    add(d, blast(0.012, 1.4), 0); add(d, burst(0.1, 'hp', 900, 0.7, 0.015, 0.0001), 0, 1); add(d, roar, 0, 1);
+    add(d, thump(2.5, 60, 22, 0.7), 0, 1.2); add(d, burst(3.5, 'lp', 90, 0.7, 1.4, 0.05), 0, 0.6); debris(d, 0.25, 40, 2.4, 300, 2600, 0.35);
+    return sat(room(d, STONE, 0.8, 0.6, 500, 0.08), 1.7);
+  };
+  G.n_impact = () => { const d = buf(0.6); add(d, blast(0.0004, 0.9), 0); crack(d, 0, R(2500, 4200), 0.003, 1); add(d, burst(0.15, 'bp', R(800, 1300), 0.7, 0.016, 0.0002), 0, 0.7); add(d, burst(0.4, 'hp', 2800, 0.7, 0.07, 0.005), N(0.008), 0.14); debris(d, 0.03, 35, 0.4, 1500, 4500, 0.2); return room(d, STONE, 0.2, 0.08, 1100, 0.01); };
+  G.n_hit_stone = () => { const d = G.n_impact(); add(d, thump(0.1, 140, 75, 0.015), 0, 0.6); return d; };
+  G.n_hit_metal = () => { const d = buf(0.9); clang(d, 0, { f0: R(270, 460), tau: R(0.06, 0.1), g: 1 }); if (RND() < 0.5) { let ph = 0; const f = R(2600, 3800); for (let i = 0; i < N(0.35); i++) { const t = i / SR; ph += TAU * f * (1 - 0.9 * t) * (1 + 0.02 * Math.sin(TAU * 31 * t)) / SR; d[N(0.01) + i] += Math.sin(ph) * 0.13 * Math.exp(-t / 0.12) * Math.min(1, t / 0.01); } } return room(d, STONE, 0.25, 0.12, 2500, 0.015); };   // con rimbalzo fischiante
+  const glassBit = (d, t, f, g) => ring(d, N(t), [[f, 1, R(0.02, 0.06)], [f * 2.32, 0.6, 0.022], [f * 4.25, 0.3, 0.012]], g, g);
+  const shatter = (d, n, span) => { add(d, blast(0.0005, 1), 0); add(d, burst(0.1, 'hp', 2500, 0.7, 0.012, 0.0001), 0, 0.9); for (let k = 0; k < n; k++) { const t = Math.pow(RND(), 2) * span; glassBit(d, 0.004 + t, R(1300, 5200), R(0.05, 0.3) * Math.exp(-t / (span * 0.5))); } };
+  G.n_hit_glass = () => { const d = buf(0.4); glassBit(d, 0, R(1500, 2100), 0.8); return d; };
+  G.n_break_glass = () => { const d = buf(1.8); shatter(d, 90, 1.3); return room(d, STONE, 0.4, 0.15, 3000, 0.03); };
+  const bubble = (d, t, f, g) => { const tau = 9 / f, n = N(tau * 5); let ph = 0; const o = N(t); for (let i = 0; i < n && o + i < d.length; i++) { const u = i / SR; ph += TAU * f * (1 + 0.12 * u / tau) / SR; d[o + i] += Math.sin(ph) * Math.exp(-u / tau) * Math.min(1, u / 0.0008) * g; } };   // bolla risonante (Minnaert): il suono vero dell'acqua
+  const water = (sec, n, lo, hi, cut, gn) => { const d = buf(sec); add(d, burst(sec, 'lp', cut, 0.7, sec * 0.18, 0.008), 0, gn); for (let k = 0; k < n; k++) { const t = Math.pow(RND(), 1.6) * sec * 0.7; bubble(d, 0.01 + t, R(lo, hi), R(0.04, 0.22) * (1 - t / sec)); } return d; };
+  G.n_glass = () => { const d = buf(1.6); shatter(d, 60, 0.9); add(d, water(0.7, 45, 600, 3000, 3000, 0.45), N(0.02), 1); return room(d, STONE, 0.4, 0.15, 3000, 0.03); };
+  G.n_splash = () => room(water(0.9, 110, 350, 3200, 3500, 0.7), STONE, 0.3, 0.1, 1800, 0.015);
+  G.n_sludge = () => room(water(0.8, 35, 120, 700, 700, 0.8), STONE, 0.2, 0.08, 800, 0.01);
+  G.n_step_p_water = () => room(water(0.45, 40, 500, 3000, 2600, 0.6), STONE, 0.2, 0.08, 1500, 0.01);
+  G.n_step_p_marble = () => { const d = buf(0.4); footfall(d, 0, { hf: 170, hl: 900, ht: 0.009, ha: 0.9, tkF: 2800, tkA: 0.45, fF: 1300, fT: 0.009, fA: 0.2, toeF: 2000, toeA: 0.35, clA: 0.03, grit: 0.2 }); return room(d, STONE, 0.7, 0.3, 1800, 0.035); };
+  const tick = (f) => { const d = buf(0.15); add(d, blast(0.0002, 0.7), 0); ring(d, 0, [[f, 1, 0.008], [f * 1.67, 0.5, 0.005], [f * 0.41, 0.6, 0.012]], 0.6, 0.5); return d; };
+  G.n_bomb_tick = () => tick(2100); G.n_bomb_tick2 = () => tick(3300);
+  // ---- luci: ronzio di rete vero (100 Hz e armoniche + scarica pulsante), palude, fiamme
+  const mains = (buzz, snaps) => { const L = N(2), n = L + N(0.2), x = new Float32Array(n), nz = filt(white(n), 'bp', 3200, 0.8); for (let i = 0; i < n; i++) { const t = i / SR; let y = 0; for (let h = 1; h <= 9; h++) y += Math.sin(TAU * 100 * h * t + h * h) / Math.pow(h, 1.4); x[i] = y * 0.3 + nz[i] * buzz * Math.pow(Math.abs(Math.sin(TAU * 50 * t)), 14); } for (let k = 0; k < snaps; k++) crack(x, N(R(0.1, 1.8)), R(2500, 6000), 0.002, R(0.3, 0.8)); return loopify(x, L); };
+  G.n_loop_tube = () => mains(1.1, 3); G.n_loop_bulb = () => mains(0.5, 6);
+  G.n_loop_lantern = () => G.l1_loop_candle();
+  G.n_loop_candle = G.l1_loop_candle; G.n_loop_torch = G.l1_loop_torch; G.n_loop_brazier = G.l1_loop_brazier; G.n_loop_fire = G.l1_loop_fire;
+  G.n_loop_moss = () => { const L = N(4), x = new Float32Array(L + N(0.3)), bg = lp1(pink(x.length), 500); for (let i = 0; i < x.length; i++) x[i] = bg[i] * 0.25; poisson(7, 4, (t) => bubble(x, t, R(180, 900), R(0.08, 0.35))); for (let c = 0; c < 8; c++) { const t0 = c * 0.5 + 0.05, f = c % 3 ? 4400 : 3900; for (let p = 0; p < 4; p++) ring(x, N(t0 + p * 0.033), [[f, 1, 0.006]], 0.07); } return loopify(x, L); };   // bolle di palude e grilli
+  // ---- versi: stratificazione da sound design (copia abbassata = animale molto piu grande)
+  const pitched = (x, r) => { const y = new Float32Array(Math.floor((x.length - 1) / r)); for (let i = 0; i < y.length; i++) { const p = i * r, j = p | 0; y[i] = x[j] + (x[j + 1] - x[j]) * (p - j); } return y; };
+  const layer = (fn, r, g, rough) => (v) => { const a = rmsNorm(fn(v)), b = rmsNorm(pitched(a, r)), y = new Float32Array(b.length), fl = flutter(b.length, rough, 0.45); add(y, a, 0, 1); for (let i = 0; i < y.length; i++) y[i] += b[i] * g * fl[i]; return sat(norm(y, 1), 1.4); };
+  for (const k of ['l1_demon_idle', 'l1_demon_hurt', 'l1_demon_death', 'l1_summon']) G[k] = layer(G[k], 0.66, 0.8, 28);
+  for (const k of ['l2_ghoul_idle', 'l2_ghoul_hurt', 'l2_ghoul_death']) G[k] = layer(G[k], 0.84, 0.4, 19);
+  // ---- streghe: nuova risata e nuova scarica; le parole magiche sono invariate
+  function laugh(n, f0) { const d = buf(n * 0.19 + 0.5); let t = 0; for (let k = 0; k < n; k++) { const L = R(0.09, 0.14), f = f0 * (1 - 0.06 * k) * R(0.96, 1.05); add(d, breath(0.06, { f: () => 2200, env: (u) => Math.sin(Math.PI * clamp(u / 0.06, 0, 1)) * 0.3 }), N(t), 1); add(d, voice(L, { f0: (u) => f * (1.12 - 0.3 * u / L), jit: 0.05, fry: 0.25, form: () => [850, 1600, 2800, 3600], noise: () => 0.3, drive: 2.3, lp: 5500, env: (u) => Math.min(1, u / 0.012) * clamp((L - u) / 0.05, 0, 1) }), N(t + 0.04), 1 - 0.07 * k); t += L + R(0.05, 0.09); } return d; }
+  const oldIdle = G.l3_witch_idle;
+  G.l3_witch_idle = (v) => ((v | 0) % 3 === 1 ? room(laugh(7, 430), STONE, 0.8, 0.35, 1100, 0.05) : oldIdle(v));
+  G.l3_witch_death = () => {
+    const x = buf(3.6); add(x, rmsNorm(laugh(5, 390)), 0, 0.2);
+    add(x, voice(1.2, { f0: (t) => lerp(520, 180, Math.pow(t / 1.2, 0.8)) * (1 + 0.06 * Math.sin(TAU * 7 * t)), jit: 0.08, fry: 0.45, form: (t) => hum([800, 1250, 2700], [500, 900, 2400], t / 1.2), noise: (t) => 0.3 + 0.3 * t, drive: 2.2, env: (t) => Math.min(1, t / 0.03) * Math.exp(-t / 0.6) * clamp((1.2 - t) / 0.3, 0, 1), bw: [120, 150, 220, 300] }), N(0.8), 0.7);
+    add(x, chant("ul'thar be'zeen", { f0: 160, rate: 1.4, wh: 0.7, deep: 0.2, rasp: 0.6 }), N(1.5), 0.5);
+    return room(x, [[0.05, 0.22, 1800], [0.14, 0.15, 1200], [0.3, 0.1, 800]], 1.3, 0.55, 900, 0.09);
+  };
+  G.l3_witch_zap = (vi) => {
+    const segs = phon(WITCH_WORDS[(vi | 0) % 2], { fs: 1.15, rate: 0.82, breath: 0.12 }), tot = segs.total;
+    const x = speak(segs, { f0: (t, st) => 240 * (1 - 0.15 * t / tot) * (1 + 0.1 * st), rasp: 0.45, breathy: 0.1, tail: 0.5 });
+    const z = buf(0.6); add(z, blast(0.0008, 1.2), 0); add(z, burst(0.5, 'hp', 1800, 0.7, 0.09, 0.0002), 0, 0.8); poisson(220, 0.4, (t) => crack(z, N(t), R(1500, 7000), 0.0012, R(0.2, 1) * Math.exp(-t / 0.12))); add(z, thump(0.4, 110, 40, 0.09), 0, 0.7);   // scarica elettrica: schiocco, crepitio, tuono
+    const out = new Float32Array(Math.max(x.length, z.length + N(tot * 0.55))); add(out, rmsNorm(x), 0, 0.22); add(out, rmsNorm(z), N(tot * 0.55), 0.25);
+    return room(out, [[0.04, 0.22, 2400], [0.1, 0.14, 1500]], 0.6, 0.3, 1200, 0.06);
+  };
+  // ---- livello 4: spettri (voce soffiata e lontana, vento)
+  const ghost = (sec, f, swell) => { const x = buf(sec); for (const [r, g] of [[1, 0.6], [1.015, 0.45], [0.5, 0.35]]) add(x, voice(sec, { f0: (t) => f(t) * r * (1 + 0.02 * Math.sin(TAU * 4.5 * t * r)), jit: 0.025, form: (t) => hum(VU, VO, Math.sin(Math.PI * clamp(t / sec, 0, 1))), noise: () => 0.55, drive: 1.2, env: (t) => Math.pow(clamp(t / (sec * swell), 0, 1), 1.5) * clamp((sec - t) / (sec * 0.35), 0, 1), bw: [90, 110, 170, 240] }), 0, g); add(x, rmsNorm(breath(sec, { f: (t) => lerp(700, 2400, Math.sin(Math.PI * t / sec)), env: (t) => Math.sin(Math.PI * clamp(t / sec, 0, 1)), flutter: 6, flutD: 0.4 })), 0, 0.05); return x; };
+  const hall = (x, s) => room(x, [[0.09, 0.35, 2000], [0.21, 0.25, 1400], [0.37, 0.18, 1000]], s, s * 0.4, 1200, 0.08);
+  G.l4_wraith_idle = (v) => { const s = R(2, 2.6), f = R(190, 250); return hall(ghost(s, (t) => f * (1 + 0.16 * Math.sin(Math.PI * t / s) - ((v | 0) % 3) * 0.08 * t / s), 0.45), 1.6); };
+  G.l4_wraith_hurt = () => hall(ghost(0.9, (t) => (t < 0.15 ? lerp(400, 880, t / 0.15) : lerp(880, 420, (t - 0.15) / 0.75)), 0.08), 1.4);
+  G.l4_wraith_death = () => hall(ghost(3.2, (t) => lerp(820, 90, Math.pow(t / 3.2, 0.55)), 0.06), 2.4);
+  G.n_wraith_charge = () => { const x = ghost(1.2, (t) => lerp(70, 320, (t / 1.2) * (t / 1.2)), 0.9); add(x, rmsNorm(breath(1.2, { f: (t) => lerp(200, 3000, t / 1.2), env: (t) => Math.pow(t / 1.2, 2) })), 0, 0.12); return hall(x, 0.6); };
+  G.n_wraith_beam = () => { const d = buf(1.5), e = (t) => Math.min(1, t / 0.02) * clamp((1.5 - t) / 0.4, 0, 1), a = rmsNorm(filt(brown(d.length), 'lp', 220, 0.8)), b = rmsNorm(filt(white(d.length), 'bp', 2600, 0.6)), fl = flutter(d.length, 40, 0.8); for (let i = 0; i < d.length; i++) d[i] = (a[i] * 0.3 + b[i] * 0.12 * fl[i]) * e(i / SR); poisson(70, 1.3, (t) => crack(d, N(t), R(1800, 6000), 0.0015, R(0.2, 0.7))); add(d, blast(0.001, 0.9), 0); return hall(d, 0.8); };
+
+  // ======================================================== V4: completamento (oggetti, porte, fuoco, passi, voci)
+  const rustle = (d, t, s, g) => { const x = burst(s, 'bp', 2600, 0.5, s, s * 0.3), f = flutter(x.length, 45, 0.85); for (let i = 0; i < x.length; i++) x[i] *= f[i] * Math.sin(Math.PI * i / x.length); add(d, x, N(t), g); };
+  const tink = (d, t, f, tau, g) => ring(d, N(t), [[f, 1, tau], [f * 2.76, 0.55, tau * 0.6], [f * 5.4, 0.3, tau * 0.35]], g, g);   // modi di una barretta di metallo
+  const jingle = (d, t, n, span, lo, hi, g) => { for (let k = 0; k < n; k++) tink(d, t + R(0, span), R(lo, hi), R(0.01, 0.05), R(0.3, 1) * g); };
+  const knock = (d, t, f, g) => { ring(d, N(t), [[f, 1, 0.03], [f * 2.57, 0.55, 0.018], [f * 4.9, 0.3, 0.009]], g * 0.7); add(d, burst(0.03, 'bp', f * 4, 0.8, 0.004, 0.0001), N(t), g); };   // legno
+  const creak = (sec, r0, r1, modes) => { const x = buf(sec), y = buf(sec); let t = 0; while (t < sec) { const s = Math.sin(Math.PI * t / sec); x[(t * SR) | 0] = R(0.5, 1) * s; t += 1 / (lerp(r0, r1, s) * R(0.85, 1.15)); } for (const [f, q] of modes) add(y, filt(x, 'bp', f, q), 0, 1); return norm(y, 1); };   // cigolio vero: attrito a scatti (stick-slip)
+  const air = (sec, lo, hi) => { const x = rmsNorm(burst(sec, 'bp', (t) => lerp(lo, hi, Math.sin(Math.PI * t / sec)), 1, sec * 9, sec * 0.45)); for (let i = 0; i < x.length; i++) x[i] *= 0.2 * Math.pow(Math.sin(Math.PI * i / x.length), 2); return x; };
+  const rm = (d, s) => room(d, STONE, s || 0.3, (s || 0.3) * 0.4, 1600, 0.02);
+  G.n_pickup_med = () => { const d = buf(0.8); rustle(d, 0, 0.35, 0.5); knock(d, 0.24, 900, 0.3); knock(d, 0.31, 1300, 0.25); tink(d, 0.42, 2900, 0.04, 0.3); tink(d, 0.5, 3400, 0.04, 0.2); return rm(d); };
+  G.n_pickup_ammo = () => { const d = buf(0.7); rustle(d, 0, 0.2, 0.3); jingle(d, 0.04, 16, 0.3, 2200, 4800, 0.3); knock(d, 0.02, 420, 0.5); clang(d, N(0.42), { f0: 700, tau: 0.015, g: 0.6 }); return rm(d); };
+  G.n_pickup_weapon = () => { const d = buf(0.9); rustle(d, 0, 0.3, 0.4); add(d, thump(0.2, 140, 70, 0.035), N(0.05), 0.6); clang(d, N(0.05), { f0: 280, tau: 0.04, g: 0.6 }); add(d, burst(0.13, 'bp', (t) => lerp(1500, 3800, t / 0.12), 1.5, 0.08, 0.03), N(0.3), 0.35); clang(d, N(0.43), { f0: 820, tau: 0.016, g: 0.8 }); clang(d, N(0.56), { f0: 650, tau: 0.02, g: 0.9 }); return rm(d); };
+  G.n_pickup_armor = () => { const d = buf(1.1); rustle(d, 0, 0.6, 0.5); jingle(d, 0.02, 60, 0.5, 2500, 6500, 0.12); clang(d, N(0.2), { f0: 270, tau: 0.05, g: 0.7 }); clang(d, N(0.45), { f0: 390, tau: 0.04, g: 0.5 }); return rm(d, 0.4); };
+  G.n_armor_break = () => { const d = buf(1.6); add(d, blast(0.0012, 1.2), 0); clang(d, 0, { f0: 200, tau: 0.1, g: 1 }); jingle(d, 0.02, 50, 0.6, 1800, 6000, 0.2); let t = 0.15, g = 0.7; for (let k = 0; k < 6; k++) { clang(d, N(t), { f0: R(350, 1100), tau: 0.04, g }); t += R(0.08, 0.18); g *= 0.75; } return rm(d, 0.6); };
+  G.n_key = () => { const d = buf(0.9); jingle(d, 0, 10, 0.12, 2100, 5200, 0.5); jingle(d, 0.2, 7, 0.25, 2100, 5200, 0.3); return rm(d, 0.4); };
+  G.n_key_whoosh = () => { const d = buf(0.55); add(d, air(0.45, 500, 2200), 0, 1); jingle(d, 0.02, 6, 0.3, 2500, 5500, 0.18); return d; };
+  G.n_key_insert = () => { const d = buf(0.45); add(d, burst(0.18, 'bp', 3800, 2, 0.2, 0.05), 0, 0.2); for (let k = 0; k < 6; k++) tink(d, 0.03 + k * 0.028, R(2600, 4200), 0.006, 0.3); clang(d, N(0.23), { f0: 800, tau: 0.02, g: 0.6 }); return rm(d, 0.2); };
+  G.n_key_turn = () => { const d = buf(0.75); add(d, creak(0.3, 90, 260, [[1100, 8], [2700, 10]]), 0, 0.35); clang(d, N(0.3), { f0: 520, tau: 0.025, g: 0.8 }); clang(d, N(0.46), { f0: 210, tau: 0.05, g: 1 }); add(d, thump(0.15, 170, 80, 0.03), N(0.46), 0.6); return rm(d); };
+  G.n_lock_open = () => { const d = buf(1.1); add(d, burst(0.25, 'bp', (t) => lerp(900, 2000, t / 0.25), 2, 0.2, 0.05), 0, 0.3); clang(d, N(0.24), { f0: 160, tau: 0.09, g: 1 }); add(d, thump(0.3, 120, 55, 0.06), N(0.24), 0.9); jingle(d, 0.28, 8, 0.25, 1500, 3500, 0.15); return rm(d, 0.6); };
+  G.n_lock_fall = () => { const d = buf(1.3); let t = 0, g = 1, dt = 0.25; for (let k = 0; k < 6; k++) { clang(d, N(t), { f0: R(480, 650), tau: 0.035, g }); add(d, thump(0.08, 150, 80, 0.015), N(t), g * 0.6); t += dt; dt *= 0.65; g *= 0.6; } jingle(d, t, 6, 0.1, 2000, 4000, 0.08); return rm(d, 0.5); };
+  G.n_chest_open = () => { const d = buf(1.7); clang(d, 0, { f0: 600, tau: 0.02, g: 0.6 }); add(d, creak(0.85, 25, 120, [[420, 9], [980, 11], [1900, 9]]), N(0.12), 0.6); knock(d, 1.02, 130, 1); add(d, thump(0.3, 95, 50, 0.06), N(1.02), 0.7); jingle(d, 1.04, 6, 0.15, 1800, 4000, 0.12); return rm(d, 0.4); };
+  G.n_door_rumble = () => { const d = buf(3.2), a = rmsNorm(lp1(brown(d.length), 140)), m = wander(d.length, 7, 0.3, 1); for (let i = 0; i < d.length; i++) { const t = i / SR; d[i] = a[i] * 0.22 * m[i] * clamp(t / 0.3, 0, 1) * clamp((3.2 - t) / 0.6, 0, 1); } add(d, creak(2.8, 18, 75, [[190, 5], [520, 6], [1300, 4]]), N(0.1), 0.45); debris(d, 0.2, 14, 2.4, 500, 2800, 0.3); add(d, thump(0.5, 70, 32, 0.12), N(2.75), 0.9); return rm(d, 0.8); };
+  G.n_crate_hit = () => { const d = buf(0.4); knock(d, 0, R(150, 210), 1); knock(d, 0.012, R(320, 420), 0.4); return rm(d, 0.2); };
+  G.n_crate_break = () => { const d = buf(1.5); add(d, blast(0.0008, 1), 0); add(d, creak(0.18, 80, 300, [[700, 5], [1800, 5]]), 0, 0.4); debris(d, 0, 90, 0.35, 900, 5000, 0.8); for (let k = 0; k < 9; k++) { const t = R(0.03, 0.9); knock(d, t, R(150, 600), Math.exp(-t / 0.5) * 0.7); } return rm(d, 0.4); };
+  const flesh = () => { const d = buf(0.4); add(d, thump(0.15, R(90, 115), 45, 0.022), 0, 0.9); add(d, burst(0.1, 'lp', 1100, 0.7, 0.018, 0.0006), 0, 1); add(d, water(0.25, 22, 250, 1400, 1300, 0.35), N(0.012), 0.6); return d; };
+  G.n_hit_flesh = flesh;
+  G.n_hit_bone = () => { const d = flesh(); crack(d, 0, R(1600, 2600), 0.0025, 0.9); knock(d, 0.004, R(520, 700), 0.5); return d; };
+  G.n_break_bone = () => { const d = buf(0.8); for (const t of [0, R(0.03, 0.06), R(0.09, 0.14)]) { crack(d, N(t), R(1400, 3000), 0.003, 1); knock(d, t, R(350, 650), 0.6); } debris(d, 0.01, 110, 0.25, 700, 3500, 0.35); add(d, flesh(), 0, 0.5); return rm(d, 0.2); };
+  G.n_switch = () => { const d = buf(0.35); clang(d, 0, { f0: 1400, tau: 0.008, g: 0.6 }); clang(d, N(0.045), { f0: 900, tau: 0.014, g: 0.9 }); poisson(200, 0.08, (t) => crack(d, N(0.05 + t), R(3000, 8000), 0.0006, R(0.1, 0.4))); return rm(d, 0.2); };
+  G.n_sizzle = () => { const d = buf(0.7); add(d, burst(0.65, 'hp', 4200, 0.7, 0.2, 0.004), 0, 0.35); poisson(350, 0.6, (t) => crack(d, N(t), R(2000, 8500), R(0.0003, 0.0014), Math.pow(RND(), 2) * Math.exp(-t / 0.25))); return d; };
+  G.n_break_metal = () => { const d = buf(1.7); add(d, blast(0.0015, 1), 0); add(d, creak(0.25, 100, 400, [[900, 12], [2300, 14]]), 0, 0.4); clang(d, 0, { f0: 190, tau: 0.12, g: 1 }); for (let k = 0; k < 7; k++) { const t = R(0.1, 0.9); clang(d, N(t), { f0: R(300, 1200), tau: 0.045, g: Math.exp(-t / 0.5) * 0.6 }); } return rm(d, 0.6); };
+  G.n_break_stone = () => { const d = buf(1.6); add(d, blast(0.002, 1.2), 0); add(d, thump(0.5, 95, 40, 0.11), 0, 1); add(d, burst(1.2, 'lp', (t) => lerp(2000, 300, t / 0.7), 0.7, 0.25, 0.004), 0, 0.5); debris(d, 0.02, 80, 1.1, 250, 2800, 0.6); return rm(d, 0.5); };
+  G.n_rocket = () => { const d = buf(2.4), w = burst(2.2, 'lp', (t) => lerp(5000, 500, t / 1.8), 0.7, 0.7, 0.06), m = wander(w.length, 40, 0.3, 1); for (let i = 0; i < w.length; i++) w[i] *= m[i]; add(d, blast(0.004, 1.2), 0); add(d, thump(0.6, 80, 34, 0.12), 0, 1); add(d, w, N(0.01), 1); poisson(90, 1.4, (t) => crack(d, N(t), R(1500, 6000), 0.001, R(0.05, 0.35) * Math.exp(-t / 0.6))); return rm(sat(d, 1.6), 0.8); };
+  G.n_magic_fire = () => { const d = buf(1.6), m = wander(d.length, 14, 0.25, 1), r = burst(1.5, 'lp', (t) => lerp(350, 3200, Math.sin(Math.PI * clamp(t / 1.2, 0, 1))), 0.8, 0.7, 0.22); for (let i = 0; i < r.length; i++) r[i] *= m[i]; add(d, r, 0, 1); add(d, thump(0.8, 85, 35, 0.2), N(0.12), 0.8); poisson(100, 1.2, (t) => crack(d, N(0.05 + t), R(1500, 7000), 0.0012, Math.pow(RND(), 2) * 0.6)); return rm(d, 0.7); };
+  G.n_plasma = () => { const d = buf(0.9); add(d, blast(0.0006, 1.2), 0); const z = burst(0.6, 'bp', (t) => lerp(4200, 500, t / 0.4), 3, 0.15, 0.001), f = flutter(z.length, 110, 0.95); for (let i = 0; i < z.length; i++) z[i] *= f[i]; add(d, norm(z, 0.8), 0, 1); poisson(200, 0.4, (t) => crack(d, N(t), R(2500, 9000), 0.0007, R(0.1, 0.7) * Math.exp(-t / 0.13))); add(d, thump(0.3, 150, 45, 0.06), 0, 0.7); return rm(d, 0.5); };
+  G.n_throw = () => { const d = buf(0.45); rustle(d, 0, 0.18, 0.4); add(d, air(0.32, 300, 1500), N(0.08), 1); return d; };
+  G.n_throw_grenade = () => { const d = buf(0.75); tink(d, 0, 3100, 0.05, 0.6); clang(d, N(0.02), { f0: 1200, tau: 0.012, g: 0.5 }); tink(d, 0.2, 2300, 0.06, 0.45); add(d, G.n_throw(), N(0.28), 0.9); return d; };
+  G.n_throw_molotov = () => { const d = buf(1.0); add(d, water(0.35, 18, 300, 1100, 700, 0.15), 0, 0.5); crack(d, N(0.14), 4500, 0.002, 0.6); add(d, burst(0.45, 'lp', (t) => lerp(500, 2200, t / 0.2), 0.7, 0.14, 0.07), N(0.2), 0.7); add(d, G.n_throw(), N(0.45), 0.8); return d; };
+  // ---- fuoco: rombo turbolento, sibilo dei gas, schiocchi della legna a grappoli
+  const blaze = (sec, rumble, flap, rate, big, hiss) => { const L = N(sec), n = L + N(0.4), lo = rmsNorm(lp1(brown(n), 190)), mid = rmsNorm(filt(pink(n), 'bp', 650, 0.5)), hs = rmsNorm(filt(white(n), 'hp', 5200, 0.7)), f = wander(n, flap, 0.15, 1), h = wander(n, 2.5, 0, 1), x = new Float32Array(n); for (let i = 0; i < n; i++) x[i] = (lo[i] + mid[i] * 0.35) * rumble * f[i] + hs[i] * hiss * h[i] * h[i] * h[i]; poisson(rate, sec + 0.4, (t) => { const m = 1 + ((RND() * 4) | 0); for (let k = 0; k < m; k++) crack(x, N(t + k * R(0.004, 0.03)), R(1100, 6500), R(0.0004, 0.0025), Math.pow(RND(), 3) * big + 0.04); }); return loopify(x, L); };
+  G.l1_loop_torch = () => blaze(4, 0.22, 13, 6, 1.3, 0.05); G.l1_loop_brazier = () => blaze(4, 0.3, 8, 10, 1.8, 0.05); G.l1_loop_candle = () => blaze(4, 0.04, 9, 0.8, 0.3, 0.008); G.l1_loop_fire = () => blaze(3.6, 0.35, 15, 18, 1.8, 0.09);
+  G.n_loop_candle = G.l1_loop_candle; G.n_loop_torch = G.l1_loop_torch; G.n_loop_brazier = G.l1_loop_brazier; G.n_loop_fire = G.l1_loop_fire;
+  G.n_loop_flamer = () => { const I = N(0.45), L = N(1.8), b = blaze(1.8, 0.5, 28, 14, 0.9, 0.25), j = loopify(filt(white(L + N(0.2)), 'bp', 1500, 0.5), L), o = new Float32Array(I + L); for (let i = 0; i < o.length; i++) { const k = (i - I + L) % L; o[i] = (b[k] + j[k] * 0.35) * clamp(i / SR / 0.25, 0, 1); } crack(o, 0, 3500, 0.003, 1.5); add(o, thump(0.4, 80, 38, 0.1), N(0.05), 0.9); return o; };
+  // ---- passi
+  const step = (f, lp, grains, lo, hi, gg) => { const d = buf(0.35); for (const [t, g] of [[0, 1], [R(0.07, 0.1), 0.45]]) { add(d, thump(0.08, f * R(0.9, 1.1), f * 0.6, 0.012), N(t), 0.6 * g); add(d, burst(0.1, 'lp', lp * R(0.85, 1.15), 0.7, 0.016, 0.0015), N(t), g); poisson(grains, 0.06, (u) => crack(d, N(t + u), R(lo, hi), R(0.0004, 0.0015), R(0.02, gg) * g)); } return rm(d, 0.15); };
+  G.n_step_p_stone = () => step(110, 550, 70, 2000, 5500, 0.14); G.n_step_p_concrete = () => step(130, 850, 160, 1800, 6500, 0.18);
+  const squelch = (g) => { const d = buf(0.5); add(d, burst(0.2, 'lp', 500, 0.7, 0.05, 0.008), 0, 1); add(d, water(0.3, 16, 120, 650, 600, 0.2), N(0.03), 0.6 * g); add(d, air(0.14, 250, 900), N(R(0.18, 0.24)), 0.5 * g); return d; };
+  G.n_step_p_mud = () => squelch(1);
+  G.l1_step_demon = () => { const d = buf(0.6); add(d, thump(0.35, 75, 32, 0.07), 0, 1); add(d, burst(0.2, 'lp', 500, 0.7, 0.05, 0.002), 0, 0.8); for (let k = 0; k < 3; k++) knock(d, R(0.01, 0.06), R(800, 1500), 0.2); debris(d, 0.01, 60, 0.14, 1500, 5000, 0.25); return rm(d, 0.5); };
+  G.l2_step_ghoul = () => { const d = buf(0.65); add(d, burst(0.08, 'lp', 1500, 0.7, 0.012, 0.0005), 0, 0.9); add(d, thump(0.1, 100, 55, 0.018), 0, 0.5); const s = burst(0.4, 'bp', 1300, 0.8, 0.25, 0.12), m = wander(s.length, 30, 0.1, 1); for (let i = 0; i < s.length; i++) s[i] *= m[i] * Math.sin(Math.PI * i / s.length); add(d, s, N(0.13), 0.35); return rm(d, 0.25); };
+  G.l3_step_witch = () => { const d = squelch(0.6); rustle(d, 0, 0.3, 0.5); return d; };
+  G.n_step_boss = () => { const d = buf(0.9); add(d, thump(0.6, 60, 26, 0.14), 0, 1.2); add(d, burst(0.4, 'lp', 350, 0.7, 0.1, 0.003), 0, 0.9); debris(d, 0.02, 60, 0.35, 500, 3000, 0.35); return rm(d, 0.7); };
+  G.n_step_skel = () => { const d = buf(0.3); for (let k = 0; k < 5; k++) knock(d, k * R(0.012, 0.025), R(700, 1600), 0.7 - k * 0.11); return rm(d, 0.2); };
+  // ---- voci da zero: due corde vocali non sincrone (bifonazione) e periodi caotici, come nei ruggiti veri
+  function roar(sec, f0, form, chaos, br, env) {
+    const x = buf(sec), bp = [0, 1, 2].map(() => BQ('bp', 500, 4)); let p = 0, q = 0, k = 1, a = 1, g0 = 0;
+    for (let i = 0; i < x.length; i++) {
+      const t = i / SR, f = f0(t); p += f * k / SR; q += f * 1.37 / SR; if (q >= 1) q -= 1;
+      if (p >= 1) { p -= 1; k = RND() < chaos ? 0.5 : R(0.9, 1.1); a = R(0.6, 1.3); }
+      const g = p < 0.6 ? Math.sin(Math.PI * p / 0.6) ** 2 : 0, h = q < 0.6 ? Math.sin(Math.PI * q / 0.6) ** 2 : 0;
+      const src = (g * a + h * chaos * 0.6 - g0) * (SR / f) * 0.05 + (RND() * 2 - 1) * br * (0.2 + g); g0 = g * a + h * chaos * 0.6;
+      if ((i & 31) === 0) { const F = form(t); for (let n = 0; n < 3; n++) bp[n].set(F[n], 3.5 + n * 2); }
+      x[i] = bp[0].run(src) + bp[1].run(src) * 0.7 + bp[2].run(src) * 0.35;
+    }
+    rmsNorm(x); for (let i = 0; i < x.length; i++) x[i] = Math.tanh(x[i] * 0.7) * env(i / SR); return x;
+  }
+  const shape = (sec, a, r) => (t) => clamp(t / a, 0, 1) * clamp((sec - t) / r, 0, 1);
+  const big = (x) => { const low = pitched(x, 0.6), y = new Float32Array(low.length); add(y, x, 0, 1); add(y, low, 0, 0.6); return room(y, STONE, 0.9, 0.36, 800, 0.05); };
+  G.l1_demon_idle = (v) => { const n = (v | 0) % 3, s = R(1.6, 2.2); return big(roar(s, (t) => [68, 85, 55][n] * (1 - 0.2 * t / s), (t) => { const m = Math.sin(Math.PI * t / s); return [260 + 220 * m, 700 + 350 * m, 2100]; }, 0.18 + n * 0.1, 0.25, shape(s, 0.3, 0.6))); };
+  G.l1_demon_hurt = (v) => { const s = R(0.7, 0.95), top = [280, 340, 220][(v | 0) % 3]; return big(roar(s, (t) => (t < 0.08 ? lerp(120, top, t / 0.08) : lerp(top, 85, (t - 0.08) / s)), (t) => [lerp(800, 450, t / s), lerp(1350, 900, t / s), 2600], 0.3, 0.5, shape(s, 0.01, 0.4))); };
+  G.l1_demon_death = () => { const x = big(roar(2.8, (t) => (t < 0.3 ? lerp(120, 260, t / 0.3) : lerp(260, 30, Math.pow((t - 0.3) / 2.5, 0.6))), (t) => [lerp(780, 250, t / 2.8), lerp(1300, 600, t / 2.8), 2200], 0.45, 0.45, shape(2.8, 0.02, 1.2))); add(x, water(1.0, 40, 90, 450, 400, 0.1), N(1.6), 0.5); add(x, thump(0.6, 65, 28, 0.14), N(2.5), 0.9); return x; };
+  G.l1_summon = () => big(roar(2.3, (t) => lerp(40, 115, Math.sin(Math.PI * t / 2.6)), (t) => [250 + 250 * t / 2.3, 650 + 400 * t / 2.3, 1900], 0.35, 0.35, shape(2.3, 1.1, 0.5)));
+  const drool = (x) => { poisson(14, x.length / SR * 0.6, (t) => bubble(x, t, R(500, 1800), R(0.02, 0.1))); return room(x, STONE, 0.6, 0.25, 900, 0.035); };
+  G.l2_ghoul_idle = (v) => { const n = (v | 0) % 3, s = R(1.6, 2.3); if (n === 1) { const d = buf(2.2); for (const [t, L, lo, g] of [[0, 0.8, 900, 0.5], [1.0, 1.1, 500, 0.8]]) add(d, roar(L, () => 38, () => [lo, lo * 2, 2600], 0.5, 1.4, shape(L, L * 0.4, L * 0.4)), N(t), g); return drool(d); } return drool(roar(s, (t) => (n === 2 ? 62 : 125) * (1 - 0.25 * t / s) * (1 + 0.05 * Math.sin(TAU * 5 * t)), (t) => hum(VO, VA, Math.sin(Math.PI * t / s)), n === 2 ? 0.5 : 0.2, 0.7, shape(s, 0.3, 0.6))); };
+  G.l2_ghoul_hurt = (v) => { const n = (v | 0) % 3, s = R(0.6, 0.95), pk = [420, 560, 260][n]; return drool(roar(s, (t) => (t < 0.09 ? lerp(180, pk, t / 0.09) : lerp(pk, 160, (t - 0.09) / s)) * (1 + 0.06 * Math.sin(TAU * 9 * t)), (t) => hum(VA, VI, 0.5 * Math.sin(Math.PI * t / s)), 0.22, 0.8, shape(s, 0.01, 0.25))); };
+  G.l2_ghoul_death = () => { const x = buf(3.0); add(x, roar(2.2, (t) => lerp(260, 55, Math.pow(t / 2.2, 0.7)), (t) => hum(VA, VU, t / 2.2), 0.4, 0.8, shape(2.2, 0.02, 0.9)), 0, 1); add(x, water(1.1, 45, 150, 800, 500, 0.1), N(1.0), 0.5); add(x, roar(0.9, () => 34, () => [500, 1100, 2400], 0.6, 1.6, shape(0.9, 0.2, 0.5)), N(2.0), 0.4); add(x, thump(0.3, 75, 35, 0.07), N(2.5), 0.7); return drool(x); };
+  G.n_hurt_player = () => { const s = R(0.22, 0.32), f = R(105, 140), x = voice(s, { f0: (t) => f * (1.25 - 0.5 * t / s), jit: 0.04, fry: 0.2, form: () => [640, 1190, 2390, 3400], noise: (t) => (t < 0.03 ? 0.8 : 0.2), drive: 2.2, env: (t) => clamp(t / 0.008, 0, 1) * clamp((s - t) / 0.12, 0, 1), bw: [90, 110, 170, 230] }); const d = buf(0.6); add(d, flesh(), 0, 0.4); add(d, x, N(0.02), 1); add(d, breath(0.25, { f: () => 1300, env: (t) => Math.sin(Math.PI * clamp(t / 0.25, 0, 1)) * 0.08 }), N(s), 1); return rm(d, 0.2); };
+  // ---- magie non parlate: vento vorticoso e scintille (le parole restano identiche)
+  const swirl = (sec) => { const x = rmsNorm(filt(pink(N(sec)), 'bp', (t) => 700 + 1500 * t / sec + 350 * Math.sin(TAU * 3.5 * t), 4)); for (let i = 0; i < x.length; i++) x[i] *= 0.12 * Math.pow(Math.sin(Math.PI * i / x.length), 1.5); poisson(30, sec, (t) => crack(x, N(t), R(3000, 8000), 0.0008, R(0.03, 0.2))); return x; };
+  G.n_summon = () => { const x = buf(2.5); add(x, swirl(2.4), 0, 1.4); add(x, roar(2.3, (t) => lerp(45, 90, t / 2.3), () => [300, 800, 2000], 0.3, 0.6, shape(2.3, 1.2, 0.5)), 0, 0.6); add(x, thump(0.8, 60, 26, 0.25), N(1.5), 0.9); return rm(x, 1.2); };
+  G.l3_witch_cast = (vi) => { const c = chant(WITCH_CAST[(vi | 0) % 3], { f0: R(172, 190), rate: R(0.85, 0.95), up: true, wh: 0.16, deep: 0.12 }), rs = revswell(c, 0.5), x = new Float32Array(c.length + rs.length); add(x, rs, 0, 0.4); add(x, c, rs.length, 1.0); add(x, swirl(c.length / SR), rs.length - N(0.1), 0.5); return room(x, [[0.05, 0.22, 2000], [0.13, 0.15, 1300], [0.27, 0.1, 900]], 1.0, 0.45, 1100, 0.09); };
+  G.l3_summon = () => { const c = chant(WT(2), { f0: 168, rate: 1.35, up: true, wh: 0.2, deep: 0.22 }), rs = revswell(c, 0.7), x = new Float32Array(c.length + rs.length); add(x, rs, 0, 0.5); add(x, c, rs.length, 1.0); add(x, swirl(c.length / SR), rs.length, 0.7); add(x, thump(0.9, 58, 26, 0.3), x.length - N(1.0), 0.6); return room(x, [[0.06, 0.24, 1800], [0.15, 0.16, 1200], [0.3, 0.1, 900]], 1.2, 0.5, 900, 0.1); };
+  G.l3_witch_hurt = (vi) => { const s = R(0.55, 0.75), top = R(700, 900), x = buf(s + 0.5); add(x, roar(s, (t) => (t < 0.07 ? lerp(320, top, t / 0.07) : lerp(top, 380, (t - 0.07) / s)) * (1 + 0.05 * Math.sin(TAU * 8 * t)), (t) => [lerp(900, 650, t / s), 1600, 3000], 0.12, 0.35, shape(s, 0.008, 0.2)), 0, 0.8); if ((vi | 0) % 2 === 1) add(x, chant("kha'zur", { f0: 230, rate: 0.7, wh: 0.5, deep: 0 }), N(s * 0.7), 0.45); return room(x, [[0.04, 0.22, 2600], [0.1, 0.14, 1600]], 0.6, 0.28, 1200, 0.05); };
+
+  // ---- boss e scheletri
+  G.n_boss_idle = () => { const s = 2.1; return big(roar(s, (t) => 42 - 6 * t / s, (t) => [200 + 120 * Math.sin(Math.PI * t / s), 560, 1500], 0.35, 0.45, shape(s, 0.35, 0.7))); };
+  G.n_boss_hurt = () => big(roar(1.1, (t) => (t < 0.1 ? lerp(70, 165, t / 0.1) : lerp(165, 55, t)), (t) => [lerp(650, 350, t), 1000, 2200], 0.45, 0.6, shape(1.1, 0.012, 0.5)));
+  G.n_boss_death = () => { const x = big(roar(3.5, (t) => lerp(150, 24, Math.pow(t / 3.5, 0.55)), (t) => [lerp(650, 180, t / 3.5), lerp(1100, 450, t / 3.5), 1900], 0.55, 0.55, shape(3.5, 0.03, 1.5))); add(x, water(1.2, 45, 70, 350, 350, 0.1), N(2), 0.5); add(x, thump(0.8, 55, 22, 0.22), N(3.1), 1.2); return x; };
+  G.n_skel_idle = () => { const d = buf(0.8); for (const t of [0, R(0.07, 0.1), R(0.16, 0.2), 0.32, 0.37]) { knock(d, t, R(900, 1700), 0.7); crack(d, N(t), R(2500, 4500), 0.0015, 0.3); } return rm(d, 0.5); };
+  G.n_skel_hurt = () => { const d = buf(0.8); debris(d, 0, 45, 0.3, 900, 3500, 0.7); for (let k = 0; k < 8; k++) knock(d, R(0, 0.3), R(500, 1500), 0.6); return rm(d, 0.4); };
+  G.n_skel_death = () => { const d = buf(1.6); debris(d, 0, 60, 0.8, 800, 4000, 0.7); for (let k = 0; k < 18; k++) { const t = Math.pow(k / 17, 1.4) * 1.0; knock(d, t, R(350, 1500), 1 - k * 0.04); } add(d, thump(0.3, 110, 45, 0.06), N(0.45), 0.8); return rm(d, 0.7); };
+
   const PEAK = { n_step_p_stone: 0.5, n_step_p_concrete: 0.5, n_step_p_mud: 0.5, n_step_p_water: 0.5, l3_step_witch: 0.5, l2_step_ghoul: 0.55, l1_step_demon: 0.8, n_door_rumble: 0.8 };
-  const RMS = { l1_loop_torch: 0.06, l1_loop_brazier: 0.07, l1_loop_candle: 0.04, l1_loop_fire: 0.1, n_loop_flamer: 0.115 };
+  const RMS = { n_loop_torch: 0.06, n_loop_brazier: 0.07, n_loop_candle: 0.04, n_loop_fire: 0.1, n_loop_lantern: 0.04, n_loop_tube: 0.06, n_loop_bulb: 0.05, n_loop_moss: 0.05, l1_loop_torch: 0.06, l1_loop_brazier: 0.07, l1_loop_candle: 0.04, l1_loop_fire: 0.1, n_loop_flamer: 0.115 };
   return {
     G,
     render(name, variant) {
@@ -3981,7 +4154,7 @@ function dspLibNew(SR) {
         return x;
       }
       FADE(x, 18); norm(x, PEAK[name] || 0.85);
-      if (/(demon|ghoul|witch|hurt_player)/.test(name)) { let ss = 0; for (let i = 0; i < x.length; i++) ss += x[i] * x[i]; const r = Math.sqrt(ss / x.length); if (r > 0.15) { const k = 0.15 / r; for (let i = 0; i < x.length; i++) x[i] *= k; } }   // le urla continue non devono schiacciare il resto del mix
+      if (/(demon|ghoul|witch|wraith_(idle|hurt|death)|hurt_player|n_boss|n_skel)/.test(name)) { let ss = 0; for (let i = 0; i < x.length; i++) ss += x[i] * x[i]; const r = Math.sqrt(ss / x.length); if (r > 0.15) { const k = 0.15 / r; for (let i = 0; i < x.length; i++) x[i] *= k; } }   // le urla continue non devono schiacciare il resto del mix
       return x;
     },
   };
@@ -4008,7 +4181,7 @@ const ASSETS = (() => {
 })();
 const raw = {}, bufs = {};
 function startAudioLoad() {
-  const jobs = [], lvl = ({ 0: 'l1_', 1: 'l2_', 3: 'l3_' })[typeof FLOOR_ORDER !== 'undefined' && typeof progress !== 'undefined' ? FLOOR_ORDER[progress] : 0] || 'l1_';
+  const jobs = [], lvl = ({ 0: 'l1_', 1: 'l2_', 3: 'l3_', 2: 'l4_' })[typeof FLOOR_ORDER !== 'undefined' && typeof progress !== 'undefined' ? FLOOR_ORDER[progress] : 0] || 'l1_';
   const nj = []; for (const [name, n] of NEW_ASSETS) for (let v = 0; v < n; v++) nj.push({ name, v });
   const take = (f) => nj.filter((j) => f(j.name));
   jobs.push(...take((n) => n.indexOf('n_') === 0), ...take((n) => n.indexOf(lvl) === 0));   // prima: armi, passi e oggetti comuni; poi le voci del livello che si sta per giocare
@@ -4017,11 +4190,11 @@ function startAudioLoad() {
   const store = (name, v, x) => { (raw[name] = raw[name] || [])[v] = x; };
   const fallback = (rest) => {
     const lib = dspLib(SND_SR), libN = dspLibNew(SND_SR); let i = 0;
-    const step = () => { if (i >= rest.length) return; const j = rest[i++]; if (!(raw[j.name] && raw[j.name][j.v])) store(j.name, j.v, /^(n|l1|l2|l3)_/.test(j.name) ? libN.render(j.name, j.v) : lib.render(j.name)); setTimeout(step, 30); };
+    const step = () => { if (i >= rest.length) return; const j = rest[i++]; if (!(raw[j.name] && raw[j.name][j.v])) store(j.name, j.v, /^(n|l\d)_/.test(j.name) ? libN.render(j.name, j.v) : lib.render(j.name)); setTimeout(step, 30); };
     step();
   };
   try {
-    const src = 'const lib = (' + dspLib.toString() + ')(' + SND_SR + '), libN = (' + dspLibNew.toString() + ')(' + SND_SR + '); const NEWRX = /^(n|l1|l2|l3)_/; onmessage = (e) => { const n = e.data.name, x = NEWRX.test(n) ? libN.render(n, e.data.v) : lib.render(n); postMessage({ name: n, v: e.data.v, x }, [x.buffer]); };';
+    const src = 'const lib = (' + dspLib.toString() + ')(' + SND_SR + '), libN = (' + dspLibNew.toString() + ')(' + SND_SR + '); const NEWRX = /^(n|l\\d)_/; onmessage = (e) => { const n = e.data.name, x = NEWRX.test(n) ? libN.render(n, e.data.v) : lib.render(n); postMessage({ name: n, v: e.data.v, x }, [x.buffer]); };';
     const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
     w.onmessage = (e) => store(e.data.name, e.data.v, e.data.x);
     w.onerror = () => fallback(jobs);
@@ -4052,7 +4225,7 @@ function initAudio() {
   }
   if (audioCtx.state === 'suspended') audioCtx.resume();
 }
-const LVL_PFX = { 0: 'l1_', 1: 'l2_', 3: 'l3_' };   // prefisso dei suoni del livello (piano interno 0, 1 e 3 = livelli 1, 2 e 3)
+const LVL_PFX = { 0: 'l1_', 1: 'l2_', 3: 'l3_', 2: 'l4_' };   // prefisso dei suoni del livello (piano interno 0, 1 e 3 = livelli 1, 2 e 3)
 const ALL_NEW = new Set(['shot_pistol', 'shot_shotgun', 'shot_rifle', 'rocket', 'magic_fire', 'throw_molotov', 'throw_grenade', 'explosion', 'glass', 'plasma', 'switch', 'loop_flamer', 'step_p_stone', 'step_p_concrete', 'step_p_mud', 'step_p_water', 'hurt_player']);   // nuovi in OGNI piano
 function pickBuf(name) {
   const pf = LVL_PFX[curFloor];

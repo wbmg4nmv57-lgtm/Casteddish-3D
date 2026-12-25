@@ -838,7 +838,6 @@ let seed = 7;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const wallTex = [];
 let floorBuf, ceilBuf;
-const demonCanvases = { walk: [], attack: [], die: [] };
 const pickupIcons = {};
 const projectileCanvas = mk(), impactCanvas = mk();
 
@@ -939,7 +938,6 @@ const STY = {
 };
 const SPR = {};
 const boltCanvas = mk();
-let stairsSprite;
 
 function head(c, cx, cy, tilt, jaw, st, back, glow) {
   c.save(); c.translate(cx, cy); c.rotate(tilt); c.scale(st.headS || 1, st.headS || 1);
@@ -1950,17 +1948,6 @@ function makeStairs() {
   stairPortal = c;
 }
 
-function stairsArt() {
-  const c = mk(); c.width = c.height = 96; const g = c.getContext('2d');
-  const gr = g.createLinearGradient(0, 0, 0, 96); gr.addColorStop(0, '#fff6c8'); gr.addColorStop(1, '#3a2a18');
-  g.fillStyle = gr; g.fillRect(14, 4, 68, 92);
-  for (let i = 0; i < 7; i++) {
-    const y = 90 - i * 12, w = 76 - i * 8;
-    g.fillStyle = `rgb(${120 - i * 10},${108 - i * 10},${92 - i * 9})`; g.fillRect(48 - w / 2, y, w, 12);
-    g.fillStyle = 'rgba(255,255,255,.2)'; g.fillRect(48 - w / 2, y, w, 2);
-  }
-  return c;
-}
 
 /* ======================================================================
    CASTEDDISH - Grafica degli oggetti di scena
@@ -4021,26 +4008,7 @@ function dspLibNew(SR) {
   G.n_loop_moss = () => { const L = N(4), x = new Float32Array(L + N(0.3)), bg = lp1(pink(x.length), 500); for (let i = 0; i < x.length; i++) x[i] = bg[i] * 0.25; poisson(7, 4, (t) => bubble(x, t, R(180, 900), R(0.08, 0.35))); for (let c = 0; c < 8; c++) { const t0 = c * 0.5 + 0.05, f = c % 3 ? 4400 : 3900; for (let p = 0; p < 4; p++) ring(x, N(t0 + p * 0.033), [[f, 1, 0.006]], 0.07); } return loopify(x, L); };   // bolle di palude e grilli
   // ---- versi: stratificazione da sound design (copia abbassata = animale molto piu grande)
   const pitched = (x, r) => { const y = new Float32Array(Math.floor((x.length - 1) / r)); for (let i = 0; i < y.length; i++) { const p = i * r, j = p | 0; y[i] = x[j] + (x[j + 1] - x[j]) * (p - j); } return y; };
-  const layer = (fn, r, g, rough) => (v) => { const a = rmsNorm(fn(v)), b = rmsNorm(pitched(a, r)), y = new Float32Array(b.length), fl = flutter(b.length, rough, 0.45); add(y, a, 0, 1); for (let i = 0; i < y.length; i++) y[i] += b[i] * g * fl[i]; return sat(norm(y, 1), 1.4); };
-  for (const k of ['l1_demon_idle', 'l1_demon_hurt', 'l1_demon_death', 'l1_summon']) G[k] = layer(G[k], 0.66, 0.8, 28);
-  for (const k of ['l2_ghoul_idle', 'l2_ghoul_hurt', 'l2_ghoul_death']) G[k] = layer(G[k], 0.84, 0.4, 19);
   // ---- streghe: nuova risata e nuova scarica; le parole magiche sono invariate
-  function laugh(n, f0) { const d = buf(n * 0.19 + 0.5); let t = 0; for (let k = 0; k < n; k++) { const L = R(0.09, 0.14), f = f0 * (1 - 0.06 * k) * R(0.96, 1.05); add(d, breath(0.06, { f: () => 2200, env: (u) => Math.sin(Math.PI * clamp(u / 0.06, 0, 1)) * 0.3 }), N(t), 1); add(d, voice(L, { f0: (u) => f * (1.12 - 0.3 * u / L), jit: 0.05, fry: 0.25, form: () => [850, 1600, 2800, 3600], noise: () => 0.3, drive: 2.3, lp: 5500, env: (u) => Math.min(1, u / 0.012) * clamp((L - u) / 0.05, 0, 1) }), N(t + 0.04), 1 - 0.07 * k); t += L + R(0.05, 0.09); } return d; }
-  const oldIdle = G.l3_witch_idle;
-  G.l3_witch_idle = (v) => ((v | 0) % 3 === 1 ? room(laugh(7, 430), STONE, 0.8, 0.35, 1100, 0.05) : oldIdle(v));
-  G.l3_witch_death = () => {
-    const x = buf(3.6); add(x, rmsNorm(laugh(5, 390)), 0, 0.2);
-    add(x, voice(1.2, { f0: (t) => lerp(520, 180, Math.pow(t / 1.2, 0.8)) * (1 + 0.06 * Math.sin(TAU * 7 * t)), jit: 0.08, fry: 0.45, form: (t) => hum([800, 1250, 2700], [500, 900, 2400], t / 1.2), noise: (t) => 0.3 + 0.3 * t, drive: 2.2, env: (t) => Math.min(1, t / 0.03) * Math.exp(-t / 0.6) * clamp((1.2 - t) / 0.3, 0, 1), bw: [120, 150, 220, 300] }), N(0.8), 0.7);
-    add(x, chant("ul'thar be'zeen", { f0: 160, rate: 1.4, wh: 0.7, deep: 0.2, rasp: 0.6 }), N(1.5), 0.5);
-    return room(x, [[0.05, 0.22, 1800], [0.14, 0.15, 1200], [0.3, 0.1, 800]], 1.3, 0.55, 900, 0.09);
-  };
-  G.l3_witch_zap = (vi) => {
-    const segs = phon(WITCH_WORDS[(vi | 0) % 2], { fs: 1.15, rate: 0.82, breath: 0.12 }), tot = segs.total;
-    const x = speak(segs, { f0: (t, st) => 240 * (1 - 0.15 * t / tot) * (1 + 0.1 * st), rasp: 0.45, breathy: 0.1, tail: 0.5 });
-    const z = buf(0.6); add(z, blast(0.0008, 1.2), 0); add(z, burst(0.5, 'hp', 1800, 0.7, 0.09, 0.0002), 0, 0.8); poisson(220, 0.4, (t) => crack(z, N(t), R(1500, 7000), 0.0012, R(0.2, 1) * Math.exp(-t / 0.12))); add(z, thump(0.4, 110, 40, 0.09), 0, 0.7);   // scarica elettrica: schiocco, crepitio, tuono
-    const out = new Float32Array(Math.max(x.length, z.length + N(tot * 0.55))); add(out, rmsNorm(x), 0, 0.22); add(out, rmsNorm(z), N(tot * 0.55), 0.25);
-    return room(out, [[0.04, 0.22, 2400], [0.1, 0.14, 1500]], 0.6, 0.3, 1200, 0.06);
-  };
   // ---- livello 4: spettri (voce soffiata e lontana, vento)
   const ghost = (sec, f, swell) => { const x = buf(sec); for (const [r, g] of [[1, 0.6], [1.015, 0.45], [0.5, 0.35]]) add(x, voice(sec, { f0: (t) => f(t) * r * (1 + 0.02 * Math.sin(TAU * 4.5 * t * r)), jit: 0.025, form: (t) => hum(VU, VO, Math.sin(Math.PI * clamp(t / sec, 0, 1))), noise: () => 0.55, drive: 1.2, env: (t) => Math.pow(clamp(t / (sec * swell), 0, 1), 1.5) * clamp((sec - t) / (sec * 0.35), 0, 1), bw: [90, 110, 170, 240] }), 0, g); add(x, rmsNorm(breath(sec, { f: (t) => lerp(700, 2400, Math.sin(Math.PI * t / sec)), env: (t) => Math.sin(Math.PI * clamp(t / sec, 0, 1)), flutter: 6, flutD: 0.4 })), 0, 0.05); return x; };
   const hall = (x, s) => room(x, [[0.09, 0.35, 2000], [0.21, 0.25, 1400], [0.37, 0.18, 1000]], s, s * 0.4, 1200, 0.08);
@@ -4117,21 +4085,12 @@ function dspLibNew(SR) {
   }
   const shape = (sec, a, r) => (t) => clamp(t / a, 0, 1) * clamp((sec - t) / r, 0, 1);
   const big = (x) => { const low = pitched(x, 0.6), y = new Float32Array(low.length); add(y, x, 0, 1); add(y, low, 0, 0.6); return room(y, STONE, 0.9, 0.36, 800, 0.05); };
-  G.l1_demon_idle = (v) => { const n = (v | 0) % 3, s = R(1.6, 2.2); return big(roar(s, (t) => [68, 85, 55][n] * (1 - 0.2 * t / s), (t) => { const m = Math.sin(Math.PI * t / s); return [260 + 220 * m, 700 + 350 * m, 2100]; }, 0.18 + n * 0.1, 0.25, shape(s, 0.3, 0.6))); };
-  G.l1_demon_hurt = (v) => { const s = R(0.7, 0.95), top = [280, 340, 220][(v | 0) % 3]; return big(roar(s, (t) => (t < 0.08 ? lerp(120, top, t / 0.08) : lerp(top, 85, (t - 0.08) / s)), (t) => [lerp(800, 450, t / s), lerp(1350, 900, t / s), 2600], 0.3, 0.5, shape(s, 0.01, 0.4))); };
-  G.l1_demon_death = () => { const x = big(roar(2.8, (t) => (t < 0.3 ? lerp(120, 260, t / 0.3) : lerp(260, 30, Math.pow((t - 0.3) / 2.5, 0.6))), (t) => [lerp(780, 250, t / 2.8), lerp(1300, 600, t / 2.8), 2200], 0.45, 0.45, shape(2.8, 0.02, 1.2))); add(x, water(1.0, 40, 90, 450, 400, 0.1), N(1.6), 0.5); add(x, thump(0.6, 65, 28, 0.14), N(2.5), 0.9); return x; };
   G.l1_summon = () => big(roar(2.3, (t) => lerp(40, 115, Math.sin(Math.PI * t / 2.6)), (t) => [250 + 250 * t / 2.3, 650 + 400 * t / 2.3, 1900], 0.35, 0.35, shape(2.3, 1.1, 0.5)));
   const drool = (x) => { poisson(14, x.length / SR * 0.6, (t) => bubble(x, t, R(500, 1800), R(0.02, 0.1))); return room(x, STONE, 0.6, 0.25, 900, 0.035); };
-  G.l2_ghoul_idle = (v) => { const n = (v | 0) % 3, s = R(1.6, 2.3); if (n === 1) { const d = buf(2.2); for (const [t, L, lo, g] of [[0, 0.8, 900, 0.5], [1.0, 1.1, 500, 0.8]]) add(d, roar(L, () => 38, () => [lo, lo * 2, 2600], 0.5, 1.4, shape(L, L * 0.4, L * 0.4)), N(t), g); return drool(d); } return drool(roar(s, (t) => (n === 2 ? 62 : 125) * (1 - 0.25 * t / s) * (1 + 0.05 * Math.sin(TAU * 5 * t)), (t) => hum(VO, VA, Math.sin(Math.PI * t / s)), n === 2 ? 0.5 : 0.2, 0.7, shape(s, 0.3, 0.6))); };
-  G.l2_ghoul_hurt = (v) => { const n = (v | 0) % 3, s = R(0.6, 0.95), pk = [420, 560, 260][n]; return drool(roar(s, (t) => (t < 0.09 ? lerp(180, pk, t / 0.09) : lerp(pk, 160, (t - 0.09) / s)) * (1 + 0.06 * Math.sin(TAU * 9 * t)), (t) => hum(VA, VI, 0.5 * Math.sin(Math.PI * t / s)), 0.22, 0.8, shape(s, 0.01, 0.25))); };
-  G.l2_ghoul_death = () => { const x = buf(3.0); add(x, roar(2.2, (t) => lerp(260, 55, Math.pow(t / 2.2, 0.7)), (t) => hum(VA, VU, t / 2.2), 0.4, 0.8, shape(2.2, 0.02, 0.9)), 0, 1); add(x, water(1.1, 45, 150, 800, 500, 0.1), N(1.0), 0.5); add(x, roar(0.9, () => 34, () => [500, 1100, 2400], 0.6, 1.6, shape(0.9, 0.2, 0.5)), N(2.0), 0.4); add(x, thump(0.3, 75, 35, 0.07), N(2.5), 0.7); return drool(x); };
   G.n_hurt_player = () => { const s = R(0.22, 0.32), f = R(105, 140), x = voice(s, { f0: (t) => f * (1.25 - 0.5 * t / s), jit: 0.04, fry: 0.2, form: () => [640, 1190, 2390, 3400], noise: (t) => (t < 0.03 ? 0.8 : 0.2), drive: 2.2, env: (t) => clamp(t / 0.008, 0, 1) * clamp((s - t) / 0.12, 0, 1), bw: [90, 110, 170, 230] }); const d = buf(0.6); add(d, flesh(), 0, 0.4); add(d, x, N(0.02), 1); add(d, breath(0.25, { f: () => 1300, env: (t) => Math.sin(Math.PI * clamp(t / 0.25, 0, 1)) * 0.08 }), N(s), 1); return rm(d, 0.2); };
   // ---- magie non parlate: vento vorticoso e scintille (le parole restano identiche)
   const swirl = (sec) => { const x = rmsNorm(filt(pink(N(sec)), 'bp', (t) => 700 + 1500 * t / sec + 350 * Math.sin(TAU * 3.5 * t), 4)); for (let i = 0; i < x.length; i++) x[i] *= 0.12 * Math.pow(Math.sin(Math.PI * i / x.length), 1.5); poisson(30, sec, (t) => crack(x, N(t), R(3000, 8000), 0.0008, R(0.03, 0.2))); return x; };
   G.n_summon = () => { const x = buf(2.5); add(x, swirl(2.4), 0, 1.4); add(x, roar(2.3, (t) => lerp(45, 90, t / 2.3), () => [300, 800, 2000], 0.3, 0.6, shape(2.3, 1.2, 0.5)), 0, 0.6); add(x, thump(0.8, 60, 26, 0.25), N(1.5), 0.9); return rm(x, 1.2); };
-  G.l3_witch_cast = (vi) => { const c = chant(WITCH_CAST[(vi | 0) % 3], { f0: R(172, 190), rate: R(0.85, 0.95), up: true, wh: 0.16, deep: 0.12 }), rs = revswell(c, 0.5), x = new Float32Array(c.length + rs.length); add(x, rs, 0, 0.4); add(x, c, rs.length, 1.0); add(x, swirl(c.length / SR), rs.length - N(0.1), 0.5); return room(x, [[0.05, 0.22, 2000], [0.13, 0.15, 1300], [0.27, 0.1, 900]], 1.0, 0.45, 1100, 0.09); };
-  G.l3_summon = () => { const c = chant(WT(2), { f0: 168, rate: 1.35, up: true, wh: 0.2, deep: 0.22 }), rs = revswell(c, 0.7), x = new Float32Array(c.length + rs.length); add(x, rs, 0, 0.5); add(x, c, rs.length, 1.0); add(x, swirl(c.length / SR), rs.length, 0.7); add(x, thump(0.9, 58, 26, 0.3), x.length - N(1.0), 0.6); return room(x, [[0.06, 0.24, 1800], [0.15, 0.16, 1200], [0.3, 0.1, 900]], 1.2, 0.5, 900, 0.1); };
-  G.l3_witch_hurt = (vi) => { const s = R(0.55, 0.75), top = R(700, 900), x = buf(s + 0.5); add(x, roar(s, (t) => (t < 0.07 ? lerp(320, top, t / 0.07) : lerp(top, 380, (t - 0.07) / s)) * (1 + 0.05 * Math.sin(TAU * 8 * t)), (t) => [lerp(900, 650, t / s), 1600, 3000], 0.12, 0.35, shape(s, 0.008, 0.2)), 0, 0.8); if ((vi | 0) % 2 === 1) add(x, chant("kha'zur", { f0: 230, rate: 0.7, wh: 0.5, deep: 0 }), N(s * 0.7), 0.45); return room(x, [[0.04, 0.22, 2600], [0.1, 0.14, 1600]], 0.6, 0.28, 1200, 0.05); };
 
   // ---- boss e scheletri
   G.n_boss_idle = () => { const s = 2.1; return big(roar(s, (t) => 42 - 6 * t / s, (t) => [200 + 120 * Math.sin(Math.PI * t / s), 560, 1500], 0.35, 0.45, shape(s, 0.35, 0.7))); };
@@ -4312,10 +4271,6 @@ function sfxAt(name, x, y, R, vol, hi) {
   const seen = d < 2.5 || los(x, y, player.x, player.y);
   playBuf(name, { vol: v, pan: relPan(dx, dy), lp: (seen ? 5000 : 700) + 9000 * v, rate: 0.97 + Math.random() * 0.06, hi: hi !== false });
 }
-const playGunshotSound = () => sfx('shot_pistol');
-const playWallImpactSound = () => sfx('impact', 0.6, 0, false);
-const playHitSound = () => sfx('hit_flesh', 0.7);
-const playDemonDeathSound = () => {};
 const tone = () => {};
 
 // ---- Light sources: the nearest ones crackle, hum or buzz, with volume and stereo position from where they are
@@ -4372,50 +4327,6 @@ function updateAudio(dt) {
 const look = { x: 0, y: 0, id: null, dx: 0 };
 const pads = [];
 
-function makePad(baseId, knobId, st, DEADZONE, xOnly) {
-  const base = document.getElementById(baseId), knob = document.getElementById(knobId);
-
-  function moveKnob(e) {
-    const r = base.getBoundingClientRect();
-    const travel = r.width * (xOnly ? 0.32 : 0.3);
-    let nx = (e.clientX - (r.left + r.width / 2)) / travel;
-    let ny = xOnly ? 0 : (e.clientY - (r.top + r.height / 2)) / travel;
-    let mag = Math.hypot(nx, ny);
-    if (mag > 1) { nx /= mag; ny /= mag; mag = 1; }
-    knob.style.transform = `translate(${nx * travel}px, ${ny * travel}px)`;
-    if (mag < DEADZONE) { st.x = 0; st.y = 0; return; }
-    const k = ((mag - DEADZONE) / (1 - DEADZONE)) / mag;
-    st.x = nx * k; st.y = ny * k;
-  }
-
-  function release(e) {
-    if (e.pointerId !== st.id) return;
-    st.id = null; st.x = 0; st.y = 0;
-    base.classList.remove('active');
-    knob.style.transition = 'transform 0.12s ease-out';
-    knob.style.transform = 'translate(0px, 0px)';
-  }
-
-  base.addEventListener('pointerdown', (e) => {
-    e.preventDefault(); initAudio();
-    st.id = e.pointerId;
-    try { base.setPointerCapture(e.pointerId); } catch (err) { st.id = null; return; }
-    base.classList.add('active');
-    knob.style.transition = 'none';
-    moveKnob(e);
-  });
-  base.addEventListener('pointermove', (e) => {
-    if (e.pointerId !== st.id) return;
-    e.preventDefault(); moveKnob(e);
-  });
-  base.addEventListener('pointerup', release);
-  base.addEventListener('pointercancel', release);
-  base.addEventListener('lostpointercapture', release);
-  base.addEventListener('contextmenu', (e) => e.preventDefault());
-  window.addEventListener('pointerup', release);
-  window.addEventListener('pointercancel', release);
-  pads.push(() => release({ pointerId: st.id }));
-}
 
 // Invisible controls: a touch on the left half of the screen drops the stick under the finger (gone when released); a drag on the right half turns the view
 function makeTouchZones() {
@@ -5162,7 +5073,6 @@ function chase(e, dt, spd, dist) {
 /* ---------- Special attacks, bosses, blackouts ---------- */
 const strikes = [], beams = [], fxs = [], power = { on: true, t: 6, fl: 0, ft: 0, flk: 1 };
 let powerK = 1, pairIdx = 0, pairWait = 0, skelT = 8;
-const BOSS_IDS = ['bk', 'golem', 'lich', 'knight', 'spider', 'inferno', 'cyclops', 'vamp', 'wyrm', 'storm'];
 const BOSS_PAIRS = [['bk', 'golem'], ['lich', 'knight'], ['spider', 'inferno'], ['cyclops', 'vamp'], ['wyrm', 'storm']];
 const dstP = (e) => Math.hypot(player.x - e.x, player.y - e.y);
 

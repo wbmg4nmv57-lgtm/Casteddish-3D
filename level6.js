@@ -1,7 +1,7 @@
 /* CASTEDDISH - 6º livello: FABBRICA TOSSICA (curFloor === 4) in Three.js. Solo grafica: le regole del gioco non cambiano.
    Usa gli attrezzi di level5.js (KIT3). */
 (() => {
-const K0 = window.KIT3, { tex, panel, std, glow, part, joint, blotch, veins, chest, materials } = K0, TAU = Math.PI * 2, L = { mesh: new Map(), pools: {} };
+const K0 = window.KIT3, { tex, panel, std, glow, part, joint, blotch, veins, materials } = K0, TAU = Math.PI * 2, L = { mesh: new Map(), pools: {} };
 let HI = false; const hg = {}, rnd = Math.random;
 const lumpy = (gm) => { const p = gm.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), f = 1 + 0.11 * Math.sin(x * 91 + y * 53 + 1) * Math.sin(y * 77 + z * 61 + 2) * Math.sin(z * 83 + x * 47 + 3) + 0.035 * Math.sin(x * 260) * Math.sin(y * 240) * Math.sin(z * 250); p.setXYZ(i, x * f, y * f, z * f); } gm.computeVertexNormals(); return gm; };
 const hi = (k, base, mk) => (...v) => (HI ? hg[k + v] || (hg[k + v] = mk(...v)) : base(...v));
@@ -246,7 +246,7 @@ function draw(dt) {
   for (const [o, m] of L.mesh) if (o.alive !== undefined && !enemies.includes(o)) m.visible = false;
   const item = (o, fn, x, y, z) => { let m = L.mesh.get(o); if (!m) { try { m = K0.swap(fn()); } catch (err) { m = new THREE.Mesh(box(0.2, 0.2, 0.2), L.gold); } m.traverse((c) => { c.castShadow = true; }); S.add(m); L.mesh.set(o, m); } m.position.set(x, y, z); return m; };
   for (const q of pickups) { if (q.taken) { const m = L.mesh.get(q); if (m) m.visible = false; continue; } item(q, () => t3Pickup(q.kind === 'arm' ? 'arm' + q.t : q.kind === 'ammo' ? 'ammo' + q.w : q.kind), q.x, 0.22 + Math.sin(tNow * 2.5 + q.x) * 0.03, q.y).rotation.y = tNow * 1.5; }
-  for (const q of props) { const m = item(q, () => chest(q), q.x, 0, q.y), lid = m.userData.lid; if (lid) lid.rotation.x += ((q.open ? -1.7 : 0) - lid.rotation.x) * Math.min(1, dt * 6); }
+  for (const q of props) { const m = item(q, () => t3Props(q), q.x, 0, q.y), lid = m.userData.lid; if (lid) lid.rotation.x += ((q.open ? -1.7 : 0) - lid.rotation.x) * Math.min(1, dt * 6); }
   sync('es', eShots, mesh(ball(0.07), () => L.sm.fire), (m, s) => { m.material = L.sm[s.kind] || L.sm.fire; m.position.set(s.x, 0.45, s.y); m.scale.setScalar(s.kind === 'boulder' ? 2.6 : s.kind === 'bullet' ? 0.35 : s.big || 1); m.rotation.set(tNow * 9, tNow * 7, 0); });
   sync('pr', projectiles.filter((p) => p.kind !== 'flame' && p.kind !== 'fireball'), mesh(ball(0.03), () => L.sm.bullet), (m, p) => { m.position.set(p.x, p.z === undefined ? 0.45 : p.z, p.y); m.scale.setScalar(p.splash ? 2.2 : 1); });
   sync('ex', explosions, mesh(ball(0.5), () => L.add(0xff8020, 0.8)), (m, x) => { const t = x.timer / x.maxTime; m.position.set(x.x, 0.45, x.y); m.scale.setScalar(0.3 + t * 1.8); m.material.opacity = 0.85 * (1 - t); });
@@ -254,6 +254,7 @@ function draw(dt) {
   sync('fx', fxs, mesh(L.waveG, () => L.add(0xffffff, 1)), (m, f) => { const t = f.t / f.life; m.position.set(f.x, 0.08, f.y); m.rotation.x = Math.PI / 2; m.scale.setScalar(f.s0 + (f.s1 - f.s0) * t); m.material.opacity = 1 - t; m.material.color.setHex(f.cv === 'ringR' ? 0xff5020 : 0xcfe8ff); });
   K0.burn(S, L.fp);
   sync('be', beams, mesh(L.beamG, () => L.add(0xc070ff, 0.85)), (m, b) => { const ex = b.e.x, ey = b.e.y; m.position.set((ex + px) / 2, 0.45, (ey + py) / 2); m.scale.set(1 + Math.random(), 1 + Math.random(), Math.hypot(px - ex, py - ey)); m.lookAt(px, 0.45, py); });
+  try { const wm = t3MarksGet(); if (wm.g.parent !== S) S.add(wm.g); t3MarksStep(); } catch (err) {}   // fori e bruciature, come nei primi piani
   const R = T3.gl, old = [R.toneMapping, R.toneMappingExposure, R.outputEncoding, R.shadowMap.enabled];
   R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.15; R.outputEncoding = THREE.sRGBEncoding; R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
   R.render(S, cam);

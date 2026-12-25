@@ -49,7 +49,7 @@ function dark(root) {
   root.traverse((c) => {
     if (c.isSprite) { c.visible = false; return; } if (c.material && c.material.isShaderMaterial) return; if (!c.material || Array.isArray(c.material)) return;
     let m = conv.get(c.material);
-    if (!m) { const o = c.material; m = o.isMeshStandardMaterial ? o.clone() : std({ color: o.color || 0x888888, map: o.map || null, transparent: o.transparent, opacity: o.opacity }); m.emissive.setHex(0); m.onBeforeCompile = beam; conv.set(o, m); conv.set(m, m); }
+    if (!m) { const o = c.material; m = o.isMeshStandardMaterial ? o.clone() : std({ color: o.color || 0x888888, map: o.map || null, transparent: o.transparent, opacity: o.opacity, vertexColors: !!o.vertexColors }); m.emissive.setHex(0); m.onBeforeCompile = beam; conv.set(o, m); conv.set(m, m); }
     c.material = m; c.castShadow = c.receiveShadow = true;
   });
 }
@@ -142,7 +142,6 @@ function stalker(dt) {
   const want = c.st === 'scare' || c.move || (c.st === 'hunt' && d < 1.2) ? Math.atan2(px - c.x, py - c.y) : c.face; c.yaw += turn(c.yaw, want) * Math.min(1, dt * 10);
   if (mv > 0 && (c.step -= dt) <= 0) { c.step = c.spd > 3.2 ? 0.6 : 1.2; sfxAt('l5_skitter', c.x, c.y, 14, 0.7); }
 }
-const clamp01 = (v) => Math.max(0, Math.min(1, v));
 function tick(dt) {
   L.t += dt; L.bat = Math.max(0, L.bat - dt * 0.6); L.shake = Math.max(0, L.shake - dt); L.red = Math.max(0, L.red - dt);
   if ((L.ft -= dt) <= 0) { L.ft = 0.4; L.flow.fill(9999); bfs(blk, cell(player.x, player.y), L.flow); }
@@ -236,15 +235,6 @@ function creature() {   // scheletrico e nero: testa liscia senza occhi, bocca s
   }
   g.scale.setScalar(1.04); dark(g); L.scene.add(g); return g;
 }
-function chest(q) {   // contenitore stagno della stazione
-  const g = new THREE.Group(), big = q.type === 'chest', w = big ? 0.56 : 0.42, h = big ? 0.24 : 0.3, d = 0.34, inner = joint(g);
-  part(inner, box(w, h, d), M.rust, 0, h / 2 + 0.02, 0);
-  for (const x of [-1, 1]) for (const z of [-1, 1]) part(inner, box(0.05, h + 0.05, 0.05), M.chrome, x * w / 2, h / 2 + 0.02, z * d / 2);
-  part(inner, box(w * 0.78, h * 0.34, 0.012), M.hazard, 0, h * 0.45, d / 2 + 0.006);
-  const lid = joint(inner, 0, h + 0.03, -d / 2); part(lid, box(w + 0.02, 0.07, d + 0.02), M.rust, 0, 0.035, d / 2); for (const x of [-0.3, 0, 0.3]) part(lid, box(0.04, 0.025, d), M.chrome, x * w, 0.078, d / 2);
-  part(lid, box(0.1, 0.06, 0.02), M.chrome, 0, 0.02, d + 0.016); part(lid, ball(0.012), M.red, 0, 0.02, d + 0.03);
-  if (big) g.userData.lid = lid; inner.rotation.y = ((q.cell * 7) % 4) * Math.PI / 2; return g;
-}
 const ease = (o, k, x, y, z) => { const r = o.rotation; r.x += ((x || 0) - r.x) * k; r.y += ((y || 0) - r.y) * k; r.z += ((z || 0) - r.z) * k; };
 const POSES = [[0.1, 0.6, -2.5, 0.2, -0.4, 1.1, -1.6], [0.45, -0.5, -1.5, -0.1, -1.5, 0.1, -0.2], [-0.25, 0.2, 0.5, 1.3, 0.5, -1.3, -2.1], [0.7, -0.7, -0.3, 0.9, -2.8, -0.2, -0.9]];   // torso, testa, braccio sx x/z, braccio dx x/z, gomiti
 function animRobot(m, e, dt) {
@@ -321,10 +311,11 @@ function draw() {
   for (const e of enemies) { let m = L.mesh.get(e); if (!m) { m = robot(); L.mesh.set(e, m); m.position.set(e.x, 0, e.y); } if (Math.hypot(e.x - px, e.y - py) < 12) { m.visible = true; animRobot(m, e, dt); } else m.visible = false; }
   animCreature(L.beast, L.c, dt); burn(S, L.fp);
   for (const q of pickups) { const m = L.mesh.get(q); if (q.taken) { if (m) m.visible = false; continue; } item(q, () => t3Pickup(q.kind === 'arm' ? 'arm' + q.t : q.kind === 'ammo' ? 'ammo' + q.w : q.kind), q.x, q.y, 0.22 + Math.sin(tNow * 2.5 + q.x) * 0.03).rotation.y = tNow * 1.5; }
-  for (const q of props) { seen.add(q); const m = item(q, () => chest(q), q.x, q.y, 0), lid = m.userData.lid; if (lid) lid.rotation.x += ((q.open ? -1.7 : 0) - lid.rotation.x) * (1 - Math.exp(-dt * 6)); }
+  for (const q of props) { seen.add(q); const m = item(q, () => t3Props(q), q.x, q.y, 0), lid = m.userData.lid; if (lid) lid.rotation.x += ((q.open ? -1.7 : 0) - lid.rotation.x) * (1 - Math.exp(-dt * 6)); }
   for (const [o, m] of L.mesh) if (o.cell !== undefined && !seen.has(o)) m.visible = false;
   for (const g of L.grids) g.m.color.setHex(g.st === 2 ? (rnd() < 0.5 ? 0xffffff : 0x40b0ff) : g.st === 1 && Math.sin(tNow * 18) > 0 ? 0xffc020 : 0x333a44);
   if (L.door) L.door.visible = !doorOpen;
+  try { const wm = t3MarksGet(); if (wm.g.parent !== S) S.add(wm.g); t3MarksStep(); } catch (err) {}   // fori e bruciature, come nei primi piani
   const R = T3.gl, old = [R.toneMapping, R.toneMappingExposure, R.outputEncoding, R.shadowMap.enabled];
   R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.2; R.outputEncoding = THREE.sRGBEncoding; R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
   R.render(S, cam);
@@ -369,5 +360,5 @@ function burn(S, pool) {   // incendi a terra e getto del lanciafiamme
   pool.forEach((m, i) => { const v = list[i]; m.visible = !!v; if (v) { m.position.set(v[0], v[1], v[2]); m.scale.set(v[3], v[4], 1); } });
 }
 
-window.KIT3 = { flame, swap, burn, tex, panel, std, glow, part, joint, cyl, ball, box, cone, blotch, veins, chest, materials, get M() { return M; } };
+window.KIT3 = { flame, swap, burn, tex, panel, std, glow, part, joint, cyl, ball, box, cone, blotch, veins, materials, get M() { return M; } };
 })();

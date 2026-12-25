@@ -827,7 +827,6 @@ function t3Atk(u, e, dt, dist) {
 const RD = { act: [], max: 12, g: 6.5, step: 1 / 60 };
 const RD_NAMES = ['Hips', 'Spine1', 'Spine2', 'Neck', 'Head', null, 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm', 'LeftHand', 'RightHand', 'LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg', 'LeftFoot', 'RightFoot', 'LeftToeBase', 'RightToeBase'];
 const RD_MASS = [3, 2.2, 2.5, 1, 2.2, 0.5, 1.2, 1.2, 0.8, 0.8, 0.6, 0.6, 2, 2, 1.4, 1.4, 0.9, 0.9, 0.4, 0.4];
-const RD_RAD = [0.17, 0.17, 0.17, 0.08, 0.12, 0.05, 0.1, 0.1, 0.075, 0.075, 0.065, 0.065, 0.11, 0.11, 0.09, 0.09, 0.07, 0.07, 0.045, 0.045];   // raggio dei punti (in frazione della scala del mostro)
 const RD_KICK = [1, 1, 1.05, 1.1, 1.2, 1.2, 1, 1, 0.9, 0.9, 0.85, 0.85, 0.85, 0.85, 0.7, 0.7, 0.6, 0.6, 0.6, 0.6];   // quanta della spinta iniziale prende ogni punto (colpo di arma)
 const RD_KICKB = [1, 1, 1, 1.05, 1.1, 1.1, 1, 1, 1, 1, 1, 1, 0.95, 0.95, 0.9, 0.9, 0.85, 0.85, 0.85, 0.85];   // scoppio: l'onda d'urto investe tutto il corpo, quasi uguale per tutti i punti
 const RD_SEG = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [6, 8], [8, 10], [7, 9], [9, 11], [12, 14], [14, 16], [16, 18], [13, 15], [15, 17], [17, 19]];   // segmenti del corpo (busto, collo, testa, braccia, gambe): servono alle collisioni tra le parti
@@ -1392,26 +1391,47 @@ function t3MCrate(B, v) {
 }
 
 // baule: corpo aperto (dentro: ossa e un po' di oro), coperchio a parte che ruota sulla cerniera
-function t3MChest(B) {
-  const R = B.R, W = 0.46, D = 0.3, H = 0.2, T = ['#d4bea0', '#b8a084', '#c8b092'];
-  B.box('wood', [W, 0.03, D], [0, 0.015, 0], '#6a5440');
-  B.box('wood', [W, H, 0.03], [0, H / 2, D / 2 - 0.015], T[0]); B.box('wood', [W, H, 0.03], [0, H / 2, -D / 2 + 0.015], T[1]);
-  for (const sx of [-1, 1]) B.box('wood', [0.03, H, D - 0.06], [sx * (W / 2 - 0.015), H / 2, 0], T[2]);
-  B.box('wood', [W - 0.06, 0.01, D - 0.06], [0, 0.035, 0], '#0e0806', { ao: false });
-  for (let i = 0; i < 7; i++) B.cyl('glow', [0.022, 0.022, 0.006, 8], [(R() - 0.5) * 0.28, 0.045 + R() * 0.02, (R() - 0.5) * 0.14], '#b88a30', { r: [(R() - 0.5) * 0.4, 0, (R() - 0.5) * 0.4], ao: false });   // monete
-  B.skull([-0.1, 0.085, 0.03], 0.9, [0.1, 0.7, 0.2], { jaw: 0.3 }); B.bone([0.02, 0.05, -0.05], [0.16, 0.06, 0.06]);
-  for (const sx of [-1, 1]) { B.box('iron', [0.04, H + 0.004, D + 0.012], [sx * 0.15, H / 2, 0], '#bca494'); for (const sz of [-1, 1]) B.box('iron', [0.04, H + 0.006, 0.04], [sx * (W / 2 - 0.01), H / 2, sz * (D / 2 - 0.01)], '#a8907e'); }
-  for (const x of [-0.15, 0.15]) for (const y of [0.05, 0.1, 0.15]) B.sph('iron', 0.007, [x, y, D / 2 + 0.008], '#d0b8a0', { w: 5, h: 4 });   // borchie
-  B.box('iron', [0.07, 0.075, 0.012], [0, 0.145, D / 2 + 0.008], '#b09c8c'); B.skull([0, 0.15, D / 2 + 0.02], 0.33, [0, 0, 0]);   // serratura a teschio
-  B.dec(2, 0.11, 0.17, [-0.07, 0.1, D / 2 + 0.0016]); B.dec(0, 0.1, 0.1, [0.085, 0.09, D / 2 + 0.0016]); B.dec(5, 0.5, 0.5, [0, 0.003, 0.2], [-1.5708, 0, 0]);
+// baule-mimo: assi, fasce, coperchio a botte CAVO con fodera, zanne sui bordi. Un tema per ogni piano.
+const T3CHEST = [   // materiale, legno, scuro, fasce (materiale, colore), fodera, zanne
+  ['wood', '#c8aa88', '#9c8066', 'iron', '#a89080', '#6a0c10', '#e8dcc0'],   // segrete: ossa e ferro
+  ['iron', '#7c8a7c', '#56625a', 'iron', '#8a4a30', '#4a0808', '#cfc8b0'],   // edificio: cassa d'obitorio arrugginita
+  ['wood', '#5a3038', '#3a1c22', 'iron', '#e0b850', '#8a0818', '#f0ead8'],   // castello: gotico con oro
+  ['wood', '#6c7c48', '#48562e', 'wood', '#384222', '#2c3c0c', '#c8c890'],   // palude: legno marcio e radici
+  ['iron', '#d0aa18', '#2c2a1e', 'iron', '#282418', '#2c8010', '#b8e070'],   // fabbrica: fusto tossico
+  ['iron', '#8892a2', '#4c5462', 'iron', '#2c3038', '#40080c', '#dce1e8']];  // stazione: contenitore stagno violato
+function t3MChest(B, f) {
+  const [k, c1, c2, bk, bc, lin, th] = T3CHEST[f] || T3CHEST[0], R = B.R, W = 0.46, D = 0.3, H = 0.2;
+  B.box(k, [W, 0.03, D], [0, 0.015, 0], c2);
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 3; i++) { B.box(k, [W, H / 3 - 0.004, 0.028], [0, H / 6 + i * H / 3, s * (D / 2 - 0.014)], i % 2 ? c2 : c1); B.box(k, [0.028, H / 3 - 0.004, D - 0.056], [s * (W / 2 - 0.014), H / 6 + i * H / 3, 0], i % 2 ? c1 : c2); }
+    B.box('flesh', [W - 0.06, H - 0.03, 0.006], [0, H / 2 + 0.012, s * (D / 2 - 0.032)], lin, { ao: false });
+    B.box(bk, [0.038, H + 0.006, D + 0.014], [s * 0.15, H / 2, 0], bc);
+    for (const z of [-1, 1]) { B.box(bk, [0.042, H + 0.012, 0.042], [s * (W / 2 - 0.012), H / 2, z * (D / 2 - 0.012)], bc); B.sph(bk, 0.016, [s * (W / 2 - 0.012), H + 0.008, z * (D / 2 - 0.012)], bc, { w: 8, h: 6 }); }
+  }
+  B.box('flesh', [W - 0.06, 0.012, D - 0.06], [0, 0.036, 0], lin, { ao: false });
+  for (let i = 0; i < 11; i++) { const x = -0.19 + i * 0.038, l = 0.028 + R() * 0.028; if (Math.abs(x) > 0.04) B.cone('bone', [0.009, l, 6], [x, H + l / 2 - 0.004, D / 2 - 0.02], th, { r: [-0.12, 0, (R() - 0.5) * 0.35] }); B.cone('bone', [0.007, l * 0.7, 5], [x, H + l * 0.35, -D / 2 + 0.045], th); }
+  B.skull([-0.09, 0.085, 0.02], 0.9, [0.2, 0.7, 0.25], { jaw: 0.6 }); B.bone([0.02, 0.05, -0.05], [0.17, 0.09, 0.07]); B.bone([0.12, 0.05, 0.06], [0.0, 0.07, -0.07]);
+  B.box(bk, [0.075, 0.085, 0.012], [0, 0.135, D / 2 + 0.01], bc); B.skull([0, 0.14, D / 2 + 0.022], 0.4, [0, 0, 0], { jaw: 0.5 });
+  B.dec(2, 0.1, 0.16, [-0.08, 0.1, D / 2 + 0.0018]); B.dec(0, 0.1, 0.1, [0.09, 0.09, D / 2 + 0.0018]); B.dec(5, 0.5, 0.5, [0, 0.003, 0.2], [-1.5708, 0, 0]);
+  if (f === 1) { B.box('flesh', [0.022, 0.075, 0.004], [-0.085, 0.11, D / 2 + 0.004], '#a01010'); B.box('flesh', [0.07, 0.022, 0.004], [-0.085, 0.11, D / 2 + 0.005], '#a01010'); }
+  if (f === 3) { for (let i = 0; i < 6; i++) { const x = -0.2 + i * 0.08; B.bone([x, 0, D / 2 + 0.03 + R() * 0.03], [x + (R() - 0.5) * 0.12, 0.07 + R() * 0.12, D / 2 + 0.005]); B.sph('glow', 0.008 + R() * 0.008, [x + 0.03, 0.02 + R() * 0.08, D / 2 + 0.012], '#70c040', { w: 7, h: 5 }); } }
+  if (f === 4) { for (let i = 0; i < 6; i++) B.box('iron', [0.022, H * 1.05, 0.003], [-0.2 + i * 0.08, H / 2, D / 2 + 0.003], '#181610', { r: [0, 0, -0.6] }); B.box('glow', [W - 0.08, 0.012, D - 0.08], [0, 0.048, 0], '#60d820', { ao: false }); }
+  if (f === 5) { for (let i = 0; i < 4; i++) B.sph('glow', 0.008, [-0.2 + i * 0.022, 0.17, D / 2 + 0.008], i < 3 ? '#ff2818' : '#30ff70', { w: 6, h: 5 }); for (const s of [-1, 1]) B.tor('iron', [0.035, 0.007, 6, 12], [s * (W / 2 + 0.012), 0.11, 0], '#9098a8', { r: [0, 1.5708, 0] }); }
 }
-function t3MChestLid(B) {
-  const W = 0.46, D = 0.3, r = 0.15;
-  B.box('wood', [W - 0.01, 0.025, D - 0.01], [0, 0.0125, D / 2], '#5a4632');
-  B.cyl('wood', [r, r, W, 14, 0, 3.1416], [0, 0.025, D / 2], '#c8b08e', { r: [0, 0, 1.5708], s: [0.55, 1, 1] });   // cupola
-  for (const sx of [-1, 1]) { B.cyl('iron', [r + 0.004, r + 0.004, 0.04, 14, 0, 3.1416], [sx * 0.15, 0.025, D / 2], '#b09888', { r: [0, 0, 1.5708], s: [0.555, 1, 1] }); B.box('iron', [0.05, 0.04, 0.014], [sx * 0.15, 0.02, 0.004], '#9a8678'); }
-  B.box('wood', [W, 0.032, 0.02], [0, 0.016, D - 0.01], '#a89078');
-  B.dec(4, 0.3, 0.2, [0.04, -0.0025, D / 2 + 0.02], [1.5708, 0, 0]); B.dec(0, 0.1, 0.1, [-0.12, -0.0025, D / 2 - 0.05], [1.5708, 0, 0]); B.dec(2, 0.12, 0.2, [0.15, -0.0025, D / 2], [1.5708, 0, 0]);   // dentro il coperchio: graffi e sangue
+function t3MChestLid(B, f) {
+  const [k, c1, c2, bk, bc, lin, th] = T3CHEST[f] || T3CHEST[0], R = B.R, W = 0.46, D = 0.3;
+  const arc = (key, x, w, t, rz, ry, c, c0) => { for (let i = 0; i < 9; i++) { const a = (i + 0.5) / 9 * Math.PI, ang = Math.atan2(Math.cos(a) * ry, Math.sin(a) * rz); B.box(key, [w, t, Math.PI * (rz + ry) / 18 * 1.1], [x, Math.sin(a) * ry + 0.006, D / 2 - Math.cos(a) * rz], i % 2 && c0 ? c0 : c, { r: [-ang, 0, 0], ao: false }); } };
+  arc(k, 0, W - 0.02, 0.018, 0.143, 0.1, c1, c2); arc('flesh', 0, W - 0.06, 0.005, 0.126, 0.083, lin);
+  for (const s of [-1, 1]) {
+    arc(bk, s * 0.15, 0.04, 0.012, 0.152, 0.11, bc);
+    for (let i = 0; i < 5; i++) { const y = (i + 0.5) * 0.02, z = 0.143 * Math.sqrt(1 - (y / 0.103) ** 2); B.box(k, [0.02, 0.021, z * 2], [s * (W / 2 - 0.018), y + 0.004, D / 2], c2); }
+    B.box(k, [W, 0.022, 0.026], [0, 0.011, D / 2 + s * (D / 2 - 0.013)], c2);
+  }
+  for (let i = 0; i < 12; i++) { const x = -0.2 + i * 0.036, l = 0.03 + R() * 0.035; B.cone('bone', [0.009, l, 6], [x, -l / 2 + 0.004, D - 0.022], th, { r: [Math.PI + 0.1, 0, (R() - 0.5) * 0.35] }); }
+  for (let i = 0; i < 3; i++) B.bone([-0.12 + i * 0.12, 0.075, D / 2 + 0.02], [-0.1 + i * 0.12 + (R() - 0.5) * 0.06, -0.01, D / 2 + 0.07]);
+  B.sph('bone', 0.028, [0, 0.11, D / 2 + 0.04], '#e8e0d0', { w: 10, h: 8 }); B.sph('glow', 0.013, [0, 0.118, D / 2 + 0.064], f === 3 ? '#c8e020' : f === 5 ? '#ff2010' : f === 4 ? '#60ff20' : '#e06010', { w: 8, h: 6 }); B.tor(bk, [0.03, 0.007, 6, 14], [0, 0.114, D / 2 + 0.052], bc, { r: [-0.5, 0, 0] });
+  if (f === 2) for (const s of [-1, 1]) { B.cone('iron', [0.022, 0.09, 7], [s * 0.21, 0.12, D / 2], '#e0b850', { r: [0, 0, -s * 0.6] }); B.cone('iron', [0.012, 0.06, 6], [s * 0.15, 0.13, D / 2 + 0.07], '#e0b850', { r: [0.7, 0, 0] }); }
+  B.dec(0, 0.1, 0.1, [-0.12, -0.003, D / 2 - 0.05], [1.5708, 0, 0]);
 }
 
 // barile con sangue e un morto che si aggrappa al bordo
@@ -1574,7 +1594,7 @@ function t3PropBuild(B, n, v) {
   else if (n === 'barrel') t3MBarrel(B);
   else if (n === 'urn') t3MUrn(B);
   else if (n === 'bones') t3MBones(B, v);
-  else if (n === 'chest') t3MChest(B);
+  else if (n === 'chest') t3MChest(B, vr);
   else t3MCrate(B, v);
 }
 
@@ -1583,12 +1603,12 @@ function t3Props(q) {   // oggetti di scena horror: armature, rastrelliere, cass
   if (n === 'xbarrel') {
     for (const [geo, c, y] of [[new THREE.CylinderGeometry(0.17, 0.17, 0.5, 10), '#8a2418', 0.25], [new THREE.CylinderGeometry(0.175, 0.175, 0.05, 10), '#e0b020', 0.3]]) { const o = new THREE.Mesh(geo, t3Mat(c)); o.position.y = y; g.add(o); }
   } else {
-    const vr = n === 'crate' ? hs % 4 : n === 'bones' ? hs % 3 : 0;   // variante stabile per ogni oggetto
+    const vr = n === 'crate' ? hs % 4 : n === 'bones' ? hs % 3 : n === 'chest' ? curFloor : 0;   // variante stabile per ogni oggetto
     for (const p of t3PropGeo(n + '#' + vr, B => t3PropBuild(B, n, vr))) g.add(new THREE.Mesh(p.g, p.m));
     g.userData.brk = n + '#' + vr; g.userData.nm = n;   // serve a spezzarlo quando viene distrutto
     if (n === 'chest') {   // il coperchio ruota sulla cerniera sul retro (t3Sync lo apre)
       const lid = new THREE.Group(); lid.position.set(0, 0.2, -0.15);
-      for (const p of t3PropGeo('chestLid', t3MChestLid, 0.2)) lid.add(new THREE.Mesh(p.g, p.m));
+      for (const p of t3PropGeo('chestLid' + curFloor, (B) => t3MChestLid(B, curFloor), 0.2)) lid.add(new THREE.Mesh(p.g, p.m));
       g.add(lid); g.userData.lid = lid;
     }
   }
@@ -2391,15 +2411,6 @@ function vmhPath(K, rc) {   // dal punto K (x, z): un tratto dritto tangente al 
   };
 }
 
-function vmhPoly(pts, step) {   // punti equidistanti lungo una spezzata [[x, y]...], con la direzione del tratto
-  const out = []; let acc = 0, next = 0;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[i], b = pts[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1e-6, t = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
-    while (next <= acc + L) { const u = (next - acc) / L; out.push({ p: [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u], t }); next += step; }
-    acc += L;
-  }
-  return out;
-}
 
 function vmhOnBack(B, R, pts, o) {   // tubo sottile che segue la superficie del dorso: pts [[x, y]...]; o: { k: materiale, c: colore, a, b: raggi, lift: altezza }
   const rs = pts.map(q => ({ c: [q[0], q[1], vmhSurf(q[0], q[1], R) + o.lift], d: [0, 0, 1], a: o.a, b: o.b || o.a }));
@@ -2691,7 +2702,6 @@ function t3PerfFrame(a, b, c) {
   if (P.low >= 2) { P.prev = P.res; P.base = fps; P.chk = true; t3SetRes(P.res - 0.15); P.low = 0; P.wait = 2; }
   else if (P.hi >= 8) { t3SetRes(P.res + 0.15); P.hi = 0; P.wait = 2; }
 }
-function t3PerfText() { return T3.on && T3.cv && T3.cv.style.display !== 'none' ? T3P.txt : ''; }
 
 // ---------------- schermata di caricamento e preparazione a pezzetti ----------------
 // La prima costruzione di un piano e un lavoro lungo (soprattutto il piano 1: tutte le pietre in alta risoluzione). Prima si mostra una schermata con un cerchio che gira

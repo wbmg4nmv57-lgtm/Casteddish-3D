@@ -535,12 +535,6 @@ function l3MistTex() {
   g.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
 // tessera di rumore a toni di grigio: da' un po' di grana a pelle e stoffe
-function l3GrainTex() {
-  if (L3.tex.grain) return L3.tex.grain;
-  const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d'), im = g.createImageData(128, 128), R = hwRng(8401), f = hwNoise(R, 16, 16, 128);
-  for (let i = 0; i < 128 * 128; i++) { const v = 96 + f[i] * 120 + (R() - 0.5) * 30; im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = v; im.data[i * 4 + 3] = 255; }
-  g.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; return L3.tex.grain = t;
-}
 
 // materiali del livello (si creano una volta sola)
 function l3Mat(key, make, o) {
@@ -610,11 +604,6 @@ function l3OBox(M, c, h, ax, ay, az, col, flat) {
 }
 function l3Box(M, c, h, col, flat) { l3OBox(M, c, h, l3AX, l3AY, l3AZ, col, flat); }
 // assi ruotati: prima attorno a z (rz), poi attorno a y (ry)
-function l3Axes(rz, ry) {
-  const cz = Math.cos(rz), sz = Math.sin(rz), cy = Math.cos(ry), sy = Math.sin(ry);
-  const rot = (v) => [v[0] * cy + v[2] * sy, v[1], -v[0] * sy + v[2] * cy];
-  return [rot([cz, sz, 0]), rot([-sz, cz, 0]), rot([0, 0, 1])];
-}
 // cilindro (o cono) tra due punti
 function l3Cyl(M, a, b, r0, r1, seg, col, caps) {
   const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.hypot(d[0], d[1], d[2]) || 1e-4, ax = [d[0] / L, d[1] / L, d[2] / L];

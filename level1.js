@@ -693,11 +693,6 @@ function hwdWob(R, a, b, amp, step) {   // linea a mano libera tra due punti: os
   for (let i = 0; i <= n; i++) { const t = i / n, o = (i === 0 || i === n) ? 0 : (R() - 0.5) * 2 * amp; P.push([a[0] + (b[0] - a[0]) * t + nx * o, a[1] + (b[1] - a[1]) * t + ny * o]); }
   return P;
 }
-function hwdArc(R, cx, cy, r, a0, a1, amp) {   // arco tracciato a mano
-  const n = Math.max(6, Math.round(Math.abs(a1 - a0) * r / 5)), P = [];
-  for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n, k = r + (R() - 0.5) * amp * 2; P.push([cx + Math.cos(a) * k, cy + Math.sin(a) * k]); }
-  return P;
-}
 // Colatura: scende dritta per gravita, si assottiglia e finisce in una goccia piu grossa
 function hwdDrip(L, R, x, y, len, w, o) {
   o = o || {}; const wob = (R() - 0.5) * Math.min(2.4, len * 0.07), n = Math.max(8, Math.round(len / 0.45)), P = [], bead = 1.45 + R() * 0.5;
@@ -1289,9 +1284,6 @@ function crpTube(Z, M, pts, r0, r1, col, seg, cap) {   // tubo che segue una spe
   for (let i = 0; i < n - 1; i++) for (let j = 0; j < seg; j++) { const p0 = base + i * seg + j, p1 = base + i * seg + (j + 1) % seg, p2 = p0 + seg, p3 = p1 + seg; M.i.push(p0, p2, p1, p1, p2, p3); }
   if (cap) for (const e of [0, n - 1]) { const q = crpQ(Z, pts[e]), ci = hwPush(M, Z.T, q[0], q[1], q[2], col), b0 = base + e * seg; for (let j = 0; j < seg; j++) M.i.push(ci, b0 + j, b0 + (j + 1) % seg); }
 }
-function crpFlat(Z, M, p, rx, rz, col, seg, ry) {   // pozza o macchia appoggiata a terra (ellisse schiacciata)
-  crpEll(Z, M, [p[0], 0.004 + (ry || 0.003), p[1]], [rx, ry || 0.003, rz], col, seg || 10);
-}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Parti del corpo
@@ -1661,7 +1653,6 @@ function crpBody(Z, kind, poseName) {
   }
   if (Z.q > 1) { crpDetail(Z, X); crpTopUp(Z, X, Z.minTris || 10800); }
 }
-function crpKindDummy() {}
 function crpKind(R) { const v = R(); return v < .5 ? 'bone' : v < .76 ? 'rot' : 'fresh'; }
 function crpPose(R) { let t = 0; for (const e of CRP_POSE_W) t += e[1]; let v = R() * t; for (const e of CRP_POSE_W) { v -= e[1]; if (v <= 0) return e[0]; } return 'sitA'; }
 
@@ -2145,6 +2136,7 @@ function t3MarksGet() {
     for (const type in HWM) { B.v[type] = []; for (let k = 0; k < HWM[type].n; k++) B.todo.push([type, k]); }
     T3.scene.add(B.g);
   }
+  if (curFloor <= 3 && B.g.parent !== T3.scene) T3.scene.add(B.g);   // tornando dai piani 5 e 6
   if (B.ver !== W1.ver) { B.ver = W1.ver; for (const t in B.v) for (const V of B.v[t]) if (V) { V.n = 0; V.im.count = 0; } }   // nuovo piano o nuova partita: muri puliti
   return B;
 }
@@ -2155,7 +2147,7 @@ function t3MarksStep() {   // una variante per fotogramma, appena il 3D parte: n
 // cx, cy: la cella del muro; face: la faccia colpita (0/1 = colpita muovendosi verso +x/-x, 2/3 = verso +y/-y); along: posizione lungo la faccia (0..1); z: quota del colpo sopra il pavimento
 function t3WallMark(cx, cy, face, along, z, type, size) {
   try {
-    if (!T3.on || T3.failed || !T3.scene || curFloor > 3) return;   // piani 1, 2, 3 e 4 in 3D
+    if (!T3.on || T3.failed || !T3.scene) return;   // piani 1, 2, 3 e 4 in 3D
     if (!HWM[type]) type = 'hole';
     const B = t3MarksGet(), d = HWM_FACE[face], dx = HWM_DIRS[d][0], dz = HWM_DIRS[d][1], nx = cx + dx, ny = cy + dz;
     if (nx < 0 || ny < 0 || nx >= N || ny >= N) return;

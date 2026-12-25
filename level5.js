@@ -47,7 +47,7 @@ const beam = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <fog
 const conv = new Map();
 function dark(root) {
   root.traverse((c) => {
-    if (c.isSprite) { c.visible = false; return; } if (!c.material || Array.isArray(c.material)) return;
+    if (c.isSprite) { c.visible = false; return; } if (c.material && c.material.isShaderMaterial) return; if (!c.material || Array.isArray(c.material)) return;
     let m = conv.get(c.material);
     if (!m) { const o = c.material; m = o.isMeshStandardMaterial ? o.clone() : std({ color: o.color || 0x888888, map: o.map || null, transparent: o.transparent, opacity: o.opacity }); m.emissive.setHex(0); m.onBeforeCompile = beam; conv.set(o, m); conv.set(m, m); }
     c.material = m; c.castShadow = c.receiveShadow = true;
@@ -304,11 +304,11 @@ function build() {
   for (const s of L.stations) { part(S, cyl(0.16, 0.22, 0.55), wallM, s.x, 0.27, s.y); part(S, cyl(0.19, 0.19, 0.05), std({ color: 0x20c070, roughness: 0.3 }), s.x, 0.6, s.y); }
   if (stairs) { L.door = part(S, box(1, 1.15, 1), M.hazard, (doorCell % N) + 0.5, 0.575, ((doorCell / N) | 0) + 0.5); part(S, cyl(0.42, 0.42, 0.03), M.chrome, stairs.x, 0.015, stairs.y, false); }
   S.traverse((o) => { if (o.material) { o.material.onBeforeCompile = beam; conv.set(o.material, o.material); } });
-  L.beast = creature();
+  L.beast = creature(); L.fp = [];
 }
 function item(o, fn, x, z, y) {
   let m = L.mesh.get(o);
-  if (!m) { try { m = fn(); } catch (err) { m = new THREE.Mesh(box(0.3, 0.2, 0.3), M.chrome); } dark(m); L.scene.add(m); L.mesh.set(o, m); }
+  if (!m) { try { m = fn(); } catch (err) { m = new THREE.Mesh(box(0.3, 0.2, 0.3), M.chrome); } swap(m); dark(m); L.scene.add(m); L.mesh.set(o, m); }
   m.position.set(x, y, z); return m;
 }
 function draw() {
@@ -319,7 +319,7 @@ function draw() {
   L.spot.position.set(px - player.dirY * 0.1, 0.56, py + player.dirX * 0.1); L.spot.target.position.set(px + player.dirX * 4, 0.45, py + player.dirY * 4);
   L.spot.intensity = 2.6 * (L.bat <= 0 ? 0.22 : L.bat < 20 && rnd() < 0.15 ? 0.3 : 1) * (L.c.st === 'scare' && rnd() < 0.25 ? 0.15 : 1);
   for (const e of enemies) { let m = L.mesh.get(e); if (!m) { m = robot(); L.mesh.set(e, m); m.position.set(e.x, 0, e.y); } if (Math.hypot(e.x - px, e.y - py) < 12) { m.visible = true; animRobot(m, e, dt); } else m.visible = false; }
-  animCreature(L.beast, L.c, dt);
+  animCreature(L.beast, L.c, dt); burn(S, L.fp);
   for (const q of pickups) { const m = L.mesh.get(q); if (q.taken) { if (m) m.visible = false; continue; } item(q, () => t3Pickup(q.kind === 'arm' ? 'arm' + q.t : q.kind === 'ammo' ? 'ammo' + q.w : q.kind), q.x, q.y, 0.22 + Math.sin(tNow * 2.5 + q.x) * 0.03).rotation.y = tNow * 1.5; }
   for (const q of props) { seen.add(q); const m = item(q, () => chest(q), q.x, q.y, 0), lid = m.userData.lid; if (lid) lid.rotation.x += ((q.open ? -1.7 : 0) - lid.rotation.x) * (1 - Math.exp(-dt * 6)); }
   for (const [o, m] of L.mesh) if (o.cell !== undefined && !seen.has(o)) m.visible = false;
@@ -345,5 +345,29 @@ render3D = function () {
     return true;
   } catch (err) { console.error('Livello 5:', err); return false; }
 };
-window.KIT3 = { tex, panel, std, glow, part, joint, cyl, ball, box, cone, blotch, veins, chest, materials, get M() { return M; } };
+/* ---------- fiamme vere: lingue di fuoco animate che guardano sempre la camera (usate anche dal livello 6) ---------- */
+let fmat = null, fgeo = null;
+function flame(w, h) {
+  if (!fmat) { fgeo = new THREE.PlaneGeometry(1, 1); fgeo.translate(0, 0.5, 0);
+    fmat = new THREE.ShaderMaterial({ uniforms: { t: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: 'varying vec2 v; varying float s; void main(){ v = uv; vec4 c = modelMatrix * vec4(0.,0.,0.,1.); s = c.x * 7. + c.z * 13.; vec4 m = viewMatrix * c; m.xy += position.xy * vec2(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz)); gl_Position = projectionMatrix * m; }',
+      fragmentShader: 'uniform float t; varying vec2 v; varying float s; float h(vec2 p){ return fract(sin(dot(p, vec2(41.3,289.1))) * 43758.5); } float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+1.), f.x), f.y); } void main(){ float q = n(vec2(v.x*4.+s, v.y*3.-t*4.))*.65 + n(vec2(v.x*9., v.y*7.-t*7.+s))*.35; float x = (v.x-.5)*2. + (q-.5)*1.4*v.y; float w = (1.-v.y)*sqrt(v.y)*2.2; float a = smoothstep(0., .5, w - abs(x) + (q-.5)*.9*v.y) * smoothstep(0., .08, v.y); vec3 c = mix(vec3(.85,.1,0.), vec3(1.,.55,.04), smoothstep(0.,.6,a)); c = mix(c, vec3(1.,.95,.7), smoothstep(.6,1.,a) * max(0., 1.-v.y*1.5)); gl_FragColor = vec4(c * 1.4, a); }' }); }
+  const m = new THREE.Mesh(fgeo, fmat); m.scale.set(w, h, 1); m.frustumCulled = false; return m;
+}
+function swap(model) {   // le fiammelle a cono dei modelli (molotov, lanciafiamme) diventano fiamme
+  const fm = T3.pk && T3.pk.mat && T3.pk.mat.flame, found = []; if (!fm) return model;
+  model.traverse((c) => { if (c.isMesh && c.material === fm) found.push(c); });
+  for (const c of found) { const b = new THREE.Box3().setFromBufferAttribute(c.geometry.attributes.position), z = b.getSize(new THREE.Vector3()), o = b.getCenter(new THREE.Vector3()), f = flame(Math.max(z.x, z.z, 0.02) * 2.2, Math.max(z.y, 0.03) * 2.2); f.position.set(o.x, b.min.y, o.z); c.parent.add(f); c.visible = false; }
+  return model;
+}
+function burn(S, pool) {   // incendi a terra e getto del lanciafiamme
+  const list = [];
+  for (const f of fires) { const k = Math.min(1, f.life); for (let i = 0; i < 8; i++) { const a = i * 2.4, r = f.r * 0.75 * Math.sqrt(i / 8); list.push([f.x + Math.cos(a) * r, 0, f.y + Math.sin(a) * r, (i ? 0.22 : 0.34) * k, (i ? 0.32 : 0.6) * k * (0.85 + 0.25 * Math.sin(tNow * 11 + i * 2 + f.x))]); } }
+  for (const p of projectiles) if (p.kind === 'flame' || p.kind === 'fireball') for (let i = 0; i < 3; i++) list.push([p.x - p.dirX * i * 0.16, (p.z === undefined ? 0.45 : p.z) - 0.1, p.y - p.dirY * i * 0.16, 0.24 - i * 0.04, 0.26 - i * 0.03]);
+  while (pool.length < list.length) { const m = flame(1, 1); S.add(m); pool.push(m); }
+  if (fmat) fmat.uniforms.t.value = tNow;
+  pool.forEach((m, i) => { const v = list[i]; m.visible = !!v; if (v) { m.position.set(v[0], v[1], v[2]); m.scale.set(v[3], v[4], 1); } });
+}
+
+window.KIT3 = { flame, swap, burn, tex, panel, std, glow, part, joint, cyl, ball, box, cone, blotch, veins, chest, materials, get M() { return M; } };
 })();

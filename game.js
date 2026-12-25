@@ -701,7 +701,7 @@ function loadFloor(prog) {
   if (cells.length < 30) { cells = []; for (let n = 0; n < N * N; n++) if (dd[n] < 9999) cells.push(n); }
   const pc = () => { const n = cells[Math.floor(srand() * cells.length)]; return [(n % N) + 0.5, Math.floor(n / N) + 0.5]; };
   enemies = []; pickups.length = 0; projectiles = []; explosions = []; blasts.length = 0; fuses.length = 0; shake.t = 0; flashA = 0; if (flashEl) flashEl.style.opacity = 0; canvas.style.transform = ''; eShots.length = 0; strikes.length = 0; beams.length = 0; fxs.length = 0; power.on = true; power.t = 6; power.fl = 0; powerK = 1;
-  ensureSprites(f === 4 ? ['skel'] : [ENEMY_OF[f]]);
+  
   if (f === 4) { pairIdx = 0; pairWait = 0; skelT = 8; spawnPair(); }
   else {
     // Spread the enemies out: far from the start (nobody reaches you at once) and never bunched together
@@ -913,14 +913,6 @@ function limb(c, x, y, a1, l1, a2, l2, w, col) {
   return [x2, y2, a];
 }
 
-function claws(c, x, y, a) {
-  c.fillStyle = '#e8dcc0';
-  for (let i = -1; i <= 1; i++) {
-    const b = a + i * 0.45, tx = x + Math.sin(b) * 9, ty = y + Math.cos(b) * 9;
-    c.beginPath(); c.moveTo(x + Math.cos(b) * 1.8, y - Math.sin(b) * 1.8);
-    c.lineTo(x - Math.cos(b) * 1.8, y + Math.sin(b) * 1.8); c.lineTo(tx, ty); c.fill();
-  }
-}
 
 /* ======================================================================
    CASTEDDISH - Aspetto dei mostri
@@ -936,7 +928,6 @@ const STY = {
   boss: { c1: '#b8805c', c2: '#e0b090', limb: '#a87050', arm: '#b88060', eye: '#ffffff', cloth: '#4a3a2a', lw: 11, belly: 15, len: 0.8, nofang: 1, weapon: 'hammer' },
   skel: { c1: '#cfc6a8', c2: '#efe8d0', limb: '#d8d0b8', arm: '#d8d0b8', eye: '#000', lw: 3, skull: 1, weapon: 'sword', pool: 'none' }
 };
-const SPR = {};
 const boltCanvas = mk();
 
 function head(c, cx, cy, tilt, jaw, st, back, glow) {
@@ -1025,156 +1016,6 @@ const VARS = {
   bk: [[null]], golem: [[null]], lich: [[null]], knight: [[null]], spider: [[null]], inferno: [[null]], cyclops: [[null]], vamp: [[null]], wyrm: [[null]], storm: [[null]]
 };
 
-// Weapon held in the right hand: grip at (x, y), b = tilt from straight up (clockwise). In the local frame up is -y.
-function heldWeapon(c, kind, x, y, b, o, flash) {
-  o = o || {};
-  const ghost = !!o.ghost, M = ghost ? '#d8f2ff' : o.blade || '#cfd6dd', D = ghost ? '#6fa8cf' : o.dark || '#7e8791', H = ghost ? '#2c3a52' : o.handle || '#6b4423';
-  c.save(); c.translate(x, y); c.rotate(b); const sc = o.sc || 1; c.scale(sc, sc);
-  c.lineCap = c.lineJoin = 'round'; c.strokeStyle = '#150404';
-  if (ghost) { c.shadowColor = '#8fe8ff'; c.shadowBlur = 7; }
-  const shaft = (top, bot, w, col) => {
-    c.lineWidth = w + 2.5; c.beginPath(); c.moveTo(0, bot); c.lineTo(0, top); c.stroke();
-    c.strokeStyle = col; c.lineWidth = w; c.stroke(); c.strokeStyle = '#150404';
-  };
-  const fill = (col) => { c.fillStyle = col; c.lineWidth = 1.2; c.fill(); c.stroke(); };
-  const orb = (ox, oy, col) => {
-    const g = c.createRadialGradient(ox, oy, 1, ox, oy, 7); g.addColorStop(0, '#ffffff'); g.addColorStop(0.45, col); g.addColorStop(1, col + '00');
-    c.fillStyle = g; c.beginPath(); c.arc(ox, oy, 7, 0, 7); c.fill();
-  };
-  switch (kind) {
-    case 'axe2': {   // double-bladed axe
-      shaft(-30, 8, 3, H);
-      const g = c.createLinearGradient(-16, 0, 16, 0); g.addColorStop(0, D); g.addColorStop(0.5, M); g.addColorStop(1, D);
-      for (const sd of [-1, 1]) {
-        c.beginPath(); c.moveTo(sd * 1.5, -37); c.bezierCurveTo(sd * 10, -39, sd * 18, -33, sd * 16, -27); c.bezierCurveTo(sd * 18, -21, sd * 10, -15, sd * 1.5, -17);
-        c.bezierCurveTo(sd * 6, -22, sd * 6, -32, sd * 1.5, -37); c.closePath(); fill(g);
-      }
-      c.beginPath(); c.moveTo(-2, -36); c.lineTo(0, -42); c.lineTo(2, -36); c.closePath(); fill(D);
-      break;
-    }
-    case 'mace':
-      shaft(-26, 8, 3, H);
-      for (let i = 0; i < 8; i++) {
-        const a = i * Math.PI / 4; c.beginPath(); c.moveTo(Math.cos(a - 0.32) * 5.5, -33 + Math.sin(a - 0.32) * 5.5);
-        c.lineTo(Math.cos(a) * 11, -33 + Math.sin(a) * 11); c.lineTo(Math.cos(a + 0.32) * 5.5, -33 + Math.sin(a + 0.32) * 5.5); c.closePath(); fill(M);
-      }
-      c.beginPath(); c.arc(0, -33, 6.2, 0, 7); fill(D); c.fillStyle = M; c.beginPath(); c.arc(-1.8, -34.8, 1.8, 0, 7); c.fill();
-      break;
-    case 'trident':
-      shaft(-34, 10, 2.6, H);
-      c.lineWidth = 4.6; c.beginPath(); c.moveTo(-7, -40); c.lineTo(-7, -34); c.quadraticCurveTo(-7, -29, 0, -29); c.quadraticCurveTo(7, -29, 7, -34); c.lineTo(7, -40); c.stroke();
-      c.lineWidth = 2.2; c.strokeStyle = M; c.stroke(); c.strokeStyle = '#150404';
-      for (const sx of [-7, 0, 7]) { c.beginPath(); c.moveTo(sx - 1.8, sx ? -40 : -34); c.lineTo(sx, sx ? -46 : -48); c.lineTo(sx + 1.8, sx ? -40 : -34); c.closePath(); fill(M); }
-      break;
-    case 'scimitar':
-      shaft(-2, 8, 3, H); c.fillStyle = D; c.fillRect(-5, -4, 10, 2.5);
-      c.beginPath(); c.moveTo(-1.8, -4); c.bezierCurveTo(-3, -18, 5, -28, 15, -34); c.bezierCurveTo(12, -23, 9, -13, 2.6, -4); c.closePath(); fill(M);
-      break;
-    case 'halberd':
-      shaft(-36, 10, 2.8, H);
-      c.beginPath(); c.moveTo(1, -35); c.lineTo(14, -32); c.lineTo(14, -21); c.lineTo(1, -25); c.closePath(); fill(M);
-      c.beginPath(); c.moveTo(-1, -27); c.lineTo(-8, -28); c.lineTo(-1, -32); c.closePath(); fill(D);
-      c.beginPath(); c.moveTo(-1.8, -36); c.lineTo(0, -47); c.lineTo(1.8, -36); c.closePath(); fill(M);
-      break;
-    case 'club':   // spiked wooden club, or a bone
-      c.beginPath(); c.moveTo(-2, 8); c.lineTo(-3, -12); c.quadraticCurveTo(-9, -22, -6, -32); c.quadraticCurveTo(0, -37, 6, -32); c.quadraticCurveTo(9, -22, 3, -12); c.lineTo(2, 8); c.closePath();
-      fill(o.bone ? '#d9d2b8' : '#5a3d22'); c.fillStyle = o.bone ? '#9a927a' : '#b8bcc4';
-      for (const [sx, sy, d] of [[-8, -30, -1], [8, -30, 1], [-8, -21, -1], [8, -21, 1], [0, -37, 0]]) {
-        c.beginPath();
-        if (d) { c.moveTo(sx - d * 2, sy - 3); c.lineTo(sx + d * 4, sy); c.lineTo(sx - d * 2, sy + 3); } else { c.moveTo(-3, sy + 1); c.lineTo(0, sy - 5); c.lineTo(3, sy + 1); }
-        c.closePath(); c.fill();
-      }
-      break;
-    case 'cleaver':
-      shaft(0, 8, 3.2, H);
-      c.beginPath(); c.moveTo(-3, -1); c.lineTo(-4, -30); c.quadraticCurveTo(0, -36, 10, -31); c.lineTo(8, -1); c.closePath(); fill(M);
-      c.fillStyle = '#150404'; c.beginPath(); c.arc(3, -27, 1.4, 0, 7); c.fill();
-      if (o.rust) { c.fillStyle = 'rgba(120,70,30,.55)'; c.fillRect(-3, -14, 11, 6); }
-      break;
-    case 'flail':
-      shaft(-14, 8, 3, H);
-      for (const [lx, ly] of [[2, -17], [6, -22], [9, -27]]) { c.beginPath(); c.arc(lx, ly, 1.7, 0, 7); fill(M); }
-      for (let i = 0; i < 6; i++) {
-        const a = i * Math.PI / 3; c.beginPath(); c.moveTo(13 + Math.cos(a - 0.4) * 4, -33 + Math.sin(a - 0.4) * 4);
-        c.lineTo(13 + Math.cos(a) * 9, -33 + Math.sin(a) * 9); c.lineTo(13 + Math.cos(a + 0.4) * 4, -33 + Math.sin(a + 0.4) * 4); c.closePath(); fill(M);
-      }
-      c.beginPath(); c.arc(13, -33, 5, 0, 7); fill(D);
-      break;
-    case 'hammer':
-      shaft(-36, 10, 3.6, H);
-      c.beginPath(); c.rect(-11, -46, 22, 13); fill(D);
-      c.fillStyle = M; c.fillRect(-11, -46, 22, 3); c.fillStyle = 'rgba(0,0,0,.35)'; c.fillRect(-11, -36, 22, 3);
-      break;
-    case 'scythe':
-      shaft(-34, 10, 2.5, H);
-      c.beginPath(); c.moveTo(0, -34); c.bezierCurveTo(-16, -40, -30, -30, -33, -16); c.bezierCurveTo(-24, -26, -12, -29, 0, -29); c.closePath(); fill(M);
-      break;
-    case 'sword':
-      c.beginPath(); c.moveTo(-2.6, -7); c.lineTo(-2.2, -33); c.lineTo(0, -42); c.lineTo(2.2, -33); c.lineTo(2.6, -7); c.closePath(); fill(M);
-      c.strokeStyle = D; c.lineWidth = 0.8; c.beginPath(); c.moveTo(0, -9); c.lineTo(0, -38); c.stroke(); c.strokeStyle = '#150404';
-      c.fillStyle = D; c.fillRect(-7, -8, 14, 2.8); c.fillStyle = H; c.fillRect(-1.6, -5.5, 3.2, 12);
-      if (o.rust) { c.fillStyle = 'rgba(138,90,58,.6)'; c.fillRect(-2, -26, 4, 5); c.fillRect(-2, -15, 3, 4); }
-      break;
-    case 'lantern':
-      shaft(-30, 10, 2.4, H);
-      c.strokeStyle = D; c.lineWidth = 1.6; c.beginPath(); c.moveTo(0, -30); c.quadraticCurveTo(7, -34, 6, -38); c.stroke(); c.strokeStyle = '#150404';
-      orb(6, -43, o.glow || '#ffd060');
-      c.beginPath(); c.moveTo(1.5, -48); c.lineTo(10.5, -48); c.lineTo(11.5, -38); c.lineTo(0.5, -38); c.closePath();
-      c.fillStyle = 'rgba(255,240,190,.5)'; c.fill(); c.lineWidth = 1.4; c.strokeStyle = D; c.stroke(); c.strokeStyle = '#150404';
-      break;
-    case 'spear':
-      shaft(-38, 12, 2.4, H);
-      c.beginPath(); c.moveTo(0, -50); c.quadraticCurveTo(5.5, -43, 3, -37); c.lineTo(-3, -37); c.quadraticCurveTo(-5.5, -43, 0, -50); c.closePath(); fill(M);
-      break;
-    case 'staff': {   // witch staffs: five shapes, each with its own orb colour
-      const st = o.style || 0, oc = o.orb || '#e060ff';
-      if (st === 1) {   // crooked
-        c.lineWidth = 5; c.beginPath(); c.moveTo(0, 8); c.quadraticCurveTo(5, -12, -3, -26); c.quadraticCurveTo(-7, -34, 0, -38); c.stroke();
-        c.lineWidth = 2.6; c.strokeStyle = H; c.stroke(); c.strokeStyle = '#150404';
-        orb(0, -41, oc);
-      } else if (st === 2) {   // crescent moon
-        shaft(-32, 10, 2.5, H);
-        c.beginPath(); c.arc(0, -38, 7, Math.PI * 0.3, Math.PI * 1.7, false); c.arc(2.6, -38, 5.4, Math.PI * 1.62, Math.PI * 0.38, true); c.closePath(); fill('#e8f2ff');
-        orb(3, -38, oc);
-      } else if (st === 3) {   // skull
-        shaft(-32, 10, 2.5, H); orb(0, -40, oc);
-        c.beginPath(); c.arc(0, -40, 5, 0, 7); fill('#e8e0c8'); c.fillStyle = '#e8e0c8'; c.fillRect(-3, -37, 6, 4);
-        c.fillStyle = '#150404'; c.beginPath(); c.arc(-2, -41, 1.3, 0, 7); c.arc(2, -41, 1.3, 0, 7); c.fill();
-      } else if (st === 4) {   // twin branches
-        shaft(-28, 10, 2.5, H);
-        c.lineWidth = 4.6; c.beginPath(); c.moveTo(0, -28); c.quadraticCurveTo(-9, -34, -5, -44); c.moveTo(0, -28); c.quadraticCurveTo(9, -34, 5, -44); c.stroke();
-        c.lineWidth = 2.2; c.strokeStyle = H; c.stroke(); c.strokeStyle = '#150404';
-        orb(0, -39, oc);
-      } else {   // classic prongs
-        shaft(-34, 10, 2.5, H);
-        c.strokeStyle = '#2a1a10'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(-1, -31); c.quadraticCurveTo(-7, -36, -3, -43); c.moveTo(1, -31); c.quadraticCurveTo(7, -36, 3, -43); c.stroke();
-        c.strokeStyle = '#150404'; orb(0, -39, oc);
-      }
-      break;
-    }
-    case 'shotgun':
-      c.fillStyle = '#5a3a1c'; c.fillRect(-2.2, 2, 4.4, 13);
-      c.beginPath(); c.rect(-2.8, -8, 5.6, 11); fill('#3a3a44');
-      c.beginPath(); c.rect(-2.3, -36, 4.6, 28); fill('#2a2a32');
-      c.fillStyle = '#6a4a2a'; c.fillRect(-3.2, -22, 6.4, 7);
-      break;
-    case 'rifle':
-      c.fillStyle = '#4a3418'; c.fillRect(-2, 2, 4, 14);
-      c.beginPath(); c.rect(-2.6, -10, 5.2, 13); fill('#34343e');
-      c.beginPath(); c.rect(-1.5, -44, 3, 34); fill('#26262e');
-      c.beginPath(); c.rect(-2.2, -30, 4.4, 8); fill('#1a1a22'); c.fillStyle = '#7ac8ff'; c.fillRect(-1, -29, 2, 1.6);
-      break;
-    case 'rock':
-      c.beginPath(); c.moveTo(-6, 2); c.lineTo(-7, -5); c.lineTo(-2, -10); c.lineTo(5, -9); c.lineTo(8, -2); c.lineTo(4, 4); c.closePath(); fill('#8a8a82');
-      c.fillStyle = 'rgba(255,255,255,.25)'; c.fillRect(-3, -8, 5, 2);
-      break;
-  }
-  if (flash) {
-    const fy = kind === 'rifle' ? -46 : -38;
-    c.fillStyle = '#ffcc33'; c.beginPath(); c.arc(0, fy, 7, 0, 7); c.fill(); c.fillStyle = '#fff'; c.beginPath(); c.arc(0, fy, 3.2, 0, 7); c.fill();
-  }
-  c.restore();
-}
 
 /* ======================================================================
    CASTEDDISH - Disegno dei mostri
@@ -1182,276 +1023,10 @@ function heldWeapon(c, kind, x, y, b, o, flash) {
    ossa) e la loro vista di lato usata durante i litigi.
    ====================================================================== */
 
-// Jagged electric arcs around a hand
-function zapFx(c, x, y, seed) {
-  c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
-  for (let k = 0; k < 3; k++) {
-    let px = x, py = y; const a = seed * 1.7 + k * 2.1;
-    c.beginPath(); c.moveTo(px, py);
-    for (let i = 1; i <= 4; i++) { px += Math.cos(a + (i % 2 ? 0.7 : -0.7)) * 5; py += Math.sin(a + (i % 2 ? 0.7 : -0.7)) * 5 - 1; c.lineTo(px, py); }
-    c.strokeStyle = '#7ac8ff'; c.lineWidth = 3.2; c.stroke(); c.strokeStyle = '#fff'; c.lineWidth = 1.2; c.stroke();
-  }
-  c.restore();
-}
 
-// Ghoul death: a pool of rancid green bile (the bubbles that rise and pop are animated in the world, see corpseFx)
-function bilePool(c, f) {
-  const rx = 8 + f * 9, ry = 3 + f * 1.5;
-  c.save(); c.translate(48, 90);
-  c.fillStyle = '#26320a'; c.beginPath(); c.ellipse(0, 0.6, rx + 1.5, ry + 1, 0, 0, 7); c.fill();
-  c.save(); c.scale(1, ry / rx);
-  const g = c.createRadialGradient(-rx * 0.15, -rx * 0.1, 1, 0, 0, rx);
-  g.addColorStop(0, '#b8d424'); g.addColorStop(0.55, '#7a9a18'); g.addColorStop(1, '#44580e');
-  c.fillStyle = g; c.beginPath(); c.arc(0, 0, rx, 0, 7); c.fill(); c.restore();
-  c.strokeStyle = 'rgba(225,255,120,.7)'; c.lineWidth = 0.9;
-  for (let i = 0; i < f + 2; i++) {
-    const a = i * 2.4 + 0.7, d = (0.15 + (i * 0.37) % 0.6) * rx, br = 1.1 + (i % 3) * 0.7;
-    c.beginPath(); c.arc(Math.cos(a) * d, Math.sin(a) * d * (ry / rx), br, 0, 7); c.stroke();
-  }
-  c.restore();
-}
 
-// Skeleton death: the figure crumbles straight down and its bones pile up on themselves (x, y, length, angle; bottom layer first)
-const BONE_HEAP = [
-  [48, 89, 26, 0.03], [34, 88, 20, 0.12], [62, 88, 20, -0.1], [27, 86, 14, -0.45], [69, 86, 14, 0.45],
-  [42, 84, 20, -0.35], [55, 84, 20, 0.38], [48, 85, 16, 0.95], [35, 83, 12, 0.7], [61, 83, 12, -0.7],
-  [46, 80, 16, 0.25], [52, 80, 16, -0.3], [40, 79, 10, -0.9], [57, 79, 10, 0.9], [48, 77, 12, 0.1]
-];
-function bonePile(c, f, st) {
-  const col = st.limb || '#d8d0b8', n = [2, 5, 9, 13, 15][f], prev = [0, 2, 5, 9, 13][f];
-  c.save(); c.lineCap = 'round';
-  c.fillStyle = 'rgba(0,0,0,.35)'; c.beginPath(); c.ellipse(48, 90, 26, 4, 0, 0, 7); c.fill();
-  const bone = (x, y, len, a) => {
-    const dx = Math.cos(a) * len / 2, dy = Math.sin(a) * len / 2;
-    c.strokeStyle = '#150404'; c.lineWidth = 4.8; c.beginPath(); c.moveTo(x - dx, y - dy); c.lineTo(x + dx, y + dy); c.stroke();
-    c.strokeStyle = col; c.lineWidth = 2.6; c.stroke();
-    for (const k of [-1, 1]) { c.fillStyle = col; c.strokeStyle = '#150404'; c.lineWidth = 1.2; c.beginPath(); c.arc(x + k * dx, y + k * dy, 2.4, 0, 7); c.fill(); c.stroke(); }
-  };
-  for (let i = 0; i < n; i++) { const b = BONE_HEAP[i]; bone(b[0], b[1] - (i >= prev && f < 4 ? 6 : 0), b[2], b[3]); }   // the newest bones are still dropping
-  if (f >= 3) {   // a few ribs on top of the heap
-    for (const [lw, cc] of [[3.8, '#150404'], [1.8, col]]) {
-      c.strokeStyle = cc; c.lineWidth = lw;
-      for (const dy of [0, 3.5, 7]) { c.beginPath(); c.moveTo(38, 83 + dy); c.quadraticCurveTo(48, 73 + dy, 58, 83 + dy); c.stroke(); }
-    }
-  }
-  if (f >= 1) {   // the skull comes to rest on top
-    const sy = [0, 62, 69, 74, 76][f];
-    c.fillStyle = st.c2 || '#efe8d0'; c.strokeStyle = '#150404'; c.lineWidth = 1.6;
-    c.beginPath(); c.ellipse(49, sy, 8.5, 7.5, 0.15, 0, 7); c.fill(); c.stroke();
-    c.fillStyle = '#000'; c.beginPath(); c.arc(45.5, sy - 1, 2.2, 0, 7); c.fill(); c.beginPath(); c.arc(53, sy - 1, 2.2, 0, 7); c.fill();
-    c.fillStyle = col; c.fillRect(44.5, sy + 5.5, 9, 3.4); c.lineWidth = 1; c.strokeRect(44.5, sy + 5.5, 9, 3.4);
-    c.beginPath(); for (const x of [47.5, 50.5]) { c.moveTo(x, sy + 5.5); c.lineTo(x, sy + 8.9); } c.stroke();
-  }
-  c.restore();
-}
 
-function drawDemon(c, mode, f, st) {
-  c.clearRect(0, 0, DS, DS);
-  c.scale(DS / 96, DS / 96);
-  const atk = mode === 'attack' || mode === 'battack', back = mode === 'flee' || mode === 'battack', cower = mode === 'cower', walkLike = mode === 'walk' || mode === 'flee', ab = st.abil, gun = st.weapon === 'shotgun' || st.weapon === 'rifle';
-  // body width variants; from behind the figure is mirrored, so the weapon hand switches side; cowering squashes it down
-  c.translate(48, 91); c.scale((st.ws || 1) * (back ? -1 : 1), cower ? 0.74 : 1); c.translate(-48, -91);
-  if (mode !== 'die') { c.fillStyle = 'rgba(0,0,0,.35)'; c.beginPath(); c.ellipse(48, 91, 24 * (st.belly ? 1.3 : 1), 4.5, 0, 0, 7); c.fill(); }
-  const ph = f / 8 * Math.PI * 2, s = Math.sin(ph), u = f / 3, ln = st.len || 1, hy = 58 + (1 - ln) * 32, lr = st.limp ? 0.8 : 1;
-  let pile = false, bob = 0, lean = st.bend || 0, ht = 0, jaw = 0.15, LL = [-0.12, 0], LR = [0.12, 0], AL = [-0.4, 0.6], AR = [0.4, -0.6];
-  if (walkLike) {
-    const a = Math.max(0, s), b = Math.max(0, -s);
-    LL = [-0.12 - 0.3 * a, 0.7 * a]; LR = [0.12 + 0.3 * b, -0.7 * b];
-    AL = [-0.35 - 0.35 * s, 0.6 + 0.3 * s]; AR = [0.35 - 0.35 * s, -0.6 + 0.3 * s];
-    bob = -Math.abs(s) * 2; lean += s * 0.05; ht = Math.sin(ph * 0.5) * 0.14; jaw = 0.2 + (s + 1) * 0.1;
-    if (st.limp) { LR = [0.05 + 0.1 * b, -0.25 * b]; bob = -Math.max(0, s) * 4; lean += -0.1 + s * 0.06; }   // one leg drags, the body dips on every step
-  } else if (cower) {   // curled up, forearms wrapped over the face and head
-    LL = [-1.1, 1.6]; LR = [1.1, -1.6]; AL = [-2.68, 3.74]; AR = [2.68, -3.74]; bob = f ? 1.5 : 0; ht = 0.35; jaw = 0.2; lean = 0.22 + 0.03 * (f ? 1 : -1);
-  } else if (atk) {
-    LL = [-0.3, 0]; LR = [0.3, 0];
-    AL = [-(2.7 - 2.4 * u), 0.5]; AR = st.weapon && ab !== 'throw' ? (gun ? [-0.9, 0.2] : [1.2 - 0.9 * u, -0.4]) : [2.7 - 2.4 * u, -0.5];
-    bob = -3 * (1 - u); lean += 0.08 * (1 - 2 * u); ht = -0.12 * (1 - u); jaw = 1 - 0.5 * u;
-  } else {
-    LL = [-0.5, 0.3]; LR = [0.5, -0.3];
-    AL = [-1.3 + f * 0.2, 0.4]; AR = [1.3 - f * 0.2, -0.4]; ht = -0.35; jaw = 1; lean = -0.2;
-    if (st.pool === undefined) { c.fillStyle = '#6a0000'; c.beginPath(); c.ellipse(48, 90, 8 + f * 9, 3 + f * 1.5, 0, 0, 7); c.fill(); }   // blood
-    else if (st.pool === 'bile') bilePool(c, f);                                                                                          // ghouls: rancid green bile
-    if (st.skull) { pile = true; c.save(); c.translate(48, 90); c.scale(1, [0.9, 0.62, 0.36, 0.16, 0.001][f]); c.translate(-48, -90); }    // skeletons: crumble into a heap
-    else { c.translate(48, 90); c.rotate([0.05, 0.2, 0.4, 0.7, 0.95][f]); c.scale(1, [1, 0.9, 0.75, 0.55, 0.38][f]); c.translate(-48, -90); }
-  }
-  c.globalAlpha = st.alpha || 1;
-  if (cower && st.weapon) heldWeapon(c, st.weapon, 12, 88, 1.45, st.wopt);   // dropped on the floor
-  const foot = (q) => { c.fillStyle = '#120303'; c.beginPath(); c.ellipse(q[0], q[1] + 1, 6, 3, 0, 0, 7); c.fill(); };
-  if (!st.robe) {
-    foot(limb(c, 41, hy, LL[0], 15 * ln, LL[1], 17 * ln, st.lw + 1, st.limb));
-    foot(limb(c, 55, hy, LR[0], 15 * ln * lr, LR[1], 17 * ln * lr, st.lw + 1, st.limb));
-  }
-  c.save(); c.translate(48, hy + bob); c.rotate(lean); c.translate(-48, -58);
-  if (st.robe) {
-    const rg = c.createLinearGradient(0, 30, 0, 92); rg.addColorStop(0, st.c2); rg.addColorStop(1, st.robe);
-    c.fillStyle = rg; c.strokeStyle = '#05060a'; c.lineWidth = 1.5;
-    c.beginPath(); c.moveTo(30, 33); c.quadraticCurveTo(48, 26, 66, 33); c.lineTo(80, 86);
-    for (let i = 0; i < 7; i++) c.lineTo(80 - i * 10, 88 + (i % 2 ? 5 : -3) + s * 2 * (i % 2 ? 1 : -1));
-    c.lineTo(16, 86); c.closePath(); c.fill(); c.stroke();
-    c.strokeStyle = 'rgba(0,0,0,.35)'; c.beginPath();
-    for (let i = 0; i < 3; i++) { c.moveTo(40 + i * 8, 44); c.lineTo(32 + i * 16, 88); }
-    c.stroke();
-  } else {
-    const tg = c.createLinearGradient(30, 30, 66, 30);
-    tg.addColorStop(0, st.c1); tg.addColorStop(0.5, st.c2); tg.addColorStop(1, st.c1);
-    c.fillStyle = tg; c.strokeStyle = '#150404'; c.lineWidth = 2;
-    c.beginPath(); c.moveTo(29, 33); c.quadraticCurveTo(48, 25, 67, 33); c.lineTo(60, 58); c.quadraticCurveTo(48, 63, 36, 58); c.closePath(); c.fill(); c.stroke();
-    c.strokeStyle = 'rgba(0,0,0,.45)'; c.lineWidth = 1.5;
-    c.beginPath();
-    if (back) {   // spine and shoulder blades
-      c.moveTo(48, 30); c.lineTo(48, 58);
-      for (const y of [36, 42, 48, 54]) { c.moveTo(45, y); c.lineTo(51, y); }
-      c.moveTo(36, 38); c.quadraticCurveTo(40, 47, 44, 40); c.moveTo(60, 38); c.quadraticCurveTo(56, 47, 52, 40);
-    } else {
-      c.moveTo(48, 31); c.lineTo(48, 56);
-      c.moveTo(35, 40); c.quadraticCurveTo(42, 45, 47, 40); c.moveTo(61, 40); c.quadraticCurveTo(54, 45, 49, 40);
-      c.moveTo(38, 48); c.lineTo(46, 48); c.moveTo(58, 48); c.lineTo(50, 48);
-    }
-    c.stroke();
-    if (st.belly) {
-      c.fillStyle = tg; c.strokeStyle = '#150404'; c.lineWidth = 2;
-      c.beginPath(); c.ellipse(48, 52, 12 + st.belly, 12 + st.belly * 0.7, 0, 0, 7); c.fill(); c.stroke();
-      if (!back) { c.fillStyle = 'rgba(0,0,0,.45)'; c.beginPath(); c.arc(48, 55, 2, 0, 7); c.fill(); }
-    }
-    if (st.cloth) {
-      c.fillStyle = st.cloth; c.fillRect(35, 55, 26, 6); c.fillStyle = '#c8a020'; c.fillRect(45, 55, 6, 6);
-      c.beginPath(); c.moveTo(38, 61); c.lineTo(58, 61); c.lineTo(48, 76); c.closePath(); c.fill();
-    }
-  }
-  const sx = st.belly ? 29 : 33, aL = st.armL || 1, aR = st.armR || 1;
-  let h = [48, 40, 0], hL = h;
-  if (!cower) {
-    h = limb(c, sx, 36, AL[0], 14 * ln * aL, AL[1], 16 * ln * aL, st.lw, st.arm); claws(c, h[0], h[1], h[2]);
-    hL = h;
-    h = limb(c, 96 - sx, 36, AR[0], 14 * ln * aR, AR[1], 16 * ln * aR, st.lwR || st.lw, st.arm); claws(c, h[0], h[1], h[2]);
-  }
-  if (st.weapon && !cower && mode !== 'die') {
-    if (ab === 'throw' && atk) { if (u < 0.75) heldWeapon(c, 'rock', h[0], h[1] - 4, 0, null); }   // the rock leaves the hand at the end of the throw
-    else if (gun) heldWeapon(c, st.weapon, h[0], h[1], atk ? -1.5 : -1.15, st.wopt, atk && (f === 1 || f === 2));
-    else heldWeapon(c, st.weapon, h[0], h[1], atk ? -0.3 + u * 2.4 : 0.3 + s * 0.2, st.wopt);
-  }
-  if (ab === 'elec' && atk) { zapFx(c, hL[0], hL[1], f); zapFx(c, h[0], h[1], f + 3); }
-  if (st.hump) {   // a lump on the shoulder / back
-    c.fillStyle = st.c1; c.strokeStyle = '#150404'; c.lineWidth = 2; c.beginPath(); c.ellipse(62, 29, st.hump * 0.8, st.hump * 0.7, 0.4, 0, 7); c.fill(); c.stroke();
-  }
-  if (st.horn) {
-    c.fillStyle = st.horn;
-    for (const sd of [-1, 1]) { c.beginPath(); c.moveTo(48 + sd * 18, 34); c.lineTo(48 + sd * 24, 22); c.lineTo(48 + sd * 12, 30); c.fill(); }
-  }
-  c.fillStyle = st.limb; c.fillRect(43, 26, 10, 10);
-  head(c, 48, 30 + (st.hunch || 0) + (cower ? 12 : 0), ht, jaw, st, back, ab === 'plasma' && atk ? 0.4 + u * 0.6 : 0);
-  if (cower) {   // drawn after the head, so the arms hide the face
-    for (const sd of [-1, 1]) { const e2 = limb(c, sd < 0 ? sx : 96 - sx, 36, sd * AR[0], 14 * ln, sd * AR[1], 16 * ln, st.lw, st.arm); claws(c, e2[0], e2[1], e2[2]); }
-  }
-  c.restore();
-  if (pile) { c.restore(); bonePile(c, f, st); }   // drop the crumbling-figure transform, then draw the heap
-  finish(c, DS);
-}
 
-// ---- Side view: the monster faces right (the image is flipped for the other flank). Used while two monsters fight: each one is seen from the side it turns to us.
-// The weapon is in the same hand as in the front sprites (the one on the right of the image, i.e. the monster's left), so it is the near arm only on the left flank.
-const dkHex = (h, k) => '#' + [1, 3, 5].map(i => Math.round(parseInt(h.substr(i, 2), 16) * k).toString(16).padStart(2, '0')).join('');
-function headSide(c, cx, cy, tilt, jaw, st, glow) {
-  c.save(); c.translate(cx, cy); c.rotate(tilt); c.scale(st.headS || 1, st.headS || 1);
-  c.lineJoin = 'round';
-  if (st.horn) { c.strokeStyle = st.horn; c.lineCap = 'round'; c.lineWidth = 4; c.beginPath(); c.moveTo(-2, -12); c.quadraticCurveTo(-11, -15, -15, -27); c.stroke(); }   // horns sweep back from the skull
-  if (st.hood) { c.fillStyle = st.hood; c.beginPath(); c.moveTo(7, 10); c.quadraticCurveTo(-19, 12, -17, -12); c.quadraticCurveTo(-12, -27, 3, -24); c.quadraticCurveTo(12, -20, 10, -8); c.closePath(); c.fill(); }
-  const g = c.createLinearGradient(0, -15, 0, 5); g.addColorStop(0, st.c2); g.addColorStop(1, st.c1);
-  c.fillStyle = g; c.strokeStyle = '#150404'; c.lineWidth = 1.5;
-  c.beginPath(); c.ellipse(-1, -5, st.hood ? 9 : 10.5, 10, 0, 0, 7); c.fill(); c.stroke();
-  const jo = jaw * 8;
-  if (st.skull) {   // skeleton: cranium, eye socket, nose hole and a jaw full of teeth
-    c.fillStyle = '#000'; c.beginPath(); c.arc(4, -6, 3.4, 0, 7); c.fill();
-    c.beginPath(); c.moveTo(9, -3); c.lineTo(11.5, 1); c.lineTo(8, 0.5); c.closePath(); c.fill();
-    c.fillStyle = st.limb; c.beginPath(); c.moveTo(0, 3); c.lineTo(11, 3 + jo * 0.3); c.lineTo(10, 8 + jo); c.lineTo(1, 9 + jo * 0.6); c.closePath(); c.fill(); c.stroke();
-    c.fillStyle = '#efe6c8'; for (let i = 0; i < 4; i++) c.fillRect(2 + i * 2.4, 3 + jo * 0.3, 1.6, 2.6);
-  } else {
-    c.fillStyle = st.limb; c.beginPath(); c.ellipse(-5, -4, 2.4, 3.8, 0.2, 0, 7); c.fill(); c.stroke();   // ear
-    c.fillStyle = g; c.beginPath(); c.moveTo(5, -10); c.quadraticCurveTo(14, -11, 19, -5); c.lineTo(18, 1); c.lineTo(5, 2); c.closePath(); c.fill(); c.stroke();   // muzzle
-    c.fillStyle = '#2a0303'; c.beginPath(); c.moveTo(4, 2); c.lineTo(18, 1); c.lineTo(16, 2 + jo); c.lineTo(5, 3 + jo * 0.6); c.closePath(); c.fill();   // open mouth
-    c.fillStyle = st.limb; c.beginPath(); c.moveTo(4, 2 + jo * 0.3); c.lineTo(17, 2 + jo * 0.9); c.lineTo(14, 8 + jo); c.lineTo(5, 9 + jo * 0.5); c.closePath(); c.fill(); c.stroke();   // lower jaw
-    if (!st.nofang) {
-      c.fillStyle = '#efe6c8';
-      for (let i = 0; i < 4; i++) { const x = 7.5 + i * 2.8; c.beginPath(); c.moveTo(x, 1.6); c.lineTo(x + 1.6, 1.4); c.lineTo(x + 0.8, 4.6); c.fill(); }
-      c.beginPath(); c.moveTo(13.5, 2 + jo * 0.85); c.lineTo(14.8, -2 + jo * 0.85); c.lineTo(16.2, 2 + jo * 0.9); c.fill();
-    }
-    c.fillStyle = '#1a0505'; c.beginPath(); c.moveTo(3, -12); c.lineTo(14, -8.5); c.lineTo(3, -8); c.closePath(); c.fill();   // brow and eye
-    c.fillStyle = st.eye; c.beginPath(); c.moveTo(5, -8.5); c.lineTo(11.5, -6.8); c.lineTo(5, -5.6); c.closePath(); c.fill();
-    c.fillStyle = '#000'; c.fillRect(15.5, -4.4, 1.6, 1.6);
-    if (glow > 0) { const gr = c.createRadialGradient(16, 3, 1, 16, 3, 8 + glow * 6); gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.4, '#d070ff'); gr.addColorStop(1, 'rgba(120,0,200,0)'); c.fillStyle = gr; c.beginPath(); c.arc(16, 3, 8 + glow * 6, 0, 7); c.fill(); }
-  }
-  if (st.hat) {
-    c.fillStyle = st.hat; c.beginPath(); c.ellipse(0, -12, 17, 4, 0, 0, 7); c.fill();
-    c.beginPath(); c.moveTo(-9, -12); c.quadraticCurveTo(-4, -22, -11, -29); c.quadraticCurveTo(4, -24, 10, -12); c.closePath(); c.fill();
-    c.fillStyle = '#6a3a8a'; c.fillRect(-9, -16, 19, 3);
-  }
-  c.restore();
-}
-function drawSide(c, mode, f, st, wNear) {
-  c.clearRect(0, 0, DS, DS);
-  c.scale(DS / 96, DS / 96);
-  const atk = mode === 'sattack', ab = st.abil, gun = st.weapon === 'shotgun' || st.weapon === 'rifle';
-  const ph = f / 8 * Math.PI * 2, s = Math.sin(ph), cs = Math.cos(ph), u = f / 3, ln = st.len || 1, hy = 58 + (1 - ln) * 32, lr = st.limp ? 0.8 : 1;
-  const th = 0.6 + 0.4 * (st.ws || 1), fx = 48 + 11 * th, bx = 48 - 10 * th;   // chest front and back
-  let bob = 0, lean = (st.bend || 0) + 0.05, ht = 0, jaw = 0.15;
-  if (atk) { bob = -3 * (1 - u); lean += 0.1 * (1 - 2 * u); ht = -0.1 * (1 - u); jaw = 1 - 0.5 * u; }
-  else { bob = -Math.abs(s) * 2; lean += s * 0.03; ht = Math.sin(ph * 0.5) * 0.1; jaw = 0.2 + (s + 1) * 0.1; if (st.limp) { bob = -Math.max(0, s) * 4; lean += -0.1 + s * 0.06; } }
-  c.fillStyle = 'rgba(0,0,0,.35)'; c.beginPath(); c.ellipse(48, 91, 22 * (st.belly ? 1.3 : 1), 4.5, 0, 0, 7); c.fill();
-  c.globalAlpha = st.alpha || 1;
-  const foot = (q) => { c.fillStyle = '#120303'; c.beginPath(); c.ellipse(q[0] + 3, q[1] + 1, 7, 3, 0, 0, 7); c.fill(); };
-  const leg = (x, a1, a2, k, col) => foot(limb(c, x, hy, a1, 15 * ln * k, a2, 17 * ln * k, st.lw + 1, col));
-  if (!st.robe) {
-    if (atk) { leg(49, -0.4, 0.25, lr, dkHex(st.limb, 0.6)); leg(47, 0.42, -0.35, 1, st.limb); }   // planted: one leg forward, one back
-    else {
-      leg(49, 0.55 * -s * (st.limp ? 0.5 : 1), -0.2 - 0.8 * Math.max(0, -cs), lr, dkHex(st.limb, 0.6));
-      leg(47, 0.55 * s, -0.2 - 0.8 * Math.max(0, cs), 1, st.limb);
-    }
-  }
-  c.save(); c.translate(48, hy + bob); c.rotate(lean); c.translate(-48, -58);
-  const arm = (near) => {
-    const hasW = near === wNear, aN = hasW ? (st.armR || 1) : (st.armL || 1), col = near ? st.arm : dkHex(st.arm, 0.6), k = near ? 1 : -1;
-    let a1, a2;
-    if (atk) {
-      if (hasW) { a1 = gun ? 1.5 : -2.7 + 3.5 * u; a2 = gun ? -0.05 : 0.45; } else { a1 = 0.5 + 0.7 * (1 - u); a2 = 0.9; }
-    } else if (hasW) { a1 = gun ? 1.2 : 0.45 + 0.2 * s * k; a2 = gun ? 0.1 : 0.5; }
-    else { a1 = -0.45 * s * k; a2 = 0.5 + 0.2 * s * k; }
-    const h = limb(c, 49, 36, a1, 14 * ln * aN, a2, 16 * ln * aN, hasW ? (st.lwR || st.lw) : st.lw, col);
-    claws(c, h[0], h[1], h[2]);
-    if (hasW && st.weapon) {
-      if (ab === 'throw' && atk) { if (u < 0.75) heldWeapon(c, 'rock', h[0], h[1] - 4, 0, null); }
-      else if (gun) heldWeapon(c, st.weapon, h[0], h[1], atk ? 1.57 : 1.25, st.wopt, atk && (f === 1 || f === 2));
-      else heldWeapon(c, st.weapon, h[0], h[1], atk ? -0.5 + u * 2.6 : 0.5 + s * 0.2, st.wopt);
-    }
-    if (ab === 'elec' && atk && hasW) zapFx(c, h[0], h[1], f);
-  };
-  arm(false);   // the far arm goes behind the body
-  if (st.robe) {
-    const rg = c.createLinearGradient(0, 30, 0, 92); rg.addColorStop(0, st.c2); rg.addColorStop(1, st.robe);
-    c.fillStyle = rg; c.strokeStyle = '#05060a'; c.lineWidth = 1.5;
-    const x0 = fx + 12, x1 = bx - 14;
-    c.beginPath(); c.moveTo(bx + 1, 33); c.quadraticCurveTo(48, 26, fx - 1, 33); c.lineTo(x0, 86);
-    for (let i = 1; i <= 5; i++) c.lineTo(x0 + (x1 - x0) * i / 5, 88 + (i % 2 ? 5 : -3) + s * 2 * (i % 2 ? 1 : -1));
-    c.closePath(); c.fill(); c.stroke();
-    c.strokeStyle = 'rgba(0,0,0,.35)'; c.beginPath();
-    for (let i = 0; i < 3; i++) { c.moveTo(bx + 5 + i * 5, 44); c.lineTo(bx - 6 + i * 10, 88); }
-    c.stroke();
-  } else {
-    const tg = c.createLinearGradient(bx, 0, fx, 0); tg.addColorStop(0, st.c1); tg.addColorStop(0.6, st.c2); tg.addColorStop(1, st.c1);
-    c.fillStyle = tg; c.strokeStyle = '#150404'; c.lineWidth = 2;
-    c.beginPath(); c.moveTo(bx + 2, 30); c.quadraticCurveTo(48, 24, fx - 2, 31); c.quadraticCurveTo(fx + 2, 44, fx - 3, 58); c.quadraticCurveTo(48, 63, bx + 3, 58); c.quadraticCurveTo(bx - 2, 44, bx + 2, 30); c.closePath(); c.fill(); c.stroke();
-    c.strokeStyle = 'rgba(0,0,0,.45)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(fx - 9, 38); c.quadraticCurveTo(fx - 3, 44, fx - 8, 49); c.moveTo(bx + 5, 34); c.quadraticCurveTo(bx + 1, 46, bx + 6, 55); c.stroke();
-    if (st.belly) { c.fillStyle = tg; c.strokeStyle = '#150404'; c.lineWidth = 2; c.beginPath(); c.ellipse(fx - 4, 52, 6 + st.belly * 0.8, 11 + st.belly * 0.6, 0, 0, 7); c.fill(); c.stroke(); }
-    if (st.cloth) {
-      c.fillStyle = st.cloth; c.fillRect(bx + 2, 55, fx - bx - 2, 6); c.fillStyle = '#c8a020'; c.fillRect(fx - 9, 55, 5, 6);
-      c.beginPath(); c.moveTo(fx - 9, 61); c.lineTo(fx + 1, 61); c.lineTo(fx - 4, 76); c.closePath(); c.fill();
-    }
-  }
-  if (st.hump) { c.fillStyle = st.c1; c.strokeStyle = '#150404'; c.lineWidth = 2; c.beginPath(); c.ellipse(bx + 1, 30, st.hump * 0.8, st.hump * 0.7, -0.4, 0, 7); c.fill(); c.stroke(); }
-  c.fillStyle = st.limb; c.fillRect(45, 26, 8, 11);
-  arm(true);   // the near arm in front of it
-  headSide(c, 49 + (st.hunch || 0) * 0.6 + (atk ? 2 : 0), 30 + (st.hunch || 0), ht, jaw, st, ab === 'plasma' && atk ? 0.4 + u * 0.6 : 0);
-  c.restore();
-}
 
 /* ======================================================================
    CASTEDDISH - Grafica dei boss
@@ -1463,212 +1038,6 @@ function drawSide(c, mode, f, st, wNear) {
 // ---- Boss art: ten different bosses, each drawn by hand ----
 const bo = (c, fill, lw) => { c.fillStyle = fill; c.fill(); if (lw !== 0) { c.lineWidth = lw || 2; c.strokeStyle = '#100505'; c.lineJoin = 'round'; c.stroke(); } };
 const poly = (c, pts, fill, lw) => { c.beginPath(); pts.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.closePath(); bo(c, fill, lw); };
-const ell = (c, x, y, rx, ry, fill, lw, rot) => { c.beginPath(); c.ellipse(x, y, rx, ry, rot || 0, 0, 7); bo(c, fill, lw); };
-const lgr = (c, x0, y0, x1, y1, ...cols) => { const g = c.createLinearGradient(x0, y0, x1, y1); cols.forEach((k, i) => g.addColorStop(i / (cols.length - 1), k)); return g; };
-const glowAt = (c, x, y, r, col) => { const g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, '#ffffff'); g.addColorStop(0.35, col); g.addColorStop(1, col + '00'); c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); };
-function bossFrame(c, mode, f, draw) {
-  c.clearRect(0, 0, DS, DS); c.scale(DS / 96, DS / 96);
-  const ph = f / 8 * Math.PI * 2, a = { s: Math.sin(ph), ph, u: f / 3, mode, f };
-  c.fillStyle = 'rgba(0,0,0,.4)'; c.beginPath(); c.ellipse(48, 91, 30, 5, 0, 0, 7); c.fill();
-  if (mode === 'die') { c.translate(48, 90); c.rotate([0.04, 0.2, 0.4, 0.7, 0.95][f]); c.scale(1, [1, 0.92, 0.78, 0.58, 0.4][f]); c.translate(-48, -90); }
-  c.save(); c.translate(0, mode === 'walk' ? -Math.abs(a.s) * 2.5 : mode === 'attack' ? -3 * (1 - a.u) : 0);
-  draw(c, a);
-  c.restore();
-  finish(c, DS);
-}
-const BOSSART = {};
-BOSSART.bk = (c, mode, f) => bossFrame(c, mode, f, (c, a) => {   // Skeleton King: crown, royal cape, glowing mace
-  const s = a.s, u = a.u, atk = a.mode === 'attack', bone = '#e9e1c9', shade = '#b0a688', pos = Math.max(0, s), neg = Math.max(0, -s);
-  poly(c, [[30, 26], [66, 26], [80, 90], [16, 90]], lgr(c, 0, 26, 0, 90, '#7a1f8a', '#2a0a3a'), 2);
-  c.strokeStyle = '#d4a017'; c.lineWidth = 2; c.beginPath(); c.moveTo(16, 90); c.lineTo(80, 90); c.stroke();
-  limb(c, 41, 62, -0.1 - 0.3 * pos, 15, 0.4 * pos, 17, 4.5, bone); limb(c, 55, 62, 0.1 + 0.3 * neg, 15, -0.4 * neg, 17, 4.5, bone);
-  ell(c, 48, 62, 12, 5, shade); ell(c, 48, 43, 15, 18, bone);
-  c.strokeStyle = '#7d7358'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(48, 28); c.lineTo(48, 60);
-  for (let i = 0; i < 5; i++) { c.moveTo(35, 33 + i * 5.5); c.quadraticCurveTo(48, 37 + i * 5.5, 61, 33 + i * 5.5); } c.stroke();
-  ell(c, 31, 29, 10, 6, bone); ell(c, 65, 29, 10, 6, bone);
-  poly(c, [[24, 27], [20, 18], [29, 24]], '#cfc6a8'); poly(c, [[72, 27], [76, 18], [67, 24]], '#cfc6a8');
-  limb(c, 31, 31, -0.4 - 0.3 * s, 14, 0.5, 15, 3.8, bone);
-  const AR = atk ? [2.6 - 2.3 * u, -0.4] : [0.4 - 0.3 * s, -0.5], hr = limb(c, 65, 31, AR[0], 14, AR[1], 15, 3.8, bone);
-  c.save(); c.translate(hr[0], hr[1]); c.rotate(atk ? -0.2 + u * 2.2 : 0.15);
-  c.strokeStyle = '#100505'; c.lineWidth = 5; c.beginPath(); c.moveTo(0, 8); c.lineTo(0, -30); c.stroke(); c.strokeStyle = '#d4a017'; c.lineWidth = 3; c.stroke();
-  glowAt(c, 0, -37, 9, '#9a3aff'); ell(c, 0, -37, 5.5, 5.5, '#6a1ad0', 1.5);
-  for (let i = 0; i < 6; i++) { const q = i * 1.05; poly(c, [[Math.cos(q) * 5, -37 + Math.sin(q) * 5], [Math.cos(q + 0.3) * 9, -37 + Math.sin(q + 0.3) * 9], [Math.cos(q + 0.6) * 5, -37 + Math.sin(q + 0.6) * 5]], '#d4a017', 1); }
-  c.restore();
-  ell(c, 48, 21, 11, 10, bone); ell(c, 48, 31, 7, 3.5, shade);
-  ell(c, 43, 20, 3.4, 4, '#120a0a', 1); ell(c, 53, 20, 3.4, 4, '#120a0a', 1); glowAt(c, 43, 20, 5, '#ff8a1a'); glowAt(c, 53, 20, 5, '#ff8a1a');
-  poly(c, [[47, 24], [49, 24], [48, 27]], '#2a1a1a', 1);
-  c.strokeStyle = '#2a1a1a'; c.lineWidth = 1; c.beginPath(); for (let i = 0; i < 5; i++) { c.moveTo(43 + i * 2.5, 29); c.lineTo(43 + i * 2.5, 32); } c.stroke();
-  poly(c, [[37, 13], [38, 2], [43, 9], [48, 0], [53, 9], [58, 2], [59, 13]], '#d4a017', 1.5);
-  ell(c, 48, 9, 2, 2, '#e02a3a', 1); ell(c, 40, 11, 1.4, 1.4, '#3a7aff', 0.6); ell(c, 56, 11, 1.4, 1.4, '#3affa0', 0.6);
-});
-BOSSART.golem = (c, mode, f) => bossFrame(c, mode, f, (c, a) => {   // Stone Golem: mossy boulders, glowing runes, huge fists
-  const s = a.s, u = a.u, atk = a.mode === 'attack', rock = lgr(c, 0, 14, 0, 92, '#9a9a92', '#4a4a44'), dark = '#3c3c38';
-  poly(c, [[29, 64], [45, 64], [47, 91], [27, 91]], rock, 2.5); poly(c, [[51, 64], [67, 64], [69, 91], [49, 91]], rock, 2.5);
-  c.fillStyle = dark; c.fillRect(27, 86, 20, 5); c.fillRect(49, 86, 20, 5);
-  poly(c, [[22, 38], [30, 22], [48, 18], [66, 22], [74, 38], [70, 62], [58, 70], [38, 70], [26, 62]], rock, 3);
-  ell(c, 36, 26, 8, 3.5, '#4f7a3a', 0); ell(c, 62, 66, 9, 3.5, '#4f7a3a', 0); ell(c, 28, 50, 4, 6, '#587f3e', 0);
-  c.strokeStyle = '#2a2a26'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(34, 30); c.lineTo(40, 44); c.lineTo(36, 58); c.moveTo(60, 28); c.lineTo(56, 42); c.lineTo(62, 56); c.stroke();
-  c.strokeStyle = '#ff8a1a'; c.lineWidth = 2.2; c.beginPath(); c.moveTo(48, 28); c.lineTo(44, 40); c.lineTo(50, 52); c.lineTo(46, 64); c.moveTo(44, 40); c.lineTo(36, 42); c.moveTo(50, 52); c.lineTo(58, 50); c.stroke();
-  glowAt(c, 48, 46, 9, '#ff9a2a');
-  const up = atk ? 2.7 - 2.5 * u : 0.15 + 0.25 * s;
-  for (const sd of [-1, 1]) {
-    const hx = limb(c, 48 + sd * 26, 36, sd * (atk ? up : 0.25 + 0.25 * sd * s), 16, sd * (atk ? 0.3 : 0.2), 17, 11, '#7a7a72');
-    ell(c, hx[0], hx[1] + 4, 11, 10, rock, 3); ell(c, hx[0] - 4, hx[1] + 1, 3, 3, dark, 0); ell(c, hx[0] + 4, hx[1] + 1, 3, 3, dark, 0);
-  }
-  poly(c, [[38, 16], [58, 16], [60, 26], [36, 26]], rock, 2.5); poly(c, [[40, 10], [56, 10], [58, 16], [38, 16]], '#8a8a82', 2);
-  c.fillStyle = '#ffd23a'; c.fillRect(41, 18, 5, 3); c.fillRect(51, 18, 5, 3); glowAt(c, 43.5, 19.5, 6, '#ffc040'); glowAt(c, 53.5, 19.5, 6, '#ffc040');
-});
-BOSSART.lich = (c, mode, f) => bossFrame(c, mode, f, (c, a) => {   // Necromancer: floating robe, skull face, green-flame staff
-  const s = a.s, u = a.u, atk = a.mode === 'attack';
-  glowAt(c, 48, 50, 44, '#2aff6a');
-  poly(c, [[34, 30], [62, 30], [78, 90], [70, 82], [62, 92], [54, 84], [46, 94], [38, 84], [30, 92], [24, 82], [18, 90]], lgr(c, 0, 30, 0, 94, '#2a2a3a', '#0a0a14'), 2);
-  c.strokeStyle = 'rgba(80,255,140,.45)'; c.lineWidth = 1.2; c.beginPath(); for (let i = 0; i < 4; i++) { c.moveTo(40 + i * 6, 40); c.quadraticCurveTo(36 + i * 8 + s * 3, 66, 30 + i * 12, 88); } c.stroke();
-  ell(c, 48, 42, 11, 9, '#cfc8b0', 1.5); c.strokeStyle = '#6a644e'; c.lineWidth = 1.2; c.beginPath(); for (let i = 0; i < 3; i++) { c.moveTo(39, 38 + i * 4); c.lineTo(57, 38 + i * 4); } c.stroke();
-  limb(c, 34, 34, -0.5 - 0.2 * s, 14, 0.7, 14, 3, '#cfc8b0');
-  const AR = atk ? [2.4 - 0.5 * u, -0.5] : [0.5 + 0.2 * s, -0.7], hr = limb(c, 62, 34, AR[0], 14, AR[1], 14, 3, '#cfc8b0');
-  c.save(); c.translate(hr[0], hr[1]); c.strokeStyle = '#100505'; c.lineWidth = 4.6; c.beginPath(); c.moveTo(0, 14); c.lineTo(0, -34); c.stroke(); c.strokeStyle = '#3a2a1a'; c.lineWidth = 2.6; c.stroke();
-  glowAt(c, 0, -40, 11 + (atk ? 6 * u : 0), '#3aff7a'); ell(c, 0, -40, 5, 5, '#8affb0', 1.5);
-  for (const sd of [-1, 1]) { c.strokeStyle = '#2a1a10'; c.lineWidth = 2; c.beginPath(); c.moveTo(0, -30); c.quadraticCurveTo(sd * 8, -34, sd * 5, -44); c.stroke(); }
-  c.restore();
-  poly(c, [[30, 22], [48, 4], [66, 22], [62, 34], [34, 34]], '#1a1a28', 2);
-  ell(c, 48, 24, 9, 9.5, '#e8e0c8', 1.5); poly(c, [[40, 30], [56, 30], [52, 35], [44, 35]], '#d8d0b8', 1.2);
-  ell(c, 44, 23, 2.6, 3.6, '#0a0a0a', 1); ell(c, 52, 23, 2.6, 3.6, '#0a0a0a', 1); glowAt(c, 44, 23, 5, '#3aff7a'); glowAt(c, 52, 23, 5, '#3aff7a');
-  poly(c, [[47, 27], [49, 27], [48, 29.5]], '#2a2a2a', 0.8); c.fillStyle = '#e0d8c0'; c.fillRect(43, 33, 10, 1.5);
-});
-BOSSART.knight = (c, mode, f) => bossFrame(c, mode, f, (c, a) => {   // Black Knight: plate armour, shield, runic great sword
-  const s = a.s, u = a.u, atk = a.mode === 'attack', pos = Math.max(0, s), neg = Math.max(0, -s), steel = lgr(c, 0, 0, 96, 0, '#1a1a22', '#4a4a58', '#1a1a22'), trim = '#c8102e';
-  poly(c, [[28, 26], [68, 26], [84, 90], [12, 90]], lgr(c, 0, 26, 0, 90, '#a01022', '#400510'), 2);
-  limb(c, 40, 62, -0.1 - 0.3 * pos, 15, 0.4 * pos, 17, 7, '#2a2a34'); limb(c, 56, 62, 0.1 + 0.3 * neg, 15, -0.4 * neg, 17, 7, '#2a2a34');
-  ell(c, 38, 90, 7, 3.5, '#14141a', 1.5); ell(c, 58, 90, 7, 3.5, '#14141a', 1.5);
-  poly(c, [[26, 62], [70, 62], [64, 74], [32, 74]], steel, 2.5);
-  poly(c, [[26, 32], [70, 32], [66, 62], [30, 62]], steel, 3); c.strokeStyle = trim; c.lineWidth = 2; c.beginPath(); c.moveTo(48, 32); c.lineTo(48, 62); c.moveTo(30, 46); c.lineTo(66, 46); c.stroke();
-  poly(c, [[44, 38], [52, 38], [52, 44], [48, 48], [44, 44]], trim, 1);
-  for (const sd of [-1, 1]) { ell(c, 48 + sd * 24, 32, 11, 8, steel, 2.5); poly(c, [[48 + sd * 22, 26], [48 + sd * 28, 14], [48 + sd * 30, 28]], '#2a2a34', 2); }
-  const sh = limb(c, 24, 36, -0.5 - 0.2 * s, 12, 0.4, 12, 7, '#2a2a34');
-  poly(c, [[sh[0] - 13, sh[1] - 15], [sh[0] + 9, sh[1] - 15], [sh[0] + 9, sh[1] + 8], [sh[0] - 2, sh[1] + 20], [sh[0] - 13, sh[1] + 8]], '#22222c', 3);
-  poly(c, [[sh[0] - 7, sh[1] - 8], [sh[0] + 3, sh[1] - 8], [sh[0] - 2, sh[1] + 8]], trim, 1.2);
-  const AR = atk ? [2.6 - 2.4 * u, -0.4] : [0.4 - 0.3 * s, -0.4], hr = limb(c, 72, 36, AR[0], 13, AR[1], 13, 7, '#2a2a34');
-  c.save(); c.translate(hr[0], hr[1]); c.rotate(atk ? -0.3 + u * 2.4 : 0.35);
-  c.fillStyle = '#7a7a88'; c.fillRect(-6, -2, 12, 4); poly(c, [[-3.4, -4], [3.4, -4], [4.2, -44], [0, -54], [-4.2, -44]], lgr(c, -4, 0, 4, 0, '#8a8a98', '#e8e8f4', '#8a8a98'), 2);
-  c.strokeStyle = '#ff2a3a'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(0, -8); c.lineTo(0, -46); c.stroke(); glowAt(c, 0, -26, 8, '#ff2a3a'); c.restore();
-  poly(c, [[36, 10], [60, 10], [62, 28], [34, 28]], steel, 3); c.fillStyle = '#ff2a2a'; c.fillRect(38, 17, 20, 3); glowAt(c, 48, 18.5, 9, '#ff3a3a');
-  poly(c, [[36, 12], [28, 0], [40, 10]], '#d8d8e0', 2); poly(c, [[60, 12], [68, 0], [56, 10]], '#d8d8e0', 2);
-});
-BOSSART.spider = (c, mode, f) => bossFrame(c, mode, f, (c, a) => {   // Giant Spider: eight legs, skull-marked abdomen, six eyes, venom fangs
-  const ph = a.ph, atk = a.mode === 'attack', u = a.u;
-  c.lineCap = 'round'; c.lineJoin = 'round';
-  for (let i = 0; i < 4; i++) for (const sd of [-1, 1]) {
-    const w = Math.sin(ph + i * 1.3 + (sd > 0 ? 0 : Math.PI)) * 4, lift = atk && i === 0 ? -14 * u : 0;
-    const kx = 48 + sd * (24 + i * 3), ky = 34 + i * 6 + lift, fx = 48 + sd * (40 + i * 3), fy = 88 - i * 4 + w * 0.3;
-    c.strokeStyle = '#100505'; c.lineWidth = 5.5; c.beginPath(); c.moveTo(48 + sd * 10, 52); c.lineTo(kx, ky); c.lineTo(fx + w * sd, fy); c.stroke();
-    c.strokeStyle = '#3a2a4a'; c.lineWidth = 3; c.stroke();
-  }
-  ell(c, 48, 64, 20, 22, lgr(c, 0, 42, 0, 88, '#4a2a5a', '#14081c'), 3);
-  poly(c, [[48, 50], [54, 58], [52, 70], [48, 76], [44, 70], [42, 58]], '#d8c8e0', 0); ell(c, 45, 62, 2, 2.6, '#14081c', 0); ell(c, 51, 62, 2, 2.6, '#14081c', 0);
-  c.fillStyle = '#c8102e'; for (let i = 0; i < 4; i++) { c.beginPath(); c.arc(38 + i * 7.5, 72 + (i % 2) * 6, 1.8, 0, 7); c.fill(); }
-  ell(c, 48, 38, 13, 11, lgr(c, 0, 28, 0, 48, '#5a3a6a', '#24103a'), 3);
-  for (const e of [[42, 34, 2.8], [54, 34, 2.8], [38, 38, 2], [58, 38, 2], [45, 31, 1.6], [51, 31, 1.6]]) { glowAt(c, e[0], e[1], e[2] * 2.2, '#ff2a2a'); ell(c, e[0], e[1], e[2], e[2], '#ff6a4a', 0.8); }
-  for (const sd of [-1, 1]) { poly(c, [[48 + sd * 4, 44], [48 + sd * 9, atk ? 54 : 52], [48 + sd * 6, 56]], '#e8e0d8', 1.5); c.fillStyle = '#7aff3a'; c.beginPath(); c.arc(48 + sd * 8, 56 + (a.f % 2) * 2, 1.2, 0, 7); c.fill(); }
-  c.strokeStyle = 'rgba(0,0,0,.5)'; c.lineWidth = 1; c.beginPath(); for (let i = 0; i < 8; i++) { const q = i * 0.8; c.moveTo(48 + Math.cos(q) * 17, 62 + Math.sin(q) * 19); c.lineTo(48 + Math.cos(q) * 21, 62 + Math.sin(q) * 23); } c.stroke();
-});
-BOSSART.inferno = (c, mode, f) => bossFrame(c, mode, f, (c, a) => {   // Infernal Demon: bat wings, lava cracks, flame mane, whip of fire
-  const s = a.s, u = a.u, atk = a.mode === 'attack', pos = Math.max(0, s), neg = Math.max(0, -s), fl = Math.sin(a.ph * 2);
-  glowAt(c, 48, 46, 46, '#ff5a1a');
-  for (const sd of [-1, 1]) {
-    poly(c, [[48 + sd * 16, 30], [48 + sd * 46, 6 + fl * 2], [48 + sd * 40, 24], [48 + sd * 46, 34], [48 + sd * 34, 40], [48 + sd * 38, 52], [48 + sd * 22, 48]], lgr(c, 48, 0, 48 + sd * 46, 0, '#6a0a0a', '#b81a0a'), 2.5);
-    c.strokeStyle = '#ff9a2a'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(48 + sd * 18, 32); c.lineTo(48 + sd * 44, 8 + fl * 2); c.moveTo(48 + sd * 24, 40); c.lineTo(48 + sd * 40, 26); c.stroke();
-  }
-  limb(c, 40, 62, -0.1 - 0.3 * pos, 15, 0.4 * pos, 17, 8, '#7a1008'); limb(c, 56, 62, 0.1 + 0.3 * neg, 15, -0.4 * neg, 17, 8, '#7a1008');
-  ell(c, 38, 91, 8, 3, '#1a0404', 1.5); ell(c, 58, 91, 8, 3, '#1a0404', 1.5);
-  poly(c, [[26, 34], [70, 34], [66, 64], [30, 64]], lgr(c, 0, 34, 0, 64, '#c8200a', '#6a0a04'), 3);
-  c.strokeStyle = '#ffae2a'; c.lineWidth = 2; c.beginPath(); c.moveTo(48, 36); c.lineTo(44, 46); c.lineTo(50, 54); c.lineTo(46, 62); c.moveTo(34, 42); c.lineTo(41, 48); c.moveTo(62, 44); c.lineTo(55, 50); c.stroke(); glowAt(c, 48, 50, 8, '#ff9a2a');
-  limb(c, 28, 36, -0.5 - 0.3 * s, 15, 0.5, 16, 9, '#8a1208');
-  const AR = atk ? [2.6 - 2.3 * u, -0.4] : [0.5 - 0.3 * s, -0.5], hr = limb(c, 68, 36, AR[0], 15, AR[1], 16, 9, '#8a1208');
-  c.save(); c.translate(hr[0], hr[1]); c.strokeStyle = '#ff8a1a'; c.lineWidth = 3; c.beginPath(); c.moveTo(0, 0);
-  const wp = atk ? 1 : 0.5; c.bezierCurveTo(-12 * wp, -18, 14, -26 * wp, 4 + 14 * u, -40); c.stroke(); glowAt(c, 4 + 14 * u, -40, 9, '#ffd23a'); c.restore();
-  poly(c, [[34, 14], [62, 14], [64, 32], [32, 32]], '#a81408', 3);
-  for (const sd of [-1, 1]) { c.strokeStyle = '#100505'; c.lineWidth = 5; c.beginPath(); c.moveTo(48 + sd * 12, 14); c.quadraticCurveTo(48 + sd * 22, 6, 48 + sd * 18, -2); c.stroke(); c.strokeStyle = '#e8d8c0'; c.lineWidth = 3; c.stroke(); }
-  c.fillStyle = '#ffd23a'; c.fillRect(38, 20, 7, 3); c.fillRect(51, 20, 7, 3); glowAt(c, 41.5, 21.5, 7, '#ffb020'); glowAt(c, 54.5, 21.5, 7, '#ffb020');
-  c.fillStyle = '#1a0404'; c.fillRect(40, 27, 16, 3); c.fillStyle = '#f0e8d0'; for (let i = 0; i < 4; i++) c.fillRect(41 + i * 4, 27, 2, 2);
-  for (let i = 0; i < 5; i++) { const x = 38 + i * 5; poly(c, [[x, 14], [x + 2.5, 2 + fl * 2 + (i % 2) * 3], [x + 5, 14]], '#ff9a1a', 0); }
-});
-BOSSART.cyclops = (c, mode, f) => bossFrame(c, mode, f, (c, a) => {   // Cyclops: one huge eye, tusks, spiked tree-trunk club
-  const s = a.s, u = a.u, atk = a.mode === 'attack', pos = Math.max(0, s), neg = Math.max(0, -s), skin = lgr(c, 0, 14, 0, 90, '#b09a78', '#6a5a42');
-  limb(c, 38, 62, -0.1 - 0.25 * pos, 14, 0.35 * pos, 16, 12, '#8a7658'); limb(c, 58, 62, 0.1 + 0.25 * neg, 14, -0.35 * neg, 16, 12, '#8a7658');
-  ell(c, 36, 90, 10, 4, '#4a3a28', 2); ell(c, 60, 90, 10, 4, '#4a3a28', 2);
-  poly(c, [[22, 36], [30, 24], [66, 24], [74, 36], [70, 66], [26, 66]], skin, 3);
-  c.strokeStyle = 'rgba(60,40,20,.55)'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(48, 30); c.lineTo(48, 62); c.moveTo(32, 40); c.quadraticCurveTo(40, 46, 47, 40); c.moveTo(64, 40); c.quadraticCurveTo(56, 46, 49, 40); c.moveTo(36, 54); c.lineTo(46, 52); c.moveTo(60, 54); c.lineTo(50, 52); c.stroke();
-  c.strokeStyle = '#7a2a1a'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(56, 30); c.lineTo(64, 44); c.moveTo(58, 34); c.lineTo(62, 33); c.stroke();
-  poly(c, [[28, 62], [68, 62], [64, 78], [32, 78]], '#5a3a22', 2.5); c.fillStyle = '#d4a017'; c.fillRect(44, 62, 8, 5);
-  limb(c, 24, 36, -0.5 - 0.3 * s, 15, 0.5, 16, 12, '#a08a68');
-  const AR = atk ? [2.7 - 2.5 * u, -0.4] : [0.5 - 0.3 * s, -0.5], hr = limb(c, 72, 36, AR[0], 15, AR[1], 16, 12, '#a08a68');
-  ell(c, hr[0], hr[1] + 2, 8, 7, '#a08a68', 2.5);
-  c.save(); c.translate(hr[0], hr[1]); c.rotate(atk ? -0.2 + u * 2.2 : 0.25);
-  poly(c, [[-4, 10], [4, 10], [8, -30], [10, -44], [-10, -44], [-8, -30]], lgr(c, -10, 0, 10, 0, '#4a3018', '#7a5a34', '#4a3018'), 2.5);
-  for (const [x, y] of [[-8, -30], [8, -34], [-9, -40], [9, -42], [0, -46]]) poly(c, [[x - 2, y + 2], [x + (x < 0 ? -5 : 5), y - 1], [x + 2, y - 3]], '#cfc8b0', 1);
-  c.restore();
-  ell(c, 48, 20, 16, 14, skin, 3);
-  ell(c, 48, 19, 8.5, 7, '#f4f0e0', 2); glowAt(c, 48, 19, 12, '#ff3a2a'); ell(c, 48 + Math.sin(a.ph) * 1.5, 19, 4.2, 4.2, '#d01818', 1); ell(c, 48 + Math.sin(a.ph) * 1.5, 19, 1.8, 3.2, '#000000', 0);
-  poly(c, [[36, 12], [48, 8], [60, 12], [58, 14], [38, 14]], '#5a3a22', 1.5);
-  c.fillStyle = '#2a0a0a'; c.fillRect(40, 28, 16, 4); for (let i = 0; i < 4; i++) { c.fillStyle = '#e8e0c8'; c.fillRect(41 + i * 4, 28, 2, 2.2); }
-  poly(c, [[38, 28], [34, 36], [42, 30]], '#f0e8d0', 1.2); poly(c, [[58, 28], [62, 36], [54, 30]], '#f0e8d0', 1.2);
-});
-BOSSART.vamp = (c, mode, f) => bossFrame(c, mode, f, (c, a) => {   // Vampire Lord: bat-wing cape, high collar, rapier, fangs
-  const s = a.s, u = a.u, atk = a.mode === 'attack', pos = Math.max(0, s), neg = Math.max(0, -s), flap = Math.sin(a.ph);
-  for (const sd of [-1, 1]) poly(c, [[48 + sd * 12, 30], [48 + sd * (44 + (atk ? 6 : 0)), 12 + flap * 3], [48 + sd * 38, 36], [48 + sd * 44, 54], [48 + sd * 30, 50], [48 + sd * 28, 74], [48 + sd * 16, 60]], lgr(c, 48, 0, 48 + sd * 44, 0, '#5a0a1a', '#1a0208'), 2.5);
-  limb(c, 42, 62, -0.1 - 0.3 * pos, 15, 0.4 * pos, 17, 5, '#14101a'); limb(c, 54, 62, 0.1 + 0.3 * neg, 15, -0.4 * neg, 17, 5, '#14101a');
-  ell(c, 40, 90, 6, 3, '#0a0a0a', 1.5); ell(c, 56, 90, 6, 3, '#0a0a0a', 1.5);
-  poly(c, [[34, 32], [62, 32], [58, 64], [38, 64]], '#1a1420', 3); poly(c, [[44, 32], [52, 32], [50, 60], [46, 60]], '#e8e0e8', 1.5);
-  c.fillStyle = '#c8102e'; c.beginPath(); c.moveTo(48, 36); c.lineTo(52, 42); c.lineTo(48, 48); c.lineTo(44, 42); c.closePath(); c.fill();
-  poly(c, [[30, 24], [38, 32], [34, 44], [28, 30]], '#c8102e', 2); poly(c, [[66, 24], [58, 32], [62, 44], [68, 30]], '#c8102e', 2);
-  limb(c, 32, 36, -0.4 - 0.3 * s, 14, 0.5, 15, 4, '#1a1420');
-  const AR = atk ? [1.2 - 0.6 * u, -0.3] : [0.4 - 0.3 * s, -0.5], hr = limb(c, 64, 36, AR[0], 14, AR[1], 15, 4, '#1a1420');
-  ell(c, hr[0], hr[1], 3, 3, '#e8e0e8', 1);
-  c.save(); c.translate(hr[0], hr[1]); c.rotate(atk ? -1.1 + u * 0.4 : 0.5);
-  c.fillStyle = '#d4a017'; c.beginPath(); c.arc(0, -1, 5, 0, 3.14); c.fill(); poly(c, [[-1, -3], [1, -3], [0.4, -48], [-0.4, -48]], '#e8e8f4', 1.4); c.restore();
-  ell(c, 48, 22, 10, 11, '#e8dce0', 2);
-  poly(c, [[38, 18], [42, 8], [48, 10], [54, 8], [58, 18], [52, 14], [44, 14]], '#0a0610', 2);
-  c.fillStyle = '#ff2a3a'; c.fillRect(42, 21, 4, 2); c.fillRect(51, 21, 4, 2); glowAt(c, 44, 22, 6, '#ff2a3a'); glowAt(c, 53, 22, 6, '#ff2a3a');
-  c.fillStyle = '#7a1a2a'; c.fillRect(44, 28, 8, 2); poly(c, [[44, 29], [45.5, 29], [45, 33]], '#ffffff', 0.8); poly(c, [[50.5, 29], [52, 29], [51, 33]], '#ffffff', 0.8);
-});
-BOSSART.wyrm = (c, mode, f) => bossFrame(c, mode, f, (c, a) => {   // Frost Wyrm: ice wings, long neck, frost breath
-  const u = a.u, atk = a.mode === 'attack', fl = Math.sin(a.ph), ice = lgr(c, 0, 10, 0, 90, '#bfe8ff', '#2a6ab8');
-  glowAt(c, 48, 50, 46, '#6ac8ff');
-  for (const sd of [-1, 1]) {
-    poly(c, [[48 + sd * 14, 42], [48 + sd * 46, 14 + fl * 4], [48 + sd * 40, 34], [48 + sd * 46, 50], [48 + sd * 32, 52], [48 + sd * 30, 66], [48 + sd * 20, 56]], lgr(c, 48, 0, 48 + sd * 46, 0, '#8ad8ff', '#2a78c8'), 2.5);
-    c.strokeStyle = '#e8f8ff'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(48 + sd * 16, 44); c.lineTo(48 + sd * 44, 16 + fl * 4); c.moveTo(48 + sd * 22, 50); c.lineTo(48 + sd * 40, 36); c.stroke();
-  }
-  c.lineCap = 'round'; c.strokeStyle = '#100505'; c.lineWidth = 17; c.beginPath(); c.moveTo(48, 90); c.bezierCurveTo(20, 84, 24, 62, 48, 58); c.stroke(); c.strokeStyle = '#4a98d8'; c.lineWidth = 13; c.stroke();
-  poly(c, [[30, 46], [66, 46], [62, 84], [34, 84]], ice, 3); ell(c, 48, 64, 10, 14, '#e8f8ff', 1.5);
-  for (let i = 0; i < 4; i++) { c.strokeStyle = 'rgba(40,80,140,.5)'; c.lineWidth = 1; c.beginPath(); c.moveTo(40, 52 + i * 7); c.lineTo(56, 52 + i * 7); c.stroke(); }
-  glowAt(c, 48, 52, 8, '#6ac8ff');
-  for (let i = 0; i < 4; i++) poly(c, [[44 + i * 3, 46], [46 + i * 3, 36 - (i % 2) * 3], [48 + i * 3, 46]], '#e8f8ff', 1.2);
-  const lx = atk ? u * 10 : fl * 2;
-  c.strokeStyle = '#100505'; c.lineWidth = 15; c.beginPath(); c.moveTo(48, 48); c.bezierCurveTo(40 - lx, 36, 60 - lx, 28, 48 - lx, 18); c.stroke(); c.strokeStyle = '#5aa8e8'; c.lineWidth = 11; c.stroke();
-  const hx = 48 - lx, hy = 14;
-  poly(c, [[hx - 12, hy + 4], [hx + 12, hy + 4], [hx + 10, hy - 8], [hx - 10, hy - 8]], '#6ab0f0', 3);
-  poly(c, [[hx - 8, hy + 4], [hx + 8, hy + 4], [hx + 5, hy + 12 + (atk ? 5 * u : 0)], [hx - 5, hy + 12 + (atk ? 5 * u : 0)]], '#4a90d8', 2.5);
-  c.fillStyle = '#ffffff'; for (let i = 0; i < 4; i++) c.fillRect(hx - 6 + i * 4, hy + 5, 1.8, 3);
-  for (const sd of [-1, 1]) { poly(c, [[hx + sd * 8, hy - 6], [hx + sd * 18, hy - 18], [hx + sd * 12, hy - 4]], '#e8f8ff', 1.8); ell(c, hx + sd * 5, hy - 2, 2.4, 2.4, '#e8ffff', 0.8); glowAt(c, hx + sd * 5, hy - 2, 6, '#9affff'); }
-  if (atk) glowAt(c, hx, hy + 14, 10 + 6 * u, '#9ae8ff');
-});
-BOSSART.storm = (c, mode, f) => bossFrame(c, mode, f, (c, a) => {   // Storm Archmage: cloud cloak, lightning staff and crown
-  const s = a.s, u = a.u, atk = a.mode === 'attack', ph = a.ph;
-  glowAt(c, 48, 48, 46, '#4a8aff');
-  poly(c, [[32, 28], [64, 28], [84, 70], [70, 90], [58, 82], [48, 94], [38, 82], [26, 90], [12, 70]], lgr(c, 0, 28, 0, 94, '#2a3a7a', '#0a1030'), 2.5);
-  c.strokeStyle = 'rgba(160,210,255,.55)'; c.lineWidth = 1.5; c.beginPath(); for (let i = 0; i < 4; i++) { c.moveTo(34 + i * 10, 40); c.quadraticCurveTo(24 + i * 16 + s * 3, 62, 22 + i * 18, 84); } c.stroke();
-  c.strokeStyle = '#e8f4ff'; c.lineWidth = 1.8; c.beginPath(); c.moveTo(26, 62); c.lineTo(32, 68); c.lineTo(28, 72); c.lineTo(35, 80); c.moveTo(70, 56); c.lineTo(64, 64); c.lineTo(68, 68); c.lineTo(62, 78); c.stroke();
-  ell(c, 48, 42, 12, 14, '#3a4a8a', 2);
-  limb(c, 34, 34, -0.5 - 0.2 * s, 14, 0.8, 14, 4, '#d8c8b0');
-  const AR = atk ? [2.5 - 0.4 * u, -0.5] : [0.5 + 0.2 * s, -0.7], hr = limb(c, 62, 34, AR[0], 14, AR[1], 14, 4, '#d8c8b0');
-  c.save(); c.translate(hr[0], hr[1]); c.strokeStyle = '#100505'; c.lineWidth = 4.6; c.beginPath(); c.moveTo(0, 14); c.lineTo(0, -34); c.stroke(); c.strokeStyle = '#6a5a3a'; c.lineWidth = 2.6; c.stroke();
-  glowAt(c, 0, -40, 12 + (atk ? 8 * u : 0), '#7ac8ff'); ell(c, 0, -40, 4.5, 4.5, '#ffffff', 1);
-  c.strokeStyle = '#d8f0ff'; c.lineWidth = 1.4; c.beginPath(); for (let i = 0; i < 4; i++) { const q = ph + i * 1.6; c.moveTo(0, -40); c.lineTo(Math.cos(q) * 11, -40 + Math.sin(q) * 11); } c.stroke(); c.restore();
-  ell(c, 48, 22, 10, 11, '#d8c8b0', 2); poly(c, [[38, 28], [58, 28], [54, 44], [48, 48], [42, 44]], '#e8e8f0', 2);
-  poly(c, [[34, 18], [48, 2], [62, 18], [58, 16], [48, 10], [38, 16]], '#1a2a5a', 2);
-  c.strokeStyle = '#9ad8ff'; c.lineWidth = 2; c.beginPath(); c.moveTo(38, 14); c.lineTo(44, 8); c.lineTo(42, 4); c.lineTo(48, 0); c.lineTo(54, 5); c.lineTo(52, 9); c.lineTo(58, 14); c.stroke(); glowAt(c, 48, 6, 6, '#9ad8ff');
-  c.fillStyle = '#ffffff'; c.fillRect(42, 21, 4, 2.5); c.fillRect(51, 21, 4, 2.5); glowAt(c, 44, 22, 6, '#bfe8ff'); glowAt(c, 53, 22, 6, '#bfe8ff');
-});
 
 
 /* ======================================================================
@@ -2708,54 +2077,6 @@ function makeExtras() {
    lato, litigi).
    ====================================================================== */
 
-const styleOf = (k, v) => Object.assign({}, STY[k], VARS[k][v][2] || {}, { weapon: VARS[k][v][0], wopt: VARS[k][v][1] });
-function extraSprites(k, v) {   // the view from behind and the cowering pose are only drawn the first time an enemy needs them
-  const S = SPR[k][v];
-  if (!S.flee) {
-    const st = styleOf(k, v), add = (arr, mode, f) => { const c = mk(); c.width = c.height = DS; drawDemon(c.getContext('2d'), mode, f, st); arr.push(c); };
-    S.flee = []; S.cower = [];
-    for (let f = 0; f < 8; f++) add(S.flee, 'flee', f);
-    for (let f = 0; f < 2; f++) add(S.cower, 'cower', f);
-  }
-  return S;
-}
-// Views used while two monsters fight each other: attacking seen from behind, and the two flanks (built the first time a fight needs them)
-function duelSprites(k, v) {
-  const S = SPR[k][v];
-  if (!S.side) {
-    const st = styleOf(k, v), mkc = (draw) => { const c = mk(); c.width = c.height = DS; const g = c.getContext('2d'); draw(g); return c; };
-    const flip = (src) => { const c = mk(); c.width = c.height = DS; const g = c.getContext('2d'); g.translate(DS, 0); g.scale(-1, 1); g.drawImage(src, 0, 0); return c; };
-    const lit = (c) => { finish(c.getContext('2d'), DS); return c; };
-    S.battack = []; S.side = []; S.sideAtk = []; S.sideL = []; S.sideLAtk = [];
-    for (let f = 0; f < 4; f++) S.battack.push(mkc(g => drawDemon(g, 'battack', f, st)));
-    for (let f = 0; f < 8; f++) { S.side.push(lit(mkc(g => drawSide(g, 'swalk', f, st, false)))); S.sideL.push(lit(flip(mkc(g => drawSide(g, 'swalk', f, st, true))))); }
-    for (let f = 0; f < 4; f++) { S.sideAtk.push(lit(mkc(g => drawSide(g, 'sattack', f, st, false)))); S.sideLAtk.push(lit(flip(mkc(g => drawSide(g, 'sattack', f, st, true))))); }
-  }
-  return S;
-}
-function duelFrame(e, S) {   // a monster fighting another one: the sprite of the side it turns to us
-  const at = e.state === 'attack', v = e.view;
-  if (v === 'front') return at ? S.attack[e.frame % 4] : S.walk[e.frame % 8];
-  if (v === 'back' && !at) return extraSprites(e.type, e.v | 0).flee[e.frame % 8];
-  const D = duelSprites(e.type, e.v | 0);
-  if (v === 'back') return D.battack[e.frame % 4];
-  if (v === 'sideR') return at ? D.sideAtk[e.frame % 4] : D.side[e.frame % 8];
-  return at ? D.sideLAtk[e.frame % 4] : D.sideL[e.frame % 8];
-}
-function ensureSprites(types, keep) {
-  if (!keep) for (const k of Object.keys(SPR)) if (!types.includes(k)) delete SPR[k];   // free the previous floor's sprites
-  for (const k of types) {
-    SPR[k] = SPR[k] || [];
-    for (let v = 0; v < VARS[k].length; v++) {
-      if (SPR[k][v]) continue;
-      const S = SPR[k][v] = { walk: [], attack: [], die: [] }, st = styleOf(k, v);
-      const add = (arr, mode, f) => { const c = mk(); c.width = c.height = DS; if (BOSSART[k]) BOSSART[k](c.getContext('2d'), mode, f); else drawDemon(c.getContext('2d'), mode, f, st); arr.push(c); };
-      for (let f = 0; f < 8; f++) add(S.walk, 'walk', f);
-      for (let f = 0; f < 4; f++) add(S.attack, 'attack', f);
-      for (let f = 0; f < 5; f++) add(S.die, 'die', f);
-    }
-  }
-}
 
 function generateDemonSprites() {
   radialSprite(projectileCanvas, [[0, '#ffffff'], [0.3, '#ffff00'], [0.7, '#ff3300'], [1, 'rgba(255,0,0,0)']]);
@@ -2782,303 +2103,6 @@ function generateDemonSprites() {
    ====================================================================== */
 
 /* ---------- Audio ---------- */
-// All sounds are synthesized sample by sample in 32-bit float (in a worker thread when the browser allows it),
-// then played through a mixer with a compressor and a convolution reverb.
-function dspLib(SR) {
-  const RND = Math.random, TAU = 6.2832, N = (s) => Math.floor(s * SR);
-  const buf = (s) => new Float32Array(N(s));
-  const lerp = (a, b, u) => a + (b - a) * (u < 0 ? 0 : u > 1 ? 1 : u);
-  const adsr = (att, hold, rel) => (t) => t < att ? t / att : t < att + hold ? 1 : Math.exp(-(t - att - hold) / rel);
-  const noise = (s) => { const x = buf(s); for (let i = 0; i < x.length; i++) x[i] = RND() * 2 - 1; return x; };
-  function mix(d, s2, off, g) { for (let i = 0; i < s2.length; i++) { const j = off + i; if (j >= d.length) break; if (j >= 0) d[j] += s2[i] * g; } }
-  function norm(x) {
-    let m = 0; for (let i = 0; i < x.length; i++) { const a = Math.abs(x[i]); if (a > m) m = a; }
-    const k = 0.85 / (m || 1); for (let i = 0; i < x.length; i++) x[i] *= k;
-    return x;
-  }
-  // State-variable filter, cutoff may move over time (fc number or function of seconds). q is the damping.
-  function filt(x, type, fc, q) {
-    const y = new Float32Array(x.length), qq = q || 0.7, cap = SR / 6;
-    let low = 0, band = 0;
-    for (let i = 0; i < x.length; i++) {
-      const c = typeof fc === 'function' ? fc(i / SR) : fc, f = 2 * Math.sin(Math.PI * (c > cap ? cap : c) / SR);
-      low += f * band; const high = x[i] - low - qq * band; band += f * high;
-      y[i] = type === 'lp' ? low : type === 'hp' ? high : band * qq;
-    }
-    return y;
-  }
-  function burst(sec, type, fc, q, dec, att) {
-    const y = filt(noise(sec), type, fc, q);
-    for (let i = 0; i < y.length; i++) { const t = i / SR; y[i] *= Math.min(1, t / (att || 0.001)) * Math.exp(-t / dec); }
-    return y;
-  }
-  function thump(sec, f0, f1, dec) {
-    const x = buf(sec); let ph = 0;
-    for (let i = 0; i < x.length; i++) { const t = i / SR; ph += TAU * lerp(f0, f1, t / (sec * 0.7)) / SR; x[i] = Math.sin(ph) * Math.exp(-t / dec); }
-    return x;
-  }
-  function click(d, i0, f, dec, amp) {
-    const L = Math.floor(dec * 6 * SR), ph = RND() * 6.28;
-    for (let k = 0; k < L && i0 + k < d.length; k++) d[i0 + k] += amp * Math.exp(-k / (dec * SR)) * (Math.sin(ph + TAU * f * k / SR) * 0.8 + (RND() * 2 - 1) * 0.4);
-  }
-  function reverb(x, wet, fb, tail) {
-    const n = x.length + Math.floor(tail * SR), y = new Float32Array(n);
-    const dl = [1116, 1188, 1277, 1356, 1422].map(v => Math.floor(v * SR / 44100)), bufs = dl.map(m => new Float32Array(m)), idx = dl.map(() => 0), dmp = dl.map(() => 0);
-    for (let i = 0; i < n; i++) {
-      const inp = i < x.length ? x[i] : 0; let acc = 0;
-      for (let k = 0; k < 5; k++) {
-        const bk = bufs[k], j = idx[k], v = bk[j];
-        dmp[k] += (v - dmp[k]) * 0.4; bk[j] = inp * 0.3 + dmp[k] * fb; acc += v; idx[k] = (j + 1) % bk.length;
-      }
-      y[i] = inp + wet * acc * 0.4;
-    }
-    return y;
-  }
-  const rv = (x, wet, fb, tail) => norm(reverb(x, wet, fb, tail));
-  function loopify(x, L) { const F = x.length - L, y = x.slice(0, L); for (let i = 0; i < F; i++) { const u = i / F; y[i] = x[i] * u + x[L + i] * (1 - u); } return y; }
-
-  // Glottal-style source (jitter, vibrato, sub-octave) -> three moving formant filters -> saturation
-  function voiceCore(sec, o) {
-    const n = N(sec), out = new Float32Array(n);
-    let ph = 0, ph2 = 0, jit = 0, l1 = 0, b1 = 0, l2 = 0, b2 = 0, l3 = 0, b3 = 0;
-    const q = o.fq || 0.12, g = o.fg || [1, 0.7, 0.4], fadeN = N(0.05), cap = SR / 7;
-    for (let i = 0; i < n; i++) {
-      const t = i / SR;
-      jit += ((RND() * 2 - 1) - jit) * 0.02;
-      const f = o.f0(t) * (1 + (o.jit || 0) * jit + (o.vib ? o.vibD * Math.sin(TAU * o.vib * t) : 0));
-      ph += f / SR; ph -= Math.floor(ph); ph2 += f * 0.5 / SR; ph2 -= Math.floor(ph2);
-      let x = (2 * ph - 1) * 0.7 + (o.sub || 0) * (2 * ph2 - 1) + (RND() * 2 - 1) * (o.noise || 0);
-      if (o.am) x *= 1 - o.amD * (0.5 + 0.5 * Math.sin(TAU * o.am * t));
-      const F = o.form(t);
-      const c1 = 2 * Math.sin(Math.PI * Math.min(F[0], cap) / SR), c2 = 2 * Math.sin(Math.PI * Math.min(F[1], cap) / SR), c3 = 2 * Math.sin(Math.PI * Math.min(F[2], cap) / SR);
-      l1 += c1 * b1; b1 += c1 * (x - l1 - q * b1);
-      l2 += c2 * b2; b2 += c2 * (x - l2 - q * b2);
-      l3 += c3 * b3; b3 += c3 * (x - l3 - q * b3);
-      let y = (b1 * g[0] + b2 * g[1] + b3 * g[2]) * q + (o.low || 0) * Math.sin(TAU * ph);
-      y = Math.tanh(y * (o.drive || 1) * 3) * o.env(t);
-      if (i > n - fadeN) y *= (n - i) / fadeN;
-      out[i] = y;
-    }
-    return out;
-  }
-  function cackle(sec, n, f0, dur) {
-    const d = buf(sec);
-    for (let k = 0; k < n; k++) {
-      const b = voiceCore(dur, { f0: t => lerp(f0 + k * 22, f0 * 0.78, t / dur), jit: 0.15, noise: 0.3, form: t => [850, 1700, 2700], fq: 0.1, drive: 2.5, env: adsr(0.01, dur * 0.3, dur * 0.35) });
-      mix(d, b, N(k * (dur + 0.025) + RND() * 0.02), 0.9 - k * 0.04);
-    }
-    return d;
-  }
-  function choir(sec, notes) {
-    const n = N(sec), d = new Float32Array(n);
-    for (const f of notes) {
-      const vf = 4 + RND() * 2.5, det = (RND() - 0.5) * 5; let ph = RND() * 6.28;
-      for (let i = 0; i < n; i++) {
-        const t = i / SR; ph += TAU * (f + det) * (1 + 0.007 * Math.sin(TAU * vf * t)) / SR;
-        const e = Math.min(1, t / 0.35) * Math.exp(-Math.max(0, t - 0.5) / 0.9) * Math.min(1, (sec - t) / 0.05);
-        d[i] += (Math.sin(ph) + 0.35 * Math.sin(2 * ph) + 0.15 * Math.sin(3 * ph)) * e * 0.25;
-      }
-    }
-    return d;
-  }
-  function rattle(sec, times, f0, f1, amp) {
-    const d = buf(sec);
-    times.forEach((t, k) => click(d, N(t), lerp(f0, f1, k / Math.max(1, times.length - 1)) * (0.9 + RND() * 0.2), 0.006 + RND() * 0.006, amp * (0.6 + RND() * 0.4)));
-    for (let i = 0; i < d.length; i++) d[i] += (RND() * 2 - 1) * 0.015 * Math.exp(-i / (0.25 * SR));
-    return d;
-  }
-
-  const G = {};
-  // ---- Weapons and impacts
-  G.shot_pistol = () => { const d = buf(0.35); mix(d, burst(0.3, 'hp', 1800, 0.8, 0.012, 0.0005), 0, 1); mix(d, burst(0.3, 'lp', 1400, 0.9, 0.05, 0.001), 0, 0.8); mix(d, thump(0.3, 160, 55, 0.07), 0, 0.9); return rv(d, 0.28, 0.8, 0.5); };
-  G.shot_shotgun = () => { const d = buf(0.7); mix(d, burst(0.6, 'hp', 900, 0.8, 0.04, 0.0005), 0, 1); mix(d, burst(0.6, 'lp', 900, 0.9, 0.12, 0.001), 0, 0.9); mix(d, thump(0.6, 110, 38, 0.16), 0, 1); mix(d, burst(0.5, 'bp', 2500, 0.4, 0.02, 0.0005), 0, 0.5); return rv(d, 0.35, 0.82, 0.8); };
-  G.shot_rifle = () => { const d = buf(0.2); mix(d, burst(0.2, 'hp', 2500, 0.8, 0.008, 0.0004), 0, 1); mix(d, burst(0.2, 'lp', 2000, 0.9, 0.03, 0.0005), 0, 0.8); mix(d, thump(0.15, 180, 70, 0.04), 0, 0.8); return rv(d, 0.2, 0.75, 0.4); };
-  G.rocket = () => { const d = buf(1.1); mix(d, burst(1, 'bp', t => lerp(400, 2600, t / 0.8), 0.5, 0.45, 0.08), 0, 0.9); mix(d, thump(0.7, 90, 40, 0.25), 0, 1); mix(d, burst(0.6, 'hp', 1500, 0.8, 0.08, 0.001), 0, 0.4); return rv(d, 0.3, 0.85, 0.8); };
-  G.explosion = () => { const d = buf(2.6); mix(d, thump(1.8, 75, 28, 0.6), 0, 1.1); mix(d, burst(2.2, 'lp', t => lerp(3500, 180, t / 1.6), 0.8, 0.55, 0.002), 0, 0.9); mix(d, burst(1.2, 'bp', 600, 0.5, 0.3, 0.01), 0, 0.5); for (let k = 0; k < 14; k++) click(d, N(0.1 + RND() * 1.2), 600 + RND() * 2400, 0.01, 0.25); return rv(d, 0.5, 0.88, 1.6); };
-  G.throw = () => { const d = buf(0.45); mix(d, burst(0.4, 'bp', t => lerp(500, 1400, t / 0.3), 0.6, 0.12, 0.05), 0, 0.7); return rv(d, 0.15, 0.7, 0.3); };
-  G.glass = () => { const d = buf(1.4); mix(d, burst(0.5, 'hp', 3500, 0.8, 0.07, 0.0005), 0, 0.8); for (let k = 0; k < 14; k++) click(d, N(RND() * 0.45), 3000 + RND() * 6000, 0.004, 0.35); mix(d, thump(0.2, 220, 120, 0.04), 0, 0.5); mix(d, burst(1.2, 'lp', 700, 1, 0.35, 0.12), N(0.05), 0.6); return rv(d, 0.3, 0.7, 0.6); };
-  G.plasma = () => {
-    const n = N(0.9), d = new Float32Array(n); let p1 = 0, p2 = 0;
-    for (let i = 0; i < n; i++) {
-      const t = i / SR, f = lerp(2200, 380, t / 0.35) * (1 + 0.02 * Math.sin(TAU * 38 * t)); p1 += TAU * f / SR; p2 += TAU * f * 1.012 / SR;
-      d[i] = Math.tanh((Math.sin(p1) + 0.4 * Math.sin(2 * p1) + 0.6 * Math.sin(p2)) * 1.4) * Math.exp(-t / 0.18) * Math.min(1, t / 0.002);
-    }
-    mix(d, burst(0.5, 'hp', 5000, 0.8, 0.15, 0.001), 0, 0.25); mix(d, thump(0.2, 90, 50, 0.1), 0, 0.5);
-    return rv(d, 0.45, 0.85, 0.7);
-  };
-  G.sizzle = () => { const d = buf(0.7); mix(d, burst(0.6, 'bp', 4200, 0.4, 0.22, 0.002), 0, 0.7); for (let k = 0; k < 12; k++) click(d, N(RND() * 0.4), 3000 + RND() * 4000, 0.004, 0.3); mix(d, thump(0.2, 300, 120, 0.05), 0, 0.4); return rv(d, 0.2, 0.7, 0.3); };
-  G.impact = () => {
-    const d = buf(0.3); mix(d, burst(0.25, 'bp', 3200, 0.35, 0.025, 0.0005), 0, 0.9); mix(d, burst(0.2, 'lp', 700, 0.8, 0.04, 0.001), 0, 0.7); mix(d, thump(0.12, 200, 90, 0.03), 0, 0.4);
-    if (RND() < 0.5) { const n = N(0.14); for (let i = 0; i < n && i < d.length; i++) { const t = i / SR; d[i] += 0.12 * Math.sin(TAU * lerp(3200, 1500, t / 0.14) * t) * Math.exp(-t / 0.05); } }
-    return rv(d, 0.15, 0.6, 0.3);
-  };
-  G.hit_flesh = () => { const d = buf(0.3); mix(d, burst(0.25, 'lp', 900, 0.8, 0.07, 0.002), 0, 0.9); mix(d, thump(0.2, 150, 60, 0.06), 0, 0.8); mix(d, burst(0.15, 'bp', 350, 0.3, 0.05, 0.005), 0, 0.5); return rv(d, 0.15, 0.6, 0.3); };
-  G.hurt_player = () => { const d = voiceCore(0.3, { f0: t => lerp(180, 110, t / 0.3), jit: 0.1, noise: 0.4, form: t => [600, 1000, 2400], drive: 2, env: adsr(0.01, 0.05, 0.12) }); mix(d, thump(0.25, 120, 50, 0.08), 0, 0.7); mix(d, burst(0.1, 'lp', 900, 0.8, 0.03, 0.001), 0, 0.6); return rv(d, 0.15, 0.7, 0.3); };
-  G.switch = () => { const d = buf(0.2); click(d, 0, 2200, 0.004, 0.6); mix(d, thump(0.08, 200, 120, 0.02), 0, 0.5); click(d, N(0.06), 1400, 0.006, 0.5); return rv(d, 0.1, 0.6, 0.2); };
-  G.wraith_charge = () => { const n = N(1.1), d = new Float32Array(n); for (let i = 0; i < n; i++) { const t = i / SR, k = t / 1.1; d[i] = (Math.sin(TAU * (50 + 90 * k * k) * t) * 0.45 + Math.sin(TAU * (101 + 140 * k * k) * t + 2 * Math.sin(TAU * 3 * t)) * 0.25) * Math.min(1, t / 0.2) * (0.4 + 0.6 * k); } mix(d, burst(1.0, 'bp', 1800, 2.5, 0.5, 0.5), 0, 0.35); return rv(d, 0.35, 0.8, 0.6); };   // risucchio che sale: il braccio si alza
-  G.wraith_beam = () => { const n = N(1.5), d = new Float32Array(n); for (let i = 0; i < n; i++) { const t = i / SR; d[i] = (Math.sin(TAU * 43 * t) * 0.5 + Math.sin(TAU * 86 * t + Math.sin(TAU * 7 * t)) * 0.3) * Math.min(1, t / 0.05) * Math.exp(-Math.max(0, t - 1.0) / 0.15); } mix(d, burst(1.4, 'hp', 3200, 0.7, 0.9, 0.02), 0, 0.3); mix(d, thump(0.3, 220, 60, 0.08), 0, 0.6); return rv(d, 0.3, 0.8, 0.5); };   // ronzio basso e sibilo del raggio nero
-  G.witch_cast = () => { const n = N(0.9), d = new Float32Array(n); for (let i = 0; i < n; i++) { const t = i / SR; d[i] = Math.sin(TAU * lerp(400, 1400, t / 0.7) * t + 3 * Math.sin(TAU * 6 * t)) * Math.min(1, t / 0.1) * Math.exp(-t / 0.4) * 0.5; } mix(d, burst(0.7, 'hp', 3000, 0.6, 0.25, 0.05), 0, 0.3); return rv(d, 0.4, 0.85, 0.7); };
-  G.witch_zap = () => { const d = buf(0.4); mix(d, burst(0.3, 'bp', 3000, 0.4, 0.08, 0.001), 0, 0.8); for (let i = 0; i < d.length; i++) { const t = i / SR; d[i] += 0.5 * Math.sin(TAU * lerp(900, 200, t / 0.25) * t) * Math.exp(-t / 0.1); } return rv(d, 0.2, 0.7, 0.4); };
-  G.summon = () => { const d = buf(2.4); mix(d, thump(2.2, 48, 30, 1.2), 0, 1); const w = burst(2.2, 'bp', t => lerp(1800, 2600, t / 2.2), 0.2, 1.2, 0.8); for (let i = 0; i < w.length; i++) w[i] *= 0.6 + 0.4 * Math.sin(TAU * 5 * i / SR); mix(d, w, 0, 0.7); return rv(d, 0.6, 0.9, 1.2); };
-
-  // ---- Scenery and pickups
-  G.crate_hit = () => { const d = buf(0.3); mix(d, thump(0.2, 260, 170, 0.05), 0, 0.7); mix(d, burst(0.15, 'bp', 900, 0.4, 0.03, 0.0005), 0, 0.7); return rv(d, 0.15, 0.6, 0.25); };
-  G.crate_break = () => { const d = buf(0.9); for (let k = 0; k < 6; k++) { const t = N(RND() * 0.35); mix(d, thump(0.15, 200 + RND() * 120, 120, 0.04), t, 0.5); mix(d, burst(0.12, 'bp', 700 + RND() * 600, 0.4, 0.03, 0.0005), t, 0.5); } for (let k = 0; k < 5; k++) mix(d, burst(0.2, 'hp', 2500, 0.6, 0.05, 0.001), N(RND() * 0.3), 0.3); mix(d, thump(0.4, 90, 45, 0.12), 0, 0.7); return rv(d, 0.25, 0.75, 0.5); };
-  G.chest_open = () => {
-    const n = N(1.0), d = new Float32Array(n), c = filt(noise(1.0), 'bp', t => lerp(260, 640, t / 0.8), 0.12);
-    for (let i = 0; i < n; i++) { const t = i / SR; d[i] = c[i] * (0.55 + 0.45 * Math.sin(TAU * 14 * t)) * Math.min(1, t / 0.05) * Math.max(0, Math.min(1, (0.78 - t) / 0.03)) * 0.9; }
-    mix(d, thump(0.25, 120, 60, 0.1), N(0.75), 0.9); click(d, N(0.78), 1400, 0.02, 0.4); click(d, N(0.3), 2200, 0.003, 0.3);
-    return rv(d, 0.2, 0.75, 0.5);
-  };
-  G.key = () => {
-    const n = N(1.6), d = new Float32Array(n);
-    for (const [f, a, dec] of [[1318.5, 0.5, 0.5], [1760, 0.4, 0.4], [2637, 0.3, 0.3], [3520, 0.15, 0.2]])
-      for (let i = 0; i < n; i++) { const t = i / SR; d[i] += a * Math.sin(TAU * f * t + 1.2 * Math.sin(TAU * f * 1.41 * t) * Math.exp(-t / 0.2)) * Math.exp(-t / dec) * Math.min(1, t / 0.002); }
-    return rv(d, 0.5, 0.86, 1.2);
-  };
-  G.pickup_med = () => { const n = N(1.4), d = new Float32Array(n); for (const f of [523.25, 659.25, 783.99, 1046.5]) for (let i = 0; i < n; i++) { const t = i / SR; d[i] += 0.3 * Math.sin(TAU * f * t) * Math.min(1, t / 0.1) * Math.exp(-t / 0.5); } return rv(d, 0.5, 0.85, 1.0); };
-  G.pickup_ammo = () => { const d = buf(0.4); click(d, 0, 2400, 0.005, 0.8); click(d, N(0.06), 1800, 0.008, 0.7); mix(d, burst(0.15, 'bp', 3500, 0.3, 0.03, 0.001), N(0.02), 0.3); mix(d, thump(0.12, 200, 120, 0.03), 0, 0.3); return rv(d, 0.15, 0.7, 0.3); };
-  G.pickup_weapon = () => { const d = buf(0.6); click(d, 0, 1800, 0.06, 0.6); click(d, N(0.09), 2600, 0.012, 0.6); click(d, N(0.16), 1500, 0.015, 0.5); mix(d, burst(0.2, 'bp', 2500, 0.4, 0.05, 0.001), 0, 0.3); mix(d, thump(0.2, 140, 70, 0.06), 0, 0.5); return rv(d, 0.25, 0.75, 0.5); };
-  G.bomb_tick = () => { const d = buf(0.12); click(d, 0, 1500, 0.006, 0.9); click(d, N(0.02), 900, 0.01, 0.5); mix(d, thump(0.05, 220, 140, 0.02), 0, 0.3); return d; };
-  G.bomb_tick2 = () => { const d = buf(0.1); click(d, 0, 3400, 0.004, 1); click(d, N(0.015), 2200, 0.006, 0.6); return d; };
-  G.pickup_armor = () => { const d = buf(0.6); mix(d, burst(0.4, 'bp', 1800, 0.5, 0.12, 0.03), 0, 0.5); click(d, N(0.12), 2800, 0.03, 0.5); click(d, N(0.2), 3600, 0.02, 0.3); mix(d, thump(0.2, 130, 70, 0.08), 0, 0.4); return rv(d, 0.2, 0.75, 0.4); };
-  G.armor_break = () => { const d = buf(0.9); mix(d, burst(0.5, 'hp', 2000, 0.7, 0.1, 0.001), 0, 0.7); for (let k = 0; k < 7; k++) click(d, N(RND() * 0.4), 1500 + RND() * 2500, 0.03, 0.4); mix(d, thump(0.3, 150, 60, 0.1), 0, 0.7); return rv(d, 0.3, 0.8, 0.6); };
-
-  // ---- Scenery materials
-  G.hit_metal = () => { const d = buf(0.5); click(d, 0, 1700 + RND() * 500, 0.05, 0.7); click(d, 0, 3400, 0.03, 0.4); mix(d, thump(0.1, 200, 120, 0.03), 0, 0.4); return rv(d, 0.2, 0.75, 0.4); };
-  G.hit_stone = () => { const d = buf(0.3); mix(d, burst(0.2, 'bp', 1800, 0.35, 0.03, 0.0005), 0, 0.8); mix(d, thump(0.15, 160, 90, 0.04), 0, 0.6); return rv(d, 0.2, 0.7, 0.3); };
-  G.hit_glass = () => { const d = buf(0.5); click(d, 0, 4200 + RND() * 800, 0.03, 0.5); click(d, N(0.01), 6200, 0.02, 0.3); mix(d, burst(0.2, 'hp', 4000, 0.6, 0.04, 0.0005), 0, 0.4); return rv(d, 0.25, 0.8, 0.5); };
-  G.hit_bone = () => { const d = buf(0.3); for (let k = 0; k < 3; k++) click(d, N(k * 0.03), 2200 + RND() * 1500, 0.006, 0.5); mix(d, thump(0.1, 220, 150, 0.03), 0, 0.3); return rv(d, 0.15, 0.7, 0.25); };
-  G.break_metal = () => { const d = buf(1.2); mix(d, thump(0.4, 120, 50, 0.1), 0, 0.8); mix(d, burst(0.6, 'hp', 1800, 0.7, 0.12, 0.001), 0, 0.6); for (let k = 0; k < 9; k++) click(d, N(RND() * 0.6), 1200 + RND() * 2600, 0.04, 0.35); return rv(d, 0.3, 0.8, 0.6); };
-  G.break_stone = () => { const d = buf(1.0); mix(d, thump(0.5, 100, 40, 0.15), 0, 0.9); mix(d, burst(0.7, 'lp', t => lerp(2500, 400, t / 0.6), 0.7, 0.2, 0.002), 0, 0.8); for (let k = 0; k < 10; k++) click(d, N(0.05 + RND() * 0.6), 500 + RND() * 1500, 0.01, 0.3); return rv(d, 0.3, 0.8, 0.7); };
-  G.break_glass = () => { const d = buf(1.2); mix(d, burst(0.5, 'hp', 3500, 0.7, 0.1, 0.0005), 0, 0.8); for (let k = 0; k < 24; k++) click(d, N(RND() * 0.8), 3000 + RND() * 6500, 0.005, 0.3); return rv(d, 0.35, 0.8, 0.8); };
-  G.break_bone = () => { const d = buf(1.0); for (let k = 0; k < 14; k++) click(d, N(RND() * 0.7), 1800 + RND() * 2400, 0.007, 0.5); mix(d, thump(0.2, 200, 100, 0.06), 0, 0.4); return rv(d, 0.25, 0.75, 0.5); };
-
-  // ---- Door
-  G.key_whoosh = () => rv(burst(0.45, 'bp', t => lerp(500, 1800, t / 0.35), 0.5, 0.14, 0.06), 0.2, 0.7, 0.3);
-  G.key_insert = () => { const d = buf(0.25); click(d, 0, 2800, 0.004, 0.8); click(d, N(0.02), 1500, 0.01, 0.5); mix(d, thump(0.1, 220, 120, 0.03), 0, 0.4); return rv(d, 0.15, 0.7, 0.3); };
-  G.key_turn = () => { const d = buf(0.4); mix(d, thump(0.15, 180, 90, 0.04), 0, 0.6); click(d, N(0.08), 1200, 0.015, 0.7); click(d, N(0.12), 2600, 0.006, 0.4); const n = N(0.15), o = N(0.1); for (let i = 0; i < n; i++) { const t = i / SR; d[o + i] += 0.2 * Math.sin(TAU * lerp(1800, 900, t / 0.15) * t) * Math.exp(-t / 0.05); } return rv(d, 0.15, 0.7, 0.3); };
-  G.lock_open = () => { const d = buf(0.9); click(d, 0, 1500, 0.02, 0.8); click(d, N(0.03), 2200, 0.015, 0.6); const o = N(0.02); for (const [f, a] of [[2400, 0.4], [3300, 0.25], [4700, 0.12]]) for (let i = 0; i < N(0.6); i++) { const t = i / SR; d[o + i] += a * Math.sin(TAU * f * t) * Math.exp(-t / 0.2); } return rv(d, 0.25, 0.8, 0.6); };
-  G.lock_fall = () => { const d = buf(1.0); [[0, 0.7], [0.18, 0.5], [0.3, 0.35], [0.38, 0.2]].forEach(([t, a], k) => { click(d, N(t), 1800 + k * 300, 0.03, a); mix(d, thump(0.1, 200, 100, 0.03), N(t), a * 0.4); }); return rv(d, 0.25, 0.8, 0.5); };
-  G.door_rumble = () => { const d = buf(2.2); mix(d, burst(2, 'lp', t => lerp(220, 90, t / 2), 0.9, 1.2, 0.3), 0, 1); mix(d, thump(1.8, 55, 30, 0.9), 0, 0.8); const sc = burst(1.6, 'bp', t => lerp(700, 350, t / 1.6), 0.4, 0.8, 0.2); for (let i = 0; i < sc.length; i++) sc[i] *= 0.6 + 0.4 * Math.sin(TAU * 9 * i / SR); mix(d, sc, 0, 0.5); return rv(d, 0.4, 0.88, 1.0); };
-
-  // ---- Liquids
-  G.splash = () => { const d = buf(0.7); mix(d, burst(0.5, 'bp', t => lerp(900, 400, t / 0.4), 0.3, 0.14, 0.01), 0, 0.9); for (let k = 0; k < 6; k++) click(d, N(0.05 + RND() * 0.3), 2000 + RND() * 2000, 0.01, 0.2); return rv(d, 0.2, 0.7, 0.4); };
-  G.sludge = () => { const d = buf(0.6); mix(d, burst(0.4, 'lp', 500, 0.5, 0.12, 0.01), 0, 0.9); for (let k = 0; k < 3; k++) { const n = N(0.06), o = N(0.04 + k * 0.1); for (let i = 0; i < n; i++) { const t = i / SR; d[o + i] += 0.3 * Math.sin(TAU * lerp(200, 600, t / 0.06) * t) * Math.exp(-t / 0.03); } } return rv(d, 0.2, 0.75, 0.4); };
-
-  // ---- Player footsteps by surface
-  G.step_p_stone = () => { const d = buf(0.3); mix(d, thump(0.18, 120, 70, 0.04), 0, 0.5); mix(d, burst(0.2, 'bp', 1600 + RND() * 400, 0.4, 0.025, 0.001), 0, 0.6); mix(d, burst(0.15, 'lp', 500, 0.8, 0.05, 0.001), 0, 0.4); return rv(d, 0.25, 0.8, 0.35); };
-  G.step_p_concrete = () => { const d = buf(0.25); mix(d, thump(0.15, 110, 65, 0.035), 0, 0.5); mix(d, burst(0.15, 'hp', 3000, 0.7, 0.02, 0.001), 0, 0.3); mix(d, burst(0.18, 'bp', 1200, 0.4, 0.03, 0.001), 0, 0.5); for (let k = 0; k < 4; k++) click(d, N(RND() * 0.1), 2500 + RND() * 3000, 0.004, 0.15); return rv(d, 0.12, 0.7, 0.25); };
-  G.step_p_marble = () => { const d = buf(0.3); mix(d, burst(0.15, 'bp', 2400 + RND() * 300, 0.3, 0.015, 0.0005), 0, 0.9); mix(d, thump(0.15, 140, 90, 0.03), 0, 0.4); return rv(d, 0.35, 0.85, 0.6); };
-  G.step_p_mud = () => { const d = buf(0.4); mix(d, burst(0.3, 'lp', t => lerp(600, 250, t / 0.25), 0.6, 0.08, 0.01), 0, 0.9); mix(d, thump(0.15, 90, 50, 0.05), 0, 0.5); const n = N(0.05), o = N(0.1); for (let i = 0; i < n; i++) { const t = i / SR; d[o + i] += 0.3 * Math.sin(TAU * lerp(300, 700, t / 0.05) * t) * Math.exp(-t / 0.02); } return rv(d, 0.15, 0.7, 0.25); };
-  G.step_p_metal = () => { const d = buf(0.35); click(d, 0, 1100, 0.04, 0.6); click(d, 0, 2400, 0.03, 0.4); mix(d, thump(0.12, 160, 90, 0.03), 0, 0.5); mix(d, burst(0.2, 'bp', 3000, 0.3, 0.05, 0.001), 0, 0.2); return rv(d, 0.3, 0.8, 0.5); };
-  G.step_p_water = () => G.splash();
-  G.step_p_toxic = () => G.sludge();
-
-  // ---- Monster footsteps
-  G.step_demon = () => { const d = buf(0.45); mix(d, thump(0.35, 85, 38, 0.12), 0, 1); mix(d, burst(0.3, 'lp', 400, 0.8, 0.08, 0.002), 0, 0.6); mix(d, burst(0.2, 'hp', 2500, 0.7, 0.02, 0.001), N(0.02), 0.25); return rv(d, 0.3, 0.85, 0.5); };
-  G.step_ghoul = () => { const d = buf(0.55); mix(d, burst(0.5, 'bp', t => lerp(1400, 700, t / 0.4), 0.3, 0.25, 0.02), 0, 0.7); mix(d, thump(0.15, 100, 60, 0.05), N(0.12), 0.35); mix(d, burst(0.3, 'hp', 3500, 0.7, 0.08, 0.01), 0, 0.15); return rv(d, 0.15, 0.7, 0.3); };
-  G.step_witch = () => { const d = buf(0.3); click(d, 0, 3200, 0.006, 0.9); click(d, N(0.01), 1800, 0.01, 0.5); click(d, N(0.09), 2600, 0.004, 0.5); mix(d, thump(0.06, 300, 150, 0.015), 0, 0.3); return rv(d, 0.3, 0.8, 0.5); };
-  G.step_skel = () => { const d = buf(0.3); for (let k = 0; k < 4; k++) click(d, N(k * 0.025 + RND() * 0.01), 2200 + RND() * 2000, 0.005, 0.5 - k * 0.08); mix(d, thump(0.1, 220, 160, 0.03), 0, 0.3); return rv(d, 0.2, 0.7, 0.3); };
-  G.step_boss = () => {
-    const d = buf(0.7); mix(d, burst(0.4, 'lp', t => lerp(700, 200, t / 0.3), 0.5, 0.1, 0.004), 0, 0.9); mix(d, thump(0.4, 60, 32, 0.14), 0, 0.9);
-    const n = N(0.08); for (let i = 0; i < n; i++) { const t = i / SR; d[N(0.05) + i] += 0.3 * Math.sin(TAU * lerp(150, 350, t / 0.08) * t) * Math.exp(-t / 0.04); }
-    const j = burst(0.3, 'lp', 300, 0.6, 0.15, 0.02); for (let i = 0; i < j.length; i++) j[i] *= 0.5 + 0.5 * Math.sin(TAU * 7 * i / SR); mix(d, j, N(0.1), 0.4);
-    return rv(d, 0.35, 0.85, 0.6);
-  };
-
-  // ---- Light sources (seamless loops, 2 s)
-  function crackleLoop(sec, rate, big, rumble, hiss) {
-    const L = N(sec), n = L + N(0.15), len = sec + 0.15;
-    const x = filt(noise(len), 'lp', 260, 1); for (let i = 0; i < n; i++) x[i] *= rumble * (0.7 + 0.3 * Math.sin(TAU * 0.5 * i / SR));
-    const h = filt(noise(len), 'bp', 4500, 0.25); for (let i = 0; i < n; i++) x[i] += h[i] * hiss * (0.4 + 0.6 * Math.abs(Math.sin(TAU * 1.5 * i / SR + 1)) * (RND() < 0.5 ? 1 : 0.6));
-    for (let k = 0; k < rate * len; k++) click(x, Math.floor(RND() * n), 1500 + RND() * 4500, 0.002 + RND() * 0.006, 0.12 + RND() * 0.25);
-    for (let k = 0; k < big * len; k++) click(x, Math.floor(RND() * n), 600 + RND() * 1200, 0.012 + RND() * 0.01, 0.5 + RND() * 0.3);
-    return loopify(x, L);
-  }
-  function humLoop(sec, f0, harm, buzz, bz, dips) {
-    const L = N(sec), n = L + N(0.15), x = new Float32Array(n);
-    for (let k = 0; k < harm.length; k++) for (let i = 0; i < n; i++) x[i] += harm[k] * Math.sin(TAU * f0 * (k + 1) * i / SR);
-    const b = filt(noise(sec + 0.15), 'bp', bz, 0.3); for (let i = 0; i < n; i++) x[i] += b[i] * buzz;
-    for (const [t0, dd] of dips || []) for (let i = N(t0); i < Math.min(n, N(t0 + dd)); i++) x[i] *= 0.12;
-    const y = loopify(x, L); for (const [t0, dd] of dips || []) { click(y, N(t0), 2500, 0.004, 0.35); click(y, N(t0 + dd), 3200, 0.003, 0.3); }
-    return y;
-  }
-  G.loop_torch = () => norm(crackleLoop(2, 22, 3, 0.5, 0.5));
-  G.loop_brazier = () => norm(crackleLoop(2, 34, 5, 0.9, 0.7));
-  G.loop_candle = () => norm(crackleLoop(2, 6, 0.5, 0.12, 0.12));
-  G.loop_tube = () => norm(humLoop(2, 100, [0.5, 0.25, 0.3, 0.12, 0.1], 0.06, 1800, [[0.7, 0.05], [0.78, 0.04], [1.55, 0.08]]));
-  G.loop_bulb = () => { const y = humLoop(2, 100, [0.45, 0.3, 0.35, 0.2, 0.2, 0.12], 0.1, 2500, [[1.1, 0.03], [1.2, 0.03]]); for (let k = 0; k < 5; k++) click(y, N(RND() * 1.9), 2800 + RND() * 2000, 0.003, 0.25); return norm(y); };
-  G.loop_lantern = () => { const y = humLoop(2, 85, [0.12, 0.05], 0.02, 3000, []); mix(y, crackleLoop(2, 5, 0.3, 0.1, 0.1), 0, 1); return norm(y); };
-  G.loop_moss = () => {
-    const L = N(2), x = new Float32Array(L);
-    for (const [f, a] of [[520, 0.3], [524.5, 0.3], [780, 0.2]]) for (let i = 0; i < L; i++) x[i] += a * Math.sin(TAU * f * i / SR) * (0.6 + 0.4 * Math.sin(TAU * 0.5 * i / SR + f));
-    for (let k = 0; k < 6; k++) click(x, N(RND() * 1.9), 2500 + RND() * 3000, 0.04, 0.15);
-    return norm(x);
-  };
-  G.loop_sodium = () => norm(humLoop(2, 120, [0.4, 0.3, 0.2, 0.1], 0.05, 2500, []));
-  G.loop_warn = () => { const y = humLoop(2, 50, [0.35, 0.25, 0.2, 0.12, 0.1], 0.05, 1500, []); for (let i = 0; i < y.length; i++) y[i] *= 0.55 + 0.45 * (Math.sin(TAU * 2 * i / SR) > 0 ? 1 : 0.2); for (let k = 0; k < 4; k++) click(y, N(k * 0.5), 1800, 0.004, 0.6); return norm(y); };
-  G.loop_fire = () => { const L = N(2), n = L + N(0.15), x = filt(noise(2.15), 'lp', 1100, 0.8); for (let i = 0; i < n; i++) x[i] *= 0.5 + 0.5 * Math.abs(Math.sin(TAU * 1.5 * i / SR) * Math.sin(TAU * 0.5 * i / SR + 1)); const y = loopify(x, L); mix(y, crackleLoop(2, 40, 6, 0.5, 0.8), 0, 0.8); return norm(y); };
-
-  // ---- Monster cries: idle = base cry at full health, hurt = aggressive cry when wounded, death = desperate cry
-  const VOX = {
-    demon: {
-      idle: () => rv(voiceCore(1.5, { f0: t => 64 + 6 * Math.sin(5 * t) - 5 * t, jit: 0.08, sub: 0.7, low: 0.5, noise: 0.1, form: t => [lerp(300, 620, t / 1.2), lerp(850, 1100, t / 1.2), 2300], am: 26, amD: 0.55, drive: 2.4, env: adsr(0.07, 0.5, 0.5) }), 0.35, 0.84, 1.2),
-      hurt: () => rv(voiceCore(0.85, { f0: t => lerp(240, 100, t / 0.85) + 12 * Math.sin(40 * t), jit: 0.14, sub: 0.5, low: 0.3, noise: 0.35, form: t => [720, 1150, 2500], am: 60, amD: 0.6, drive: 4, env: adsr(0.01, 0.25, 0.25) }), 0.3, 0.8, 0.8),
-      death: () => rv(voiceCore(2.4, { f0: t => t < 0.35 ? lerp(140, 400, t / 0.35) : lerp(400, 34, Math.pow((t - 0.35) / 2.05, 0.6)), vib: 6, vibD: 0.04, jit: 0.1, sub: 0.6, low: 0.4, noise: 0.3, form: t => [lerp(850, 300, t / 2.4), lerp(1200, 700, t / 2.4), 2400], am: 16, amD: 0.5, drive: 3, env: adsr(0.02, 0.5, 0.9) }), 0.45, 0.88, 1.4)
-    },
-    ghoul: {
-      idle: () => { const d = voiceCore(1.6, { f0: t => 95 - 12 * t / 1.6, jit: 0.2, sub: 0.3, low: 0.2, noise: 0.9, form: t => [lerp(500, 380, t / 1.6), 1500, 2600], fq: 0.09, fg: [1, 0.6, 0.4], am: 11, amD: 0.7, drive: 1.6, env: adsr(0.1, 0.5, 0.6) });
-        for (let k = 0; k < 7; k++) click(d, N(RND() * 1.4), 900 + RND() * 700, 0.004, 0.25);
-        return rv(d, 0.35, 0.82, 1.0); },
-      hurt: () => rv(voiceCore(0.7, { f0: t => lerp(520, 300, t / 0.7), jit: 0.25, sub: 0.2, noise: 0.55, form: t => [1100, 2300, 3400], fq: 0.08, fg: [1, 0.8, 0.6], drive: 5, am: 38, amD: 0.5, env: adsr(0.01, 0.2, 0.2) }), 0.3, 0.8, 0.7),
-      death: () => { const d = voiceCore(2.6, { f0: t => lerp(210, 42, Math.pow(t / 2.6, 0.7)), jit: 0.3, sub: 0.5, low: 0.3, noise: 0.7, form: t => [lerp(700, 350, t / 2.6), 1300, 2400], am: 17, amD: 0.85, drive: 3, env: adsr(0.03, 0.7, 0.9) });
-        for (let k = 0; k < 10; k++) click(d, N(RND() * 2.2), 300 + RND() * 200, 0.02, 0.35);
-        return rv(d, 0.45, 0.86, 1.2); }
-    },
-    wraith: {
-      idle: () => rv(choir(2.4, [330, 349, 415, 494]), 0.6, 0.9, 1.8),
-      hurt: () => rv(voiceCore(0.8, { f0: t => lerp(1000, 1900, t / 0.5), vib: 13, vibD: 0.05, jit: 0.1, noise: 0.3, form: t => [1300, 2700, 3600], drive: 2.2, env: adsr(0.02, 0.3, 0.3) }), 0.5, 0.88, 1.2),
-      death: () => { const f0 = t => lerp(1700, 110, Math.pow(t / 3.0, 0.55)), form = t => [lerp(1400, 500, t / 3), 2800, 3700];
-        const a = voiceCore(3.0, { f0, vib: 7, vibD: 0.06, jit: 0.15, noise: 0.25, form, drive: 2, env: adsr(0.03, 0.8, 1.0) });
-        const b = voiceCore(3.0, { f0: t => f0(t) * 1.012, vib: 6, vibD: 0.05, jit: 0.15, noise: 0.2, form, drive: 2, env: adsr(0.15, 0.8, 1.0) });
-        mix(a, b, 0, 0.7); return rv(a, 0.7, 0.9, 2.0); }
-    },
-    witch: {
-      idle: () => rv(cackle(1.5, 7, 560, 0.12), 0.3, 0.8, 0.9),
-      hurt: () => rv(voiceCore(0.9, { f0: t => lerp(850, 1500, t / 0.6), vib: 11, vibD: 0.07, jit: 0.25, noise: 0.75, form: t => [1300, 2900, 3800], fq: 0.08, drive: 3.5, env: adsr(0.02, 0.35, 0.3) }), 0.35, 0.82, 0.8),
-      death: () => { const d = voiceCore(2.8, { f0: t => lerp(1150, 95, Math.pow(t / 2.8, 0.6)), vib: 8, vibD: 0.06, jit: 0.2, noise: 0.4, form: t => [lerp(1300, 600, t / 2.8), 2500, 3500], drive: 3, env: adsr(0.03, 0.9, 0.9) });
-        mix(d, cackle(0.9, 4, 480, 0.14), N(1.9), 0.8); return rv(d, 0.5, 0.88, 1.6); }
-    },
-    boss: {
-      idle: () => { const d = voiceCore(2.0, { f0: t => 50 - 3 * t, jit: 0.12, sub: 0.8, low: 0.8, noise: 0.4, form: t => [lerp(220, 320, t / 2), 640, 1400], fq: 0.15, am: 3.5, amD: 0.6, drive: 2.5, env: adsr(0.1, 0.6, 0.7) });
-        for (let k = 0; k < 6; k++) click(d, N(RND() * 1.8), 140 + RND() * 120, 0.03, 0.3);
-        return rv(d, 0.4, 0.85, 1.5); },
-      hurt: () => rv(voiceCore(1.1, { f0: t => lerp(135, 66, t / 1.1), jit: 0.16, sub: 0.6, low: 0.5, noise: 0.5, form: t => [500, 950, 2100], am: 9, amD: 0.5, drive: 5, env: adsr(0.02, 0.35, 0.45) }), 0.4, 0.84, 1.0),
-      death: () => rv(voiceCore(3.6, { f0: t => lerp(160, 24, Math.pow(t / 3.6, 0.5)), vib: 4, vibD: 0.05, jit: 0.15, sub: 0.9, low: 0.7, noise: 0.5, form: t => [lerp(600, 200, t / 3.6), 900, 1800], am: 5.5, amD: 0.6, drive: 3.5, env: adsr(0.04, 1.2, 1.3) }), 0.55, 0.9, 2.0)
-    },
-    skel: {
-      idle: () => rv(rattle(0.7, [0, 0.07 + RND() * 0.03, 0.14 + RND() * 0.04, 0.26, 0.31], 2800, 3800, 0.8), 0.3, 0.7, 0.6),
-      hurt: () => { const d = rattle(0.7, Array.from({ length: 10 }, (_, k) => k * 0.035 + RND() * 0.01), 3300, 2400, 0.9);
-        mix(d, voiceCore(0.25, { f0: t => lerp(1500, 850, t / 0.25), vib: 20, vibD: 0.04, noise: 0.2, form: t => [1600, 3000, 4000], drive: 2, env: adsr(0.01, 0.08, 0.1) }), 0, 0.5);
-        return rv(d, 0.25, 0.7, 0.5); },
-      death: () => { const d = buf(1.4);
-        for (let k = 0; k < 16; k++) click(d, N(Math.pow(k / 15, 1.3) * 0.9), lerp(4200, 1800, k / 15), 0.008, 0.7);
-        for (let i = 0; i < N(0.35); i++) { const t = i / SR; d[N(0.45) + i] += 0.7 * Math.sin(TAU * lerp(110, 45, t / 0.35) * t) * Math.exp(-t / 0.12); }
-        return rv(d, 0.4, 0.85, 1.0); }
-    }
-  };
-  for (const t in VOX) for (const k in VOX[t]) G[t + '_' + k] = VOX[t][k];
-
-  return {
-    render(name) {
-      const g = G[name]; if (!g) return new Float32Array(1);
-      const x = g();
-      if (name.indexOf('loop_') !== 0) { const f = N(0.02); for (let i = 0; i < f && i < x.length; i++) x[x.length - 1 - i] *= i / f; }
-      return x;
-    }
-  };
-}
 
 /* ######################################################################
    CASTEDDISH - Suoni nuovi dei livelli 1, 2 e 3 (e armi e passi del giocatore per tutti i piani), sintetizzati a codice
@@ -3104,7 +2128,7 @@ const NEW_ASSETS = [
   ['l3_witch_idle', 3], ['l3_witch_cast', 3], ['l3_witch_zap', 2], ['l3_witch_hurt', 3], ['l3_witch_death', 3], ['l3_witch_attack', 3], ['l3_witch_dying', 3], ['l3_summon', 1], ['l3_step_witch', 3],
   // V3
   ['n_splash', 2], ['n_sludge', 2], ['n_step_p_marble', 4], ['n_bomb_tick', 1], ['n_bomb_tick2', 1], ['n_wraith_charge', 1], ['n_wraith_beam', 1], ['n_loop_tube', 1], ['n_loop_bulb', 1], ['n_loop_lantern', 1], ['n_loop_moss', 1], ['n_loop_candle', 1], ['n_loop_torch', 1], ['n_loop_brazier', 1], ['n_loop_fire', 1],
-  ['n_throw', 2], ['n_step_boss', 3], ['n_step_skel', 3], ['n_summon', 1], ['n_boss_idle', 2], ['n_boss_hurt', 2], ['n_boss_death', 1], ['n_skel_idle', 2], ['n_skel_hurt', 2], ['n_skel_death', 1],
+  ['n_throw', 2], ['n_step_boss', 3], ['n_step_skel', 3], ['n_summon', 1], ['n_demon_idle',3], ['n_demon_hurt',3], ['n_demon_death',3], ['n_step_demon',3], ['n_witch_cast',3], ['n_witch_zap',2], ['n_step_p_metal',3], ['n_step_p_toxic',2], ['n_step_ghoul',3], ['n_step_witch',3], ['n_ghoul_idle',3], ['n_ghoul_hurt',3], ['n_ghoul_death',3], ['n_wraith_idle',3], ['n_wraith_hurt',2], ['n_wraith_death',1], ['n_witch_idle',3], ['n_witch_hurt',3], ['n_witch_death',3], ['n_loop_sodium',1], ['n_loop_warn',1], ['n_boss_idle', 2], ['n_boss_hurt', 2], ['n_boss_death', 1], ['n_skel_idle', 2], ['n_skel_hurt', 2], ['n_skel_death', 1],
   ['l4_wraith_idle', 3], ['l4_wraith_hurt', 2], ['l4_wraith_death', 1],
 ];
 // introduzione (secondi) di un loop: il motore audio ripete soltanto la parte dopo l'introduzione
@@ -3115,7 +2139,7 @@ function dspLibNew(SR) {
   const N = (s) => Math.max(1, Math.floor(s * SR));
   const buf = (s) => new Float32Array(N(s));
   const R = (a, b) => a + (b - a) * RND();
-  const pick = (a) => a[Math.floor(RND() * a.length)];
+  
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const lerp = (a, b, u) => a + (b - a) * clamp(u, 0, 1);
   const add = (d, s, off, g) => { const o = off | 0; for (let i = 0; i < s.length; i++) { const j = o + i; if (j >= d.length) break; if (j >= 0) d[j] += s[i] * (g === undefined ? 1 : g); } };
@@ -3223,7 +2247,7 @@ function dspLibNew(SR) {
   const bw0 = (o, k) => ((o.bw || [90, 110, 160, 220])[k]) / 100;
 
   const FADE = (x, ms) => { const f = N(ms / 1000); for (let i = 0; i < f && i < x.length; i++) x[x.length - 1 - i] *= i / f; return x; };
-  const adsr = (att, hold, rel) => (t) => (t < att ? t / att : t < att + hold ? 1 : Math.exp(-(t - att - hold) / rel));
+  
 
   // ======================================================== STRUMENTI NUOVI (urti, voce da predatore, fuoco)
   const rmsNorm = (x) => { let s = 0; for (let i = 0; i < x.length; i++) s += x[i] * x[i]; const k = 1 / (Math.sqrt(s / x.length) || 1); for (let i = 0; i < x.length; i++) x[i] *= k; return x; };
@@ -3252,59 +2276,21 @@ function dspLibNew(SR) {
     add(d, burst(0.06, 'bp', f0 * 0.8, 0.9, 0.012, 0.0004), off, 0.5 * g * (o.body === undefined ? 1 : o.body));
   }
   // Colpo secco su legno: "tok" (rumore a banda media breve) + corpo cavo che risponde e smorzato (non si sente una nota) + scheggia
-  function wood(d, off, o) {
-    const j = o.j || R(0.9, 1.15), g = o.g === undefined ? 1 : o.g;
-    add(d, burst(0.12, 'bp', 650 * j, 0.7, 0.012, 0.0004), off, 0.95 * g);
-    add(d, thump(0.1, 200 * j, 105, 0.014), off, 0.75 * g);
-    add(d, burst(0.04, 'hp', 2300, 0.7, 0.003, 0.0002), off, 0.45 * g);
-    add(d, burst(0.15, 'bp', 360 * j, 1.0, 0.026, 0.002), off + N(0.003), 0.3 * g);
-  }
+  
   function crack(d, off, f, tau, g) { add(d, burst(Math.max(0.01, tau * 7), 'bp', f, 1.1, tau, 0.00015), off, g); }   // schiocco di fibra che si spezza
 
   // Voce da grande predatore rettile (stile dinosauro horror): impulsi glottali instabili con sub-armoniche irregolari (la frequenza si dimezza a tratti),
   // rumore soffiato che pulsa a tempo con la sorgente, tratto vocale lungo (formanti basse e larghe), asprezza irregolare (non una modulazione regolare)
-  function beast(sec, o) {
-    const n = N(sec), out = new Float32Array(n), grav = rmsNorm(lp1(white(n), o.gravelHz || 50));
-    const bpf = [0, 1, 2, 3].map(() => BQ('bp', 500, 4)), chest = BQ('bp', o.chest || 170, 1.1), lo = [BQ('lp', o.lp || 4200, 0.75), BQ('lp', o.lp || 4200, 0.75)];
-    const bw = o.bw || [150, 210, 300, 420], gF = o.gains || [1, 0.85, 0.5, 0.25], Tp = 0.5, Tn = o.sharp || 0.12;
-    let ph = 0, jit = 0, amp = 1, rate = 1, prev = 0;
-    for (let i = 0; i < n; i++) {
-      const t = i / SR, f0 = o.f0(t) * (1 + (o.jit === undefined ? 0.04 : o.jit) * jit) * (1 + 0.012 * Math.sin(TAU * (o.vib || 5.2) * t));
-      ph += f0 * rate / SR;
-      if (ph >= 1) {   // nuovo ciclo: jitter casuale, ampiezza che cambia, a volte ciclo doppio (biofonia tipica dei ruggiti)
-        ph -= 1; jit += ((RND() * 2 - 1) - jit) * 0.4; amp = 0.75 + 0.5 * RND();
-        const ch = o.chaos ? o.chaos(t) : 0; rate = RND() < ch ? 0.5 : (RND() < ch * 0.25 ? 0.75 : 1);
-      }
-      let g; if (ph < Tp) g = 0.5 * (1 - Math.cos(Math.PI * ph / Tp)); else if (ph < Tp + Tn) g = Math.cos(Math.PI * (ph - Tp) / (2 * Tn)); else g = 0;
-      const dg = (g - prev) * 30; prev = g;
-      let src = dg * amp * (o.vol ? o.vol(t) : 1) + (RND() * 2 - 1) * (o.noise ? o.noise(t) : 0.1) * (0.3 + 0.7 * g);   // il soffio e piu forte quando la glottide e aperta
-      src *= 1 - (o.gravel === undefined ? 0.35 : o.gravel) * (0.5 + 0.5 * grav[i] * 0.5);
-      if ((i & 31) === 0) { const F = o.form(t); for (let k = 0; k < 4; k++) bpf[k].set(F[k], F[k] / bw[k]); }
-      let y = chest.run(src) * (o.chestG === undefined ? 0.5 : o.chestG); for (let k = 0; k < 4; k++) y += bpf[k].run(src) * gF[k] * Math.sqrt(bw[k] / 150);
-      out[i] = lo[1].run(lo[0].run(Math.tanh(y * (o.drive || 1.6) * 0.6) * o.env(t)));
-    }
-    return out;
-  }
+  
   // Urlo acuto (stile raptor): fondamentale che scivola con vibrato rapido e armoniche rinforzate da due picchi spettrali, piu rumore ruvido
-  function screech(sec, o) {
-    const n = N(sec), out = new Float32Array(n), K = 9; let ph = 0;
-    const peak = (f) => o.peaks.reduce((s, [c, bw, g]) => s + g * Math.exp(-(((f - c) / bw) ** 2)), 0.12);
-    const nz = filt(filt(white(n), 'bp', o.noiseF || 2600, 1.6), 'lp', 6500, 0.7);
-    for (let i = 0; i < n; i++) {
-      const t = i / SR, f = o.f(t) * (1 + o.vd * Math.sin(TAU * o.vf * t) + 0.01 * (RND() * 2 - 1));
-      ph += TAU * f / SR; let y = 0;
-      for (let h = 1; h <= K; h++) { const fh = f * h; if (fh > 9000) break; y += Math.sin(h * ph + 0.35 * h * Math.sin(TAU * o.vf * 0.5 * t)) * peak(fh) / Math.pow(h, 0.7); }
-      out[i] = (y * 0.45 + nz[i] * (o.noise ? o.noise(t) : 0.2) * 2.2) * o.env(t);
-    }
-    return out;
-  }
+  
   function breath(sec, o) {   // soffio/sibilo: rumore su una banda che si sposta, con sfarfallio di respiro
     const n = N(sec), x = white(n), q = o.q || 1.2, y = filt(filt(filt(x, 'bp', o.f, q), 'bp', o.f, q), 'lp', o.lp || 4500, 0.7), fl = o.flutter ? flutter(n, o.flutter, o.flutD || 0.5) : null;
     for (let i = 0; i < n; i++) y[i] *= o.env(i / SR) * (fl ? fl[i] : 1) * 3.2; return y;
   }
-  const tail = (x, taps, sec, tau, lp, a) => room(x, taps, sec, tau, lp, a);
+  
 
-  const jaw = (k) => [lerp(330, 760, k), lerp(760, 1500, k), lerp(1900, 2500, k), lerp(3000, 3600, k)];   // formanti di un grande predatore (k = apertura della bocca)
+     // formanti di un grande predatore (k = apertura della bocca)
 
   // ======================================================== PARLATO A FORMANTI (Klatt semplificato) PER LE PAROLE INVENTATE DELLE STREGHE
   // Basi acustiche (ricerca): le vocali si distinguono per le prime tre formanti (tabelle di Peterson e Barney); le occlusive hanno uno scoppio
@@ -3391,299 +2377,79 @@ function dspLibNew(SR) {
     return out;
   }
   // Frase incantata a strati: voce parlata un po' rauca + sussurro + strato profondo (un'ottava sotto), il tutto su un respiro di riverbero; opz. swell invertito prima della frase
-  function chant(text, o) {
-    const segs = phon(text, { fs: o.fs || 1.12, rate: o.rate || 1, breath: 0.1 }), base = o.f0 || 178, tot = segs.total;
-    const f0 = (t, st) => base * (1 - 0.2 * Math.pow(Math.min(1, t / tot), 1.3)) * (1 + 0.07 * st) * (o.up ? 1 + 0.18 * Math.min(1, t / tot) : 1);
-    const dry = speak(segs, { f0, rasp: o.rasp === undefined ? 0.45 : o.rasp, breathy: 0.07, tail: 0.3 });
-    const whi = speak(segs, { f0, whisper: true, tail: 0.3 });
-    const dp = phon(text, { fs: 0.86, rate: o.rate || 1, breath: 0.1 }); for (let i = 0; i < segs.length; i++) { if (dp[i]) { dp[i].t0 = segs[i].t0; dp[i].t1 = segs[i].t1; dp[i].dur = segs[i].dur; } } dp.total = tot;
-    const dpv = speak(dp, { f0: (t, st) => f0(t, st) * 0.5, rasp: 0.6, breathy: 0.05, tail: 0.3 });
-    const x = new Float32Array(dry.length); add(x, rmsNorm(dry), 0, 0.2); add(x, rmsNorm(whi), N(0.012), o.wh === undefined ? 0.13 : o.wh); add(x, rmsNorm(dpv), N(0.006), o.deep === undefined ? 0.1 : o.deep);
-    return x;
-  }
+  
 
   const G = {};
 
-  G.n_explosion = () => {
-    const d = buf(3.2), j = R(0.9, 1.1);
-    add(d, burst(0.12, 'hp', 500, 0.7, 0.012, 0.0004), 0, 1.0);
-    add(d, thump(2.0, 68 * j, 24, 0.5), 0, 1.25); add(d, thump(1.0, 130 * j, 50, 0.2), 0, 0.5);
-    const roar = burst(2.6, 'lp', (t) => lerp(3200, 140, t / 1.7), 0.8, 0.6, 0.004), turb = wander(roar.length, 18, 0.35, 1);
-    for (let i = 0; i < roar.length; i++) roar[i] *= turb[i];
-    add(d, roar, 0, 0.95); add(d, burst(2.8, 'lp', 110, 0.7, 1.1, 0.02), 0, 0.5);
-    poisson(34, 2.4, (t) => { const a = R(0.08, 0.5) * Math.exp(-t / 0.9), f = R(260, 2200) * Math.exp(-t / 3); crack(d, N(0.12 + t), f, R(0.004, 0.012), a * 0.6); add(d, thump(0.08, f * 0.25, f * 0.12, 0.015), N(0.12 + t), a * 0.3); });
-    return sat(room(d, [[0.06, 0.2, 1500], [0.19, 0.14, 900], [0.41, 0.1, 600]], 0.4, 0.5, 500, 0.06), 1.5);
-  };
+  
 
-  G.n_glass = () => {
-    const d = buf(1.6);
-    add(d, burst(0.03, 'hp', 2500, 0.7, 0.004, 0.0002), 0, 0.9); add(d, thump(0.1, 330, 190, 0.02), 0, 0.5); add(d, burst(0.2, 'bp', 2200, 0.6, 0.045, 0.004), N(0.012), 0.35);
-    poisson(80, 1.2, (t) => clang(d, N(0.01 + t), { f0: R(1500, 3600), tau: R(0.02, 0.05), g: R(0.1, 0.4) * Math.exp(-t / 0.45), tick: 0.3, body: 0 }));
-    return room(d, [[0.03, 0.2, 5000], [0.08, 0.12, 3500]], 0.4, 0.15, 3000, 0.04);
-  };
+  
 
-  G.n_sizzle = () => {
-    const d = buf(0.55);
-    add(d, burst(0.5, 'hp', 3200, 0.7, 0.14, 0.003), 0, 0.5);
-    poisson(260, 0.45, (t) => click(d, N(t), R(2500, 8000), R(0.0006, 0.002), R(0.15, 0.7) * Math.exp(-t / 0.2)));
-    return d;
-  };
+  
 
-  G.n_impact = () => {   // proiettile contro il muro di pietra: scheggia, polvere, "tak" secco
-    const d = buf(0.25);
-    add(d, burst(0.03, 'bp', R(2200, 3200), 0.8, 0.003, 0.0001), 0, 1.0);
-    add(d, burst(0.12, 'bp', R(900, 1400), 0.7, 0.012, 0.0004), 0, 0.7);
-    add(d, thump(0.05, R(160, 220), 110, 0.007), 0, 0.4);
-    add(d, burst(0.15, 'hp', 2500, 0.7, 0.025, 0.002), N(0.004), 0.22);
-    return d;
-  };
+  
 
-  G.n_hit_flesh = () => {   // colpo in un corpo: tonfo di massa, schiaffo, schizzo umido (rumore filtrato che sfrigola a bassa frequenza)
-    const d = buf(0.4), j = R(0.9, 1.15);
-    add(d, thump(0.12, 85 * j, 48, 0.016), 0, 0.7);
-    add(d, burst(0.2, 'lp', 900 * j, 0.7, 0.05, 0.001), 0, 1.0);
-    add(d, burst(0.05, 'bp', 1400 * j, 0.7, 0.008, 0.0004), 0, 0.5);
-    const sq = burst(0.28, 'lp', (t) => lerp(1800, 380, t / 0.25), 0.7, 0.09, 0.006), bub = lp1(white(sq.length), 70);
-    let m = 0; for (let i = 0; i < bub.length; i++) m = Math.max(m, Math.abs(bub[i])); for (let i = 0; i < sq.length; i++) sq[i] *= 0.55 + 0.45 * (bub[i] / (m || 1));
-    add(d, sq, N(0.012), 0.45);
-    add(d, burst(0.02, 'hp', 2200, 0.7, 0.004, 0.0002), 0, 0.15);
-    return d;
-  };
+  
 
-  G.n_hit_metal = () => { const d = buf(0.9); clang(d, 0, { f0: R(270, 460), tau: R(0.045, 0.075), g: 1 }); return room(d, [[0.02, 0.12, 5000]], 0.25, 0.15, 3000, 0.015); };
+  
 
-  G.n_hit_stone = () => {
-    const d = buf(0.4);
-    add(d, thump(0.1, R(120, 150), 80, 0.012), 0, 0.7); add(d, burst(0.15, 'lp', 700, 0.7, 0.03, 0.001), 0, 0.95);
-    add(d, burst(0.08, 'bp', R(900, 1500), 0.7, 0.01, 0.0004), 0, 0.5); add(d, burst(0.12, 'hp', 3000, 0.7, 0.02, 0.001), N(0.003), 0.2);
-    return room(d, [[0.02, 0.1, 1800]], 0.15, 0.08, 900, 0.01);
-  };
+  
 
-  G.n_hit_glass = () => { const d = buf(0.6); clang(d, 0, { f0: R(1300, 1800), tau: R(0.022, 0.034), g: 1, tick: 0.5, body: 0 }); return d; };
+  
 
-  G.n_hit_bone = () => {
-    const d = buf(0.3);
-    crack(d, 0, R(1400, 2000), 0.004, 0.9); crack(d, N(R(0.006, 0.012)), R(900, 1500), 0.005, 0.6);
-    add(d, thump(0.06, R(150, 190), 100, 0.009), 0, 0.5); add(d, burst(0.1, 'lp', 600, 0.7, 0.018, 0.001), 0, 0.6);
-    return d;
-  };
+  
 
-  G.n_break_metal = () => {   // lamiera che cede: colpo, poi pezzi che sbattono e rotolano
-    const d = buf(1.4); clang(d, 0, { f0: R(220, 320), tau: 0.075, g: 1 });
-    for (let k = 0; k < 5; k++) { const t0 = R(0.04, 0.55); clang(d, N(t0), { f0: R(260, 900), tau: R(0.03, 0.06), g: R(0.25, 0.55) * Math.exp(-t0 / 0.45) }); }
-    poisson(45, 0.7, (t) => click(d, N(0.03 + t), R(1800, 5200), R(0.0012, 0.004), R(0.08, 0.3) * Math.exp(-t / 0.3)));
-    return room(d, [[0.03, 0.18, 4000], [0.09, 0.1, 2500]], 0.4, 0.2, 2000, 0.03);
-  };
+  
 
-  G.n_break_stone = () => {
-    const d = buf(1.3); add(d, thump(0.4, 110, 42, 0.1), 0, 1.0); add(d, burst(0.15, 'bp', 700, 0.6, 0.03, 0.0008), 0, 0.7);
-    add(d, burst(0.9, 'lp', (t) => lerp(2500, 500, t / 0.6), 0.7, 0.25, 0.01), 0, 0.5);
-    poisson(55, 0.9, (t) => { crack(d, N(0.02 + t), R(300, 2200), R(0.004, 0.012), R(0.1, 0.5) * Math.exp(-t / 0.4)); });
-    return room(d, [[0.04, 0.2, 1800]], 0.35, 0.2, 900, 0.04);
-  };
+  
 
-  G.n_break_glass = () => {
-    const d = buf(1.8); add(d, burst(0.04, 'hp', 2200, 0.7, 0.005, 0.0002), 0, 1.0); add(d, thump(0.15, 260, 150, 0.025), 0, 0.5);
-    poisson(90, 1.4, (t) => clang(d, N(0.005 + t), { f0: R(1400, 3800), tau: R(0.02, 0.06), g: R(0.15, 0.6) * Math.exp(-t / 0.5), tick: 0.3, body: 0 }));
-    add(d, burst(0.3, 'hp', 3500, 0.7, 0.06, 0.003), 0, 0.3);
-    return room(d, [[0.03, 0.2, 5000], [0.09, 0.12, 3500]], 0.4, 0.15, 3000, 0.04);
-  };
+  
 
-  G.n_break_bone = () => {
-    const d = buf(0.7); crack(d, 0, 1700, 0.004, 1.0);
-    for (let k = 0; k < 8; k++) { const t0 = k === 0 ? 0.006 : R(0.01, 0.22); crack(d, N(t0), R(700, 2600), R(0.003, 0.008), R(0.3, 0.8)); add(d, thump(0.06, R(160, 240), 100, 0.012), N(t0), R(0.15, 0.4)); }
-    add(d, burst(0.3, 'bp', 900, 1.0, 0.06, 0.004), N(0.02), 0.3);
-    return room(d, [[0.03, 0.15, 2500]], 0.25, 0.12, 1200, 0.02);
-  };
+  
 
-  G.n_crate_hit = () => { const d = buf(0.35); wood(d, 0, {}); return room(d, [[0.018, 0.12, 2200]], 0.15, 0.08, 900, 0.015); };
+  
 
-  G.n_crate_break = () => {   // cassa di legno che si spacca: schianto, schegge che schioccano, assi che cadono e rimbalzano
-    const d = buf(1.4);
-    add(d, burst(0.05, 'hp', 700, 0.7, 0.012, 0.0002), 0, 1.0); add(d, burst(0.12, 'bp', 500, 0.6, 0.03, 0.0005), 0, 0.9); add(d, thump(0.25, 130, 58, 0.045), 0, 0.9);
-    for (let k = 0; k < 4; k++) { const t0 = R(0, 0.05); crack(d, N(t0), R(1200, 3500), R(0.002, 0.005), R(0.5, 0.9)); }
-    poisson(95, 0.28, (t) => crack(d, N(0.01 + t), R(1000, 4800), R(0.0015, 0.005), R(0.15, 0.7) * Math.exp(-t / 0.14)));   // schegge: fitto all'inizio, poi radi
-    for (let k = 0; k < 7; k++) { const t0 = R(0.12, 0.85); wood(d, N(t0), { g: R(0.18, 0.5) * Math.exp(-t0 / 0.55), j: R(0.7, 1.5) }); }   // assi che cadono e rimbalzano
-    return room(d, [[0.035, 0.18, 2400], [0.09, 0.1, 1500]], 0.3, 0.16, 1100, 0.03);
-  };
+  
 
-  G.n_switch = () => {
-    const d = buf(0.3);
-    add(d, burst(0.14, 'bp', 1800, 0.6, 0.04, 0.012), 0, 0.3);
-    clang(d, N(0.035), { f0: 600, tau: 0.02, g: 0.5, tick: 0.8, body: 0.6 }); clang(d, N(0.125), { f0: 680, tau: 0.02, g: 0.55, tick: 0.8, body: 0.6 });
-    return room(d, [[0.02, 0.2, 2500]], 0.15, 0.1, 1400, 0.02);
-  };
+  
 
-  G.n_hurt_player = () => {   // il giocatore incassa un colpo: "uh!" con la voce di un uomo + il tonfo sul busto
-    const sec = R(0.26, 0.34), f0 = R(104, 130);
-    const x = voice(sec, { f0: (t) => f0 * (1 - 0.22 * t / sec), jit: 0.025, form: (t) => [lerp(620, 520, t / sec), lerp(1100, 950, t / sec), 2500, 3500], noise: (t) => 0.4 * Math.exp(-t / 0.04) + 0.15, drive: 2, env: adsr(0.012, 0.06, 0.1), bw: [90, 110, 170, 230] });
-    add(x, thump(0.2, 100, 60, 0.04), 0, 0.5); add(x, burst(0.08, 'bp', 700, 0.8, 0.02, 0.001), 0, 0.3);
-    return room(x, [[0.02, 0.12, 2500]], 0.2, 0.1, 1200, 0.02);
-  };
+  
 
-  G.n_pickup_med = () => {   // medikit: stoffa/garza, fialetta di vetro che tintinna
-    const d = buf(1.0);
-    add(d, burst(0.25, 'bp', 2400, 0.5, 0.07, 0.04), 0, 0.3); add(d, burst(0.05, 'bp', 900, 0.8, 0.01, 0.0005), N(0.02), 0.3);
-    clang(d, N(0.19), { f0: 1500, tau: 0.03, g: 0.5, tick: 0.4, body: 0 }); clang(d, N(0.33), { f0: 1900, tau: 0.035, g: 0.55, tick: 0.4, body: 0 });
-    return room(d, [[0.03, 0.15, 4000]], 0.4, 0.2, 2500, 0.03);
-  };
+  
 
-  G.n_pickup_ammo = () => {   // caricatore e proiettili d'ottone che tintinnano
-    const d = buf(0.7); clang(d, 0, { f0: 420, tau: 0.03, g: 0.8, tick: 1, body: 0.9 });
-    for (let k = 0; k < 9; k++) clang(d, N(R(0.04, 0.32)), { f0: R(1500, 2800), tau: R(0.015, 0.035), g: R(0.12, 0.35), tick: 0.5, body: 0 });
-    return room(d, [[0.02, 0.15, 4000]], 0.3, 0.15, 2500, 0.02);
-  };
+  
 
-  G.n_pickup_weapon = () => {   // arma raccolta: peso di acciaio, cinghia, sicura che scatta due volte
-    const d = buf(0.9); add(d, thump(0.2, 130, 70, 0.04), 0, 0.5); clang(d, 0, { f0: 300, tau: 0.045, g: 0.7 });
-    add(d, burst(0.25, 'bp', 2000, 0.6, 0.06, 0.02), N(0.04), 0.22);
-    clang(d, N(0.3), { f0: 700, tau: 0.02, g: 0.55, tick: 1, body: 0.7 }); clang(d, N(0.4), { f0: 800, tau: 0.02, g: 0.6, tick: 1, body: 0.7 });
-    return room(d, [[0.03, 0.15, 3000]], 0.4, 0.2, 1800, 0.03);
-  };
+  
 
-  G.n_pickup_armor = () => {   // armatura: placche che sbattono, fibbie, cuoio
-    const d = buf(1.0); clang(d, 0, { f0: R(240, 320), tau: 0.06, g: 0.9 });
-    add(d, burst(0.3, 'bp', 1400, 0.5, 0.1, 0.03), N(0.02), 0.3);
-    for (let k = 0; k < 4; k++) clang(d, N(R(0.08, 0.38)), { f0: R(900, 1700), tau: R(0.02, 0.05), g: R(0.1, 0.3), tick: 0.6, body: 0 });
-    return room(d, [[0.03, 0.18, 3000]], 0.4, 0.2, 1800, 0.03);
-  };
+  
 
-  G.n_armor_break = () => {   // l'armatura cede: crepa del metallo e frammenti che schizzano e rimbalzano sulla pietra
-    const d = buf(1.5);
-    add(d, burst(0.05, 'hp', 1800, 0.7, 0.006, 0.0003), 0, 1.0); add(d, thump(0.3, 150, 60, 0.07), 0, 0.8); clang(d, 0, { f0: 210, tau: 0.09, g: 1 }); clang(d, N(0.03), { f0: 340, tau: 0.06, g: 0.7 });
-    poisson(40, 1.0, (t) => clang(d, N(0.05 + t), { f0: R(700, 2600), tau: R(0.02, 0.07), g: R(0.12, 0.45) * Math.exp(-t / 0.35), tick: 0.5, body: 0.2 }));
-    return room(d, [[0.03, 0.2, 3500], [0.09, 0.12, 2500]], 0.5, 0.25, 2000, 0.04);
-  };
+  
 
-  G.n_chest_open = () => {   // forziere: scatto del chiavistello, cardini di legno che cigolano, coperchio che batte
-    const d = buf(1.3);
-    clang(d, 0, { f0: 520, tau: 0.02, g: 0.55, tick: 1, body: 0.8 });
-    const cr = burst(0.8, 'bp', (t) => lerp(240, 520, Math.sin(Math.PI * t / 0.8)) * (1 + 0.04 * Math.sin(TAU * 7 * t)), 22, 0.5, 0.06);
-    for (let i = 0; i < cr.length; i++) { const t = i / SR; cr[i] *= 0.6 + 0.4 * Math.sin(TAU * 31 * t + 4 * Math.sin(TAU * 3 * t)); } norm(cr, 0.55); add(d, cr, N(0.06), 1.0);
-    add(d, burst(0.8, 'bp', 1200, 1.2, 0.3, 0.05), N(0.06), 0.1);
-    wood(d, N(0.88), { g: 0.8, j: 0.75 }); add(d, thump(0.3, 95, 52, 0.06), N(0.88), 0.5);
-    return room(d, [[0.03, 0.15, 2500]], 0.3, 0.15, 1300, 0.025);
-  };
+  
 
-  G.n_key = () => {   // mazzo di chiavi che tintinna
-    const d = buf(0.9); for (let k = 0; k < 7; k++) clang(d, N(k === 0 ? 0 : R(0.02, 0.3)), { f0: R(1300, 2300), tau: R(0.02, 0.04), g: R(0.25, 0.6), tick: 0.6, body: 0 });
-    return room(d, [[0.03, 0.15, 4000]], 0.4, 0.2, 2500, 0.03);
-  };
+  
 
-  G.n_key_whoosh = () => { const d = buf(0.5); add(d, burst(0.45, 'bp', (t) => (t < 0.15 ? lerp(500, 2200, t / 0.15) : lerp(2200, 900, (t - 0.15) / 0.3)), 0.8, 0.08, 0.1), 0, 0.7); clang(d, N(0.02), { f0: 1900, tau: 0.02, g: 0.2, tick: 0.5, body: 0 }); return d; };
+  
 
-  G.n_key_insert = () => { const d = buf(0.3); add(d, burst(0.1, 'bp', 2500, 1.5, 0.035, 0.02), 0, 0.3); clang(d, N(0.09), { f0: 900, tau: 0.025, g: 0.7, tick: 1, body: 0.7 }); return room(d, [[0.02, 0.1, 3000]], 0.15, 0.08, 1800, 0.01); };
+  
 
-  G.n_key_turn = () => {   // chiave nella serratura: cricchetto a scatti e poi il chiavistello
-    const d = buf(0.5); for (let k = 0; k < 4; k++) clang(d, N(0.05 * k), { f0: R(700, 950), tau: 0.012, g: 0.5, tick: 1, body: 0.5 });
-    clang(d, N(0.24), { f0: 190, tau: 0.045, g: 0.9, tick: 0.8, body: 1 }); add(d, thump(0.12, 200, 90, 0.03), N(0.24), 0.4);
-    return room(d, [[0.02, 0.12, 2500]], 0.2, 0.1, 1500, 0.015);
-  };
+  
 
-  G.n_lock_open = () => {   // serratura pesante che si sblocca: colpo sordo di ferro, chiavistello che scorre
-    const d = buf(1.0); add(d, thump(0.3, 150, 70, 0.06), 0, 0.9); clang(d, 0, { f0: 150, tau: 0.07, g: 0.9 });
-    add(d, burst(0.35, 'bp', (t) => lerp(700, 1800, t / 0.35), 2, 0.12, 0.02), N(0.07), 0.3);
-    return room(d, [[0.03, 0.18, 2500], [0.08, 0.1, 1600]], 0.4, 0.2, 1200, 0.03);
-  };
+  
 
-  G.n_lock_fall = () => {   // il lucchetto cade: rimbalza sulla pietra sempre piu vicino
-    const d = buf(1.0); let t0 = 0, g = 0.9, dt = 0.22;
-    for (let k = 0; k < 5; k++) { clang(d, N(t0), { f0: R(520, 640), tau: 0.03, g: g * 0.8, tick: 1, body: 0.9 }); add(d, thump(0.08, 160, 80, 0.015), N(t0), g * 0.3); t0 += dt; dt *= 0.62; g *= 0.55; }
-    return room(d, [[0.02, 0.14, 3000]], 0.3, 0.14, 1500, 0.02);
-  };
+  
 
-  G.n_door_rumble = () => {   // porta di pietra che scorre sul pavimento: rimbombo profondo, sfregamento a scatti, sassolini che cadono
-    const sec = 3.2, d = buf(sec), n = d.length;
-    const rm = lp1(brown(n), 130), gr = filt(pink(n), 'bp', (t) => lerp(220, 480, t / sec) * (1 + 0.1 * Math.sin(TAU * 2 * t)), 1.1), mod = wander(n, 3.2, 0.25, 1), mod2 = wander(n, 9, 0.5, 1);
-    for (let i = 0; i < n; i++) { const t = i / SR, e = clamp(t / 0.35, 0, 1) * clamp((sec - t) / 0.7, 0, 1); d[i] = (rm[i] * 5.5 + gr[i] * 2.2 * mod[i] * mod2[i]) * e; }
-    add(d, filt(white(n), 'hp', 2500, 0.7).map((v, i) => v * 0.05 * mod[i] * clamp(i / SR / 0.4, 0, 1) * clamp((sec - i / SR) / 0.7, 0, 1)), 0, 1);
-    poisson(5, sec - 0.5, (t) => { crack(d, N(t), R(250, 1500), R(0.006, 0.015), R(0.12, 0.45)); add(d, thump(0.1, R(100, 200), 70, 0.02), N(t), R(0.1, 0.3)); });
-    return room(d, [[0.06, 0.1, 900]], 0.3, 0.2, 500, 0.02);
-  };
+  
 
-  G.l1_step_demon = () => {
-    const d = buf(0.6), j = R(0.88, 1.12);
-    add(d, thump(0.3, 78 * j, 40, 0.06), 0, 0.95); add(d, burst(0.25, 'lp', 650, 0.7, 0.06, 0.002), 0, 0.85);
-    for (let k = 0; k < 3; k++) { const t0 = R(0.004, 0.07); crack(d, N(t0), R(2200, 4500), R(0.002, 0.005), R(0.25, 0.55)); add(d, burst(0.06, 'bp', 1800, 1.0, 0.012, 0.002), N(t0), 0.12); }
-    add(d, burst(0.15, 'bp', (t) => lerp(900, 300, t / 0.12), 1.2, 0.035, 0.004), N(0.012), 0.3);
-    return room(d, [[0.03, 0.15, 1500], [0.08, 0.09, 900]], 0.3, 0.15, 700, 0.025);
-  };
+  
 
-  G.l1_demon_idle = (vi) => {
-    const v = (vi | 0) % 3;
-    if (v === 0) {
-      const sec = R(1.6, 2.1), mid = R(0.4, 0.6);
-      const x = beast(sec, { f0: (t) => lerp(92, 58, t / sec) + (t < 0.25 ? 14 * (1 - t / 0.25) : 0), chaos: (t) => 0.25 + 0.35 * clamp(t / sec, 0, 1), jit: 0.07, gravel: 0.45, gravelHz: R(35, 60), noise: (t) => 0.22 + 0.3 * Math.exp(-Math.abs(t - mid) / 0.25),
-        form: (t) => jaw(0.18 + 0.35 * Math.sin(Math.PI * clamp((t - 0.15) / (sec - 0.3), 0, 1))), drive: 1.8, bw: [140, 190, 280, 380],
-        env: (t) => Math.min(1, t / 0.18) * Math.exp(-Math.max(0, t - 0.7) / 0.7) * clamp((sec - t) / 0.2, 0, 1) });
-      add(x, breath(1.0, { f: (t) => lerp(900, 2600, t / 1.0), env: (t) => Math.sin(Math.PI * clamp(t / 1.0, 0, 1)) * 0.28 }), N(0.5), 1);
-      crack(x, N(R(0.05, 0.3)), 2400, 0.004, 0.12);
-      return room(x, [[0.05, 0.22, 1500], [0.13, 0.14, 900]], 0.7, 0.32, 800, 0.06);
-    }
-    if (v === 1) {
-      const x = buf(1.9), nch = 4 + Math.floor(RND() * 3); let t0 = R(0.05, 0.15), f = R(1250, 1700);
-      for (let k = 0; k < nch; k++) {
-        const L = R(0.07, 0.115), f1 = f, f2 = f * R(0.5, 0.62), a = Math.exp(-k * 0.18) * R(0.85, 1);
-        const c = screech(L, { f: (t) => lerp(f1, f2, Math.pow(t / L, 0.8)), vd: 0.05, vf: R(35, 55), peaks: [[1500, 700, 1], [3200, 900, 0.7]], noise: () => 0.18, noiseF: 2500, env: (t) => Math.sin(Math.PI * clamp(t / L, 0, 1)) ** 0.6 });
-        add(x, c, N(t0), a); t0 += L + R(0.05, 0.11); f *= R(0.93, 1.02);
-      }
-      add(x, beast(1.2, { f0: () => 80, chaos: () => 0.5, jit: 0.1, gravel: 0.5, noise: () => 0.3, form: () => jaw(0.35), drive: 1.6, env: (t) => 0.4 * Math.sin(Math.PI * clamp((t - 0.1) / 0.9, 0, 1)) }), N(0.1), 0.35);
-      add(x, breath(0.5, { f: () => 2400, env: (t) => Math.exp(-t / 0.2) * 0.2 }), N(t0), 1);
-      return room(x, [[0.04, 0.2, 2400], [0.11, 0.13, 1500]], 0.6, 0.28, 1200, 0.05);
-    }
-    const sec = R(1.5, 1.9);
-    const x = breath(sec, { f: (t) => lerp(2000, 3600, Math.sin(Math.PI * t / sec)), q: 0.9, lp: 4800, env: (t) => Math.min(1, t / 0.2) * clamp((sec - t) / 0.45, 0, 1) * 0.8, flutter: 9, flutD: 0.35 });
-    add(x, beast(sec, { f0: (t) => lerp(70, 55, t / sec), chaos: () => 0.5, jit: 0.1, gravel: 0.5, noise: () => 0.25, form: () => jaw(0.12), drive: 1.6, env: (t) => 0.5 * Math.min(1, t / 0.4) * clamp((sec - t) / 0.4, 0, 1) }), 0, 0.7);
-    return room(x, [[0.05, 0.2, 2000], [0.12, 0.12, 1200]], 0.5, 0.25, 1000, 0.04);
-  };
+  
 
-  G.l1_demon_hurt = (vi) => {
-    const v = (vi | 0) % 3;
-    if (v === 0) {
-      const sec = R(0.95, 1.2), top = R(150, 190);
-      const x = beast(sec, { f0: (t) => (t < 0.12 ? lerp(top, top * 0.62, t / 0.12) : lerp(top * 0.62, 66, Math.pow((t - 0.12) / (sec - 0.12), 0.7))), chaos: (t) => 0.2 + 0.4 * clamp(t / sec, 0, 1), jit: 0.06, gravel: 0.5, gravelHz: R(40, 70), noise: (t) => 0.35, vib: 6,
-        form: (t) => jaw(0.95 - 0.5 * clamp((t - 0.2) / (sec - 0.2), 0, 1)), drive: 2.2, bw: [170, 230, 330, 450], env: (t) => Math.min(1, t / 0.012) * Math.exp(-Math.max(0, t - 0.25) / 0.45) * clamp((sec - t) / 0.15, 0, 1) });
-      add(x, screech(sec * 0.8, { f: (t) => lerp(950, 1500, Math.sin(Math.PI * t / (sec * 0.8))) * (1 - 0.3 * t / sec), vd: 0.04, vf: 48, peaks: [[1700, 800, 1], [3300, 1000, 0.6]], noise: () => 0.3, env: (t) => 0.28 * Math.sin(Math.PI * clamp(t / (sec * 0.8), 0, 1)) }), N(0.03), 1);
-      add(x, burst(0.12, 'lp', 1600, 0.8, 0.02, 0.002), 0, 0.2);
-      add(x, beast(sec, { f0: (t) => lerp(64, 46, t / sec), chaos: () => 0.6, jit: 0.1, gravel: 0.6, noise: () => 0.15, form: () => jaw(0.1), chest: 120, drive: 1.5, env: (t) => Math.min(1, t / 0.05) * Math.exp(-t / 0.55) * clamp((sec - t) / 0.2, 0, 1) }), 0, 0.5);   // strato grave: rombo da rettile gigante
-      return room(x, [[0.04, 0.22, 1900], [0.1, 0.14, 1200]], 0.6, 0.28, 900, 0.05);
-    }
-    if (v === 1) {
-      const sec = R(0.75, 0.95), pk = R(2200, 2700);
-      const x = screech(sec, { f: (t) => (t < 0.1 ? lerp(850, pk, t / 0.1) : lerp(pk, 950, Math.pow((t - 0.1) / (sec - 0.1), 0.85))), vd: 0.06, vf: R(34, 46), peaks: [[1900, 800, 1], [3500, 1100, 0.8]], noise: (t) => 0.3, noiseF: 3000, env: (t) => Math.min(1, t / 0.012) * Math.exp(-Math.max(0, t - 0.3) / 0.3) * clamp((sec - t) / 0.1, 0, 1) });
-      add(x, beast(sec, { f0: (t) => lerp(120, 78, t / sec), chaos: () => 0.4, jit: 0.07, gravel: 0.5, noise: () => 0.4, form: () => jaw(0.8), drive: 2, env: (t) => 0.5 * Math.min(1, t / 0.01) * Math.exp(-Math.max(0, t - 0.15) / 0.3) }), 0, 0.55);
-      return room(x, [[0.04, 0.22, 2400], [0.1, 0.14, 1500]], 0.55, 0.26, 1100, 0.05);
-    }
-    const sec = R(0.6, 0.78);
-    const x = beast(sec, { f0: (t) => lerp(72, 96, Math.sin(Math.PI * t / sec)), chaos: () => 0.55, jit: 0.1, gravel: 0.6, gravelHz: R(26, 40), noise: (t) => 0.5, form: (t) => jaw(0.25 + 0.6 * Math.sin(Math.PI * t / sec)), drive: 2.4, bw: [160, 220, 320, 440], env: (t) => Math.min(1, t / 0.02) * clamp((sec - t) / 0.1, 0, 1) });
-    add(x, breath(0.3, { f: (t) => lerp(1700, 700, t / 0.25), env: (t) => Math.exp(-t / 0.08) * 0.6, lp: 3200 }), N(sec - 0.16), 1);   // sbuffo finale
-    return room(x, [[0.04, 0.22, 1700], [0.1, 0.14, 1100]], 0.5, 0.24, 900, 0.05);
-  };
+  
 
-  G.l1_demon_death = () => {
-    const sec = 2.7;
-    const x = beast(sec, { f0: (t) => (t < 0.7 ? lerp(150, 88, t / 0.7) : lerp(88, 38, Math.pow((t - 0.7) / 1.6, 0.8))), chaos: (t) => 0.2 + 0.6 * clamp(t / 1.8, 0, 1), jit: 0.08, gravel: 0.5, noise: (t) => 0.3 + 0.35 * clamp((t - 0.8) / 1.2, 0, 1), vib: 4.5,
-      form: (t) => jaw(clamp(0.9 - 0.8 * (t / 2.0), 0.08, 1)), drive: 2.0, bw: [160, 220, 320, 440], env: (t) => Math.min(1, t / 0.015) * Math.exp(-Math.max(0, t - 0.4) / 0.85) * clamp((sec - t) / 0.3, 0, 1) });
-    add(x, screech(0.6, { f: (t) => lerp(1250, 720, t / 0.6), vd: 0.05, vf: 40, peaks: [[1500, 700, 1], [3000, 900, 0.5]], noise: () => 0.3, env: (t) => 0.3 * Math.sin(Math.PI * clamp(t / 0.6, 0, 1)) }), 0, 1);
-    const gu = burst(1.3, 'bp', (t) => lerp(600, 280, t / 1.3), 2.2, 0.55, 0.2); norm(gu, 0.7);   // gorgoglio: banda stretta modulata a 9-14 Hz (liquido nel petto)
-    for (let i = 0; i < gu.length; i++) { const t = i / SR; gu[i] *= 0.45 + 0.55 * Math.sin(TAU * lerp(9, 14, t / 1.3) * t + 2.5 * Math.sin(TAU * 1.1 * t)); }
-    add(x, gu, N(0.9), 0.38);
-    add(x, breath(1.1, { f: (t) => lerp(1500, 550, t / 1.1), lp: 2600, env: (t) => Math.sin(Math.PI * clamp(t / 1.1, 0, 1)) * 0.34, flutter: 5, flutD: 0.6 }), N(1.15), 1);
-    add(x, breath(0.6, { f: (t) => lerp(1200, 250, t / 0.6), lp: 2000, env: (t) => Math.exp(-t / 0.25) * 0.28 }), N(2.05), 1);
-    add(x, beast(1.8, { f0: (t) => lerp(60, 34, t / 1.8), chaos: () => 0.6, jit: 0.1, gravel: 0.6, noise: () => 0.15, form: () => jaw(0.1), chest: 110, drive: 1.5, env: (t) => Math.min(1, t / 0.1) * Math.exp(-t / 0.8) * clamp((1.8 - t) / 0.25, 0, 1) }), 0, 0.45);   // strato grave
-    add(x, thump(0.4, 66, 30, 0.1), N(0.6), 0.7); add(x, burst(0.2, 'lp', 450, 0.7, 0.06, 0.002), N(0.6), 0.45);
-    add(x, thump(0.3, 58, 30, 0.07), N(1.65), 0.35);
-    return room(x, [[0.05, 0.22, 1500], [0.13, 0.14, 950]], 0.9, 0.38, 750, 0.06);
-  };
+  
 
-  G.l1_summon = () => {
-    const sec = 2.3;
-    const x = beast(sec, { f0: (t) => (t < 1.1 ? lerp(48, 98, Math.pow(t / 1.1, 0.8)) : lerp(98, 52, (t - 1.1) / (sec - 1.1))), chaos: () => 0.4, jit: 0.05, gravel: 0.45, noise: () => 0.25, vib: 4.2,
-      form: (t) => jaw(0.2 + 0.7 * Math.sin(Math.PI * clamp(t / sec, 0, 1))), drive: 1.9, bw: [150, 210, 300, 420], env: (t) => Math.pow(Math.min(1, t / 0.9), 1.4) * clamp((sec - t) / 0.5, 0, 1) });
-    add(x, screech(0.7, { f: (t) => lerp(900, 1700, Math.sin(Math.PI * t / 0.7)), vd: 0.05, vf: 38, peaks: [[1700, 800, 1], [3300, 1000, 0.6]], noise: () => 0.25, env: (t) => 0.32 * Math.sin(Math.PI * clamp(t / 0.7, 0, 1)) }), N(1.0), 1);
-    add(x, thump(0.8, 58, 26, 0.25), N(1.2), 0.5);
-    return room(x, [[0.06, 0.24, 1700], [0.15, 0.16, 1100], [0.3, 0.1, 800]], 1.0, 0.45, 800, 0.08);
-  };
+  
 
   function flame(sec, o) {
     const L = N(sec), n = L + N(0.7), x = new Float32Array(n);
@@ -3698,108 +2464,30 @@ function dspLibNew(SR) {
   }
 
 
-  G.l1_loop_torch = () => flame(4.0, { gustHz: 1.4, gustD: 1.0, flutR: 9, flutD: 0.45, lowFc: 260, low: 0.9, body: 0.6, bodyF: 560, tick: 7, tickA: 1.2, snap: 1.2, snapA: 1.6, pop: 0.45, popA: 1.7, spit: 1.5, spitA: 0.6 });
+  
 
-  G.l1_loop_brazier = () => flame(4.0, { gustHz: 1.0, gustD: 0.95, flutR: 6, flutD: 0.4, lowFc: 150, low: 1.2, body: 0.38, bodyF: 380, tick: 10, tickA: 1.3, snap: 1.8, snapA: 1.9, pop: 0.8, popA: 2.0, spit: 2, spitA: 0.6 });
+  
 
   G.l1_loop_candle = () => flame(4.0, { gustHz: 0.9, gustD: 1.1, flutR: 5, flutD: 0.5, lowFc: 220, low: 0.12, body: 0.22, bodyF: 1400, tick: 1.1, tickA: 0.8, snap: 0.15, snapA: 0.8, pop: 0.0001, popA: 0, spit: 0.5, spitA: 0.4 });
 
-  G.l1_loop_fire = () => flame(3.6, { gustHz: 2.2, gustD: 0.8, flutR: 12, flutD: 0.5, lowFc: 260, low: 1.1, body: 0.6, bodyF: 850, tick: 14, tickA: 1.2, snap: 3, snapA: 1.7, pop: 1.2, popA: 1.8, spit: 3, spitA: 0.7 });
+  
 
   // ======================================================== ARMI: ogni arma ha la sua firma sonora
   // Dalla ricerca: un colpo e fatto di meccanica, corpo, "pugno" basso e CODA; il carattere sta soprattutto nella coda e nel bilanciamento tra le bande.
   // Qui: PISTOLA = schiocco secco e brillante, poco basso, coda corta e sottile; MITRA = corpo medio-grave a "TAK" con pugno basso, otturatore a ciclo rapido,
   // coda minima (si sovrappone nelle raffiche); FUCILE A POMPA = vampata larga e scura, boato lunghissimo, pallini che crepitano, rumore della pompa;
   // RAZZI = "thoomp" di lancio + motore che ruggisce; PLASMA = carica elettrica e scarica ad arco.
-  G.n_shot_pistol = () => {
-    const d = buf(0.5), j = R(0.94, 1.06);
-    add(d, burst(0.05, 'hp', 2300 * j, 0.7, 0.003, 0.00012), 0, 1.0);
-    add(d, burst(0.12, 'bp', 1800 * j, 0.7, 0.008, 0.0003), 0, 0.85);
-    add(d, burst(0.15, 'lp', (t) => lerp(2200, 600, t / 0.04), 0.7, 0.012, 0.0004), 0, 0.5);
-    add(d, thump(0.1, 240 * j, 130, 0.018), 0, 0.22);
-    clang(d, N(0.011), { f0: 820, tau: 0.012, g: 0.2, tick: 0.9, body: 0.4 }); clang(d, N(0.07), { f0: 700, tau: 0.012, g: 0.15, tick: 0.9, body: 0.3 });   // carrello che scatta
-    return room(sat(d, 1.9), [[0.010, 0.28, 4500], [0.024, 0.19, 3500], [0.05, 0.12, 2600]], 0.3, 0.06, 2600, 0.04);
-  };
-  G.n_shot_shotgun = () => {
-    const d = buf(0.9), j = R(0.93, 1.07);
-    add(d, burst(0.1, 'lp', 1400, 0.7, 0.016, 0.0006), 0, 1.0);
-    add(d, burst(0.3, 'lp', (t) => lerp(1000, 160, t / 0.25), 0.7, 0.12, 0.001), 0, 1.0);
-    add(d, burst(0.6, 'lp', 650, 0.7, 0.16, 0.002), 0, 0.9); add(d, thump(0.8, 92 * j, 32, 0.15), 0, 0.8); add(d, thump(0.3, 160 * j, 70, 0.04), 0, 0.35);
-    for (let k = 0; k < 8; k++) crack(d, N(R(0.004, 0.03)), R(1500, 4500), R(0.002, 0.005), R(0.1, 0.3));   // i pallini
-    const x = sat(d, 2.4), m = buf(1.4);
-    for (const [t0, g] of [[0.52, 1.0], [0.7, 0.9]]) { clang(m, N(t0), { f0: 240 * R(0.95, 1.05), tau: 0.04, g: 0.6 * g, tick: 0.7, body: 1.0 }); add(m, burst(0.1, 'bp', 1500, 0.7, 0.03, 0.002), N(t0 - 0.03), 0.18 * g); }   // pompa: indietro e avanti
-    crack(m, N(R(0.86, 0.95)), 1800, 0.006, 0.08);   // bossolo di plastica
-    const y = room(x, [[0.02, 0.5, 2200], [0.045, 0.38, 1600], [0.09, 0.28, 1100], [0.16, 0.2, 800], [0.26, 0.14, 600], [0.38, 0.09, 500]], 1.2, 0.42, 800, 0.2);
-    const out = new Float32Array(Math.max(y.length, m.length)); out.set(y); add(out, m, 0, 0.5); return out;
-  };
-  G.n_shot_rifle = () => {
-    const d = buf(0.3), j = R(0.94, 1.06);
-    add(d, burst(0.04, 'hp', 1900 * j, 0.7, 0.0028, 0.0001), 0, 0.9);
-    add(d, burst(0.14, 'bp', 1100 * j, 0.6, 0.014, 0.0004), 0, 1.0);
-    add(d, burst(0.2, 'lp', (t) => lerp(1100, 280, t / 0.07), 0.7, 0.03, 0.0006), 0, 0.9);
-    add(d, thump(0.12, 170 * j, 85, 0.02), 0, 0.4); add(d, burst(0.1, 'lp', 700, 0.7, 0.02, 0.0008), 0, 0.7);
-    clang(d, N(0.018), { f0: 560, tau: 0.014, g: 0.34, tick: 0.8, body: 0.7 }); clang(d, N(0.052), { f0: 460, tau: 0.014, g: 0.28, tick: 0.8, body: 0.7 });   // otturatore a ciclo rapido
-    return room(sat(d, 2.1), [[0.013, 0.28, 2800], [0.03, 0.2, 2000], [0.06, 0.12, 1500]], 0.22, 0.07, 1700, 0.05);
-  };
-  G.n_rocket = () => {
-    const d = buf(2.4);
-    add(d, thump(0.5, 72, 36, 0.09), 0, 1.0); add(d, burst(0.2, 'lp', 700, 0.7, 0.04, 0.001), 0, 0.8); add(d, burst(0.03, 'hp', 1500, 0.7, 0.004, 0.0002), 0, 0.4);   // "thoomp" di lancio
-    const w = filt(burst(2.2, 'bp', (t) => (t < 0.3 ? lerp(350, 2200, t / 0.3) : lerp(2200, 650, (t - 0.3) / 1.8)), 0.5, 0.7, 0.12), 'lp', 4800, 0.7), tb = wander(w.length, 14, 0.45, 1);
-    for (let i = 0; i < w.length; i++) w[i] *= tb[i];
-    add(d, w, N(0.02), 0.9); add(d, burst(2.0, 'lp', 380, 0.7, 0.8, 0.1), N(0.02), 0.6);   // motore che ruggisce e si allontana
-    poisson(60, 1.3, (t) => click(d, N(0.03 + t), R(2500, 7000), R(0.0008, 0.003), R(0.08, 0.35) * Math.exp(-t / 0.6)));
-    return room(sat(d, 1.3), [[0.03, 0.22, 2000], [0.09, 0.14, 1200], [0.2, 0.09, 800]], 0.6, 0.3, 900, 0.05);
-  };
-  G.n_magic_fire = () => {   // magia di fuoco: aria calda che sale, scintillio magico (armoniche con vibrato), crepitio e tonfo grave
-    const d = buf(1.5);
-    add(d, burst(1.3, 'bp', (t) => lerp(500, 2600, Math.min(1, t / 0.5)) * (1 - 0.3 * Math.max(0, (t - 0.8) / 0.5)), 0.8, 0.45, 0.2), 0, 0.8);
-    let ph = 0; for (let i = 0; i < d.length; i++) { const t = i / SR, f = lerp(420, 1500, t / 0.6) * (1 + 0.012 * Math.sin(TAU * 6.5 * t)), e = Math.pow(Math.sin(Math.PI * clamp(t / 1.25, 0, 1)), 1.5); ph += TAU * f / SR; d[i] += (Math.sin(ph) + 0.4 * Math.sin(2 * ph + 0.5) + 0.2 * Math.sin(3 * ph + 1.1)) * e * 0.15; }
-    add(d, thump(0.6, 90, 40, 0.15), 0, 0.7);
-    poisson(55, 1.1, (t) => click(d, N(0.02 + t), R(2000, 6500), R(0.0008, 0.0025), R(0.1, 0.4) * Math.exp(-t / 0.55)));
-    return room(sat(d, 1.2), [[0.03, 0.2, 2500], [0.08, 0.12, 1500]], 0.6, 0.3, 1100, 0.05);
-  };
-  G.n_throw_grenade = () => {   // granata: si sfila la spoletta (ping metallico), la leva schizza via, il braccio taglia l'aria
-    const d = buf(0.7);
-    clang(d, N(0.015), { f0: 1100, tau: 0.018, g: 0.5, tick: 0.9, body: 0 }); clang(d, N(0.2), { f0: 1500, tau: 0.015, g: 0.38, tick: 0.9, body: 0 });
-    add(d, burst(0.1, 'bp', 1200, 0.7, 0.03, 0.01), N(0.03), 0.15);
-    add(d, burst(0.4, 'bp', (t) => (t < 0.12 ? lerp(350, 1300, t / 0.12) : lerp(1300, 500, (t - 0.12) / 0.3)), 0.7, 0.09, 0.08), N(0.26), 0.7); add(d, thump(0.1, 90, 55, 0.02), N(0.25), 0.25);
-    return room(d, [[0.03, 0.15, 2200]], 0.2, 0.1, 1200, 0.03);
-  };
-  G.n_throw_molotov = () => {   // molotov: il liquido sciabordio nella bottiglia, l'accendino che scatta, lo straccio che prende fuoco ("fuum"), il lancio
-    const d = buf(0.9);
-    const sl = burst(0.25, 'bp', 600, 0.6, 0.08, 0.03); for (let i = 0; i < sl.length; i++) sl[i] *= 0.6 + 0.4 * Math.sin(TAU * 9 * i / SR); add(d, sl, 0, 0.3);
-    clang(d, N(0.1), { f0: 2800, tau: 0.01, g: 0.4, tick: 1, body: 0 });
-    add(d, thump(0.3, 70, 38, 0.08), N(0.15), 0.7); add(d, burst(0.4, 'lp', (t) => lerp(1400, 500, t / 0.3), 0.7, 0.13, 0.01), N(0.15), 0.8);
-    add(d, burst(0.4, 'bp', (t) => (t < 0.12 ? lerp(400, 1300, t / 0.12) : lerp(1300, 600, (t - 0.12) / 0.3)), 0.7, 0.09, 0.08), N(0.32), 0.6);
-    poisson(30, 0.4, (t) => click(d, N(0.17 + t), R(2000, 5500), R(0.001, 0.003), R(0.08, 0.3) * Math.exp(-t / 0.2)));
-    return room(d, [[0.03, 0.15, 2000]], 0.25, 0.12, 1100, 0.03);
-  };
-  G.n_plasma = () => {   // plasma: breve carica che sale, scarica ad arco con crepitio, tonfo di pressione
-    const d = buf(0.9), f0 = R(2600, 3200); let ph = 0;
-    for (let i = 0; i < N(0.07); i++) { const t = i / SR; ph += TAU * lerp(500, 3500, t / 0.07) / SR; d[i] += Math.sin(ph) * 0.35 * (t / 0.07); }   // carica
-    const o = N(0.07); let p2 = 0, p3 = 0;
-    for (let i = 0; o + i < d.length; i++) {
-      const t = i / SR, f = 380 + (f0 - 380) * Math.exp(-t / 0.07), e = Math.exp(-t / 0.2) * Math.min(1, t / 0.001);
-      p2 += TAU * f / SR; p3 += TAU * f * 1.51 / SR; d[o + i] += (Math.sin(p2 + 2.4 * Math.sin(p2 * 0.5)) * 0.5 + Math.sin(p3) * 0.22 + (RND() * 2 - 1) * 0.3) * e;
-    }
-    add(d, burst(0.5, 'hp', 3500, 0.7, 0.1, 0.001), o, 0.45); poisson(130, 0.4, (t) => click(d, o + N(t), R(3000, 8500), 0.0014, R(0.1, 0.5) * Math.exp(-t / 0.18))); add(d, thump(0.2, 130, 55, 0.05), o, 0.5);
-    return room(sat(d, 1.3), [[0.025, 0.3, 4000], [0.06, 0.18, 2500]], 0.4, 0.18, 2000, 0.05);
-  };
+  
+  
+  
+  
+  
+  
+  
+  
   // Lanciafiamme: introduzione di accensione ("fuum" + getto) seguita da un ruggito continuo di gas in pressione: rombo, soffio dei getti, pulsazioni e schiocchi.
   // I primi 0,45 s sono l'introduzione: il motore audio fa ripetere solo la parte dopo (vedi LOOP_INTRO).
-  G.n_loop_flamer = () => {
-    const INTRO = 0.45, L = N(1.8), n = L + N(0.5), x = new Float32Array(n);
-    const g1 = gust(n, 3.2, 0.5), fl = flutter(n, 21, 0.35), low = rmsNorm(lp1(brown(n), 320)), body = rmsNorm(filt(pink(n), 'bp', 900, 0.5)), jet = rmsNorm(filt(pink(n), 'bp', 2400, 0.6));
-    for (let i = 0; i < n; i++) x[i] = (low[i] * 1.2 + body[i] * 0.95 + jet[i] * 0.45) * g1[i] * fl[i];
-    poisson(18, 2.3, (t) => click(x, N(t), R(1500, 5000), R(0.001, 0.003), Math.pow(RND(), 2) * 1.2 + 0.05));
-    poisson(2.5, 2.3, (t) => crack(x, N(t), R(900, 2400), R(0.004, 0.009), R(0.4, 1.0)));
-    const body2 = loopify(x, L), out = new Float32Array(N(INTRO) + L);
-    const ig = new Float32Array(N(INTRO)); add(ig, thump(0.4, 75, 40, 0.09), 0, 0.9); add(ig, burst(0.4, 'lp', (t) => lerp(1800, 600, t / 0.3), 0.7, 0.12, 0.01), 0, 0.9); add(ig, burst(0.03, 'hp', 1500, 0.7, 0.004, 0.0002), 0, 0.4);
-    rmsNorm(body2); for (let i = 0; i < body2.length; i++) body2[i] *= 0.35; for (let i = 0; i < ig.length; i++) { out[i] += ig[i] * 0.55; }
-    for (let i = 0; i < body2.length; i++) { const t = i / SR; out[N(INTRO) + i] = body2[i]; if (i < N(0.08)) out[N(INTRO) + i] *= 0.5 + 0.5 * i / N(0.08); }
-    for (let i = 0; i < N(INTRO); i++) { const t = i / SR, rise = clamp(t / 0.18, 0, 1); out[i] += body2[i % body2.length] * rise; }   // il ruggito sale durante l'accensione
-    return out;
-  };
+  
 
   // ======================================================== PASSI DEL GIOCATORE: leggeri, come passi veri
   // Un passo vero = tacco che batte (peso + scatto del cuoio), punta che si appoggia poco dopo, un fruscio di stoffa e la risposta della superficie.
@@ -3815,89 +2503,27 @@ function dspLibNew(SR) {
     add(d, burst(0.14, 'bp', 2000, 0.5, 0.05, 0.02), off + N(0.004), p.clA * g);
     if (p.grit && RND() < p.grit) add(d, burst(0.05, 'hp', 3500, 0.7, 0.01, 0.0003), off + N(R(0.005, 0.1)), R(0.03, 0.09));
   }
-  G.n_step_p_stone = () => { const d = buf(0.36); footfall(d, 0, { hf: 130, hl: 480, ht: 0.016, ha: 0.95, tkF: 1900, tkA: 0.2, fF: 650, fT: 0.018, fA: 0.2, toeF: 1000, toeA: 0.28, clA: 0.045, grit: 0.5 }); return room(d, [[0.015, 0.07, 2000]], 0.14, 0.07, 800, 0.008); };
-  G.n_step_p_concrete = () => { const d = buf(0.3); footfall(d, 0, { hf: 150, hl: 650, ht: 0.012, ha: 0.85, tkF: 2400, tkA: 0.25, fF: 900, fT: 0.012, fA: 0.2, toeF: 1300, toeA: 0.28, clA: 0.04, grit: 0.7 }); return room(d, [[0.012, 0.05, 2500]], 0.1, 0.05, 900, 0.005); };
-  G.n_step_p_mud = () => {   // fango: il piede affonda con un "plop" e si stacca con un risucchio
-    const d = buf(0.5), j = R(0.9, 1.1);
-    add(d, thump(0.1, 100 * j, 60, 0.015), 0, 0.25); add(d, burst(0.25, 'lp', 450 * j, 0.7, 0.05, 0.004), 0, 0.85);
-    const sq = burst(0.2, 'bp', (t) => lerp(280, 820, t / 0.16), 1.5, 0.06, 0.01); for (let i = 0; i < sq.length; i++) sq[i] *= 0.55 + 0.45 * Math.sin(TAU * R(26, 40) * i / SR); add(d, sq, N(0.02), 0.32);
-    add(d, burst(0.1, 'lp', 700, 0.7, 0.02, 0.001), N(0.07), 0.22);
-    const rl = burst(0.2, 'bp', (t) => lerp(760, 280, t / 0.15), 1.6, 0.05, 0.01); for (let i = 0; i < rl.length; i++) rl[i] *= 0.5 + 0.5 * Math.sin(TAU * R(30, 46) * i / SR); add(d, rl, N(R(0.14, 0.2)), 0.3);   // risucchio mentre si solleva il piede
-    return room(d, [[0.02, 0.06, 1200]], 0.12, 0.07, 700, 0.006);
-  };
-  G.n_step_p_water = () => {   // acqua bassa: schizzo morbido e qualche goccia
-    const d = buf(0.6);
-    add(d, burst(0.3, 'bp', (t) => lerp(2200, 900, t / 0.2), 0.7, 0.07, 0.012), 0, 0.6); add(d, thump(0.12, 95, 55, 0.02), 0, 0.4); add(d, burst(0.1, 'lp', 700, 0.7, 0.025, 0.002), 0, 0.5);
-    poisson(16, 0.4, (t) => click(d, N(0.04 + t), R(1800, 4200), R(0.001, 0.003), R(0.08, 0.3) * Math.exp(-t / 0.2)));
-    add(d, burst(0.18, 'bp', (t) => lerp(1500, 600, t / 0.15), 0.8, 0.045, 0.01), N(R(0.12, 0.17)), 0.3);
-    return room(d, [[0.02, 0.07, 1800]], 0.15, 0.08, 900, 0.008);
-  };
+  
+  
+  
+  
 
   // ======================================================== LIVELLO 2 - GHOUL: voce umana ridotta a un'ombra, disperata e viscerale
   // Dalla ricerca sulle voci non-morte: tono basso e respirato, sibilo d'aria dai polmoni rovinati, vocal fry (gracchio), gargarismo (modulazione lenta), rotture di tono,
   // saliva e rantolo. Base: voce a formanti umani (vocali /a/ /o/ /u/), non una voce da bestia come i demoni.
   const hum = (a, b, u) => [lerp(a[0], b[0], u), lerp(a[1], b[1], u), lerp(a[2], b[2], u), 3400];
   const VA = [730, 1090, 2440], VO = [520, 840, 2400], VU = [330, 870, 2240], VI = [300, 2200, 2900];
-  function wet(d, t0, n) { for (let k = 0; k < n; k++) add(d, burst(0.03, 'bp', R(900, 2400), 2, R(0.004, 0.009), 0.0004), N(t0 + R(0, 0.5)), R(0.04, 0.11)); }   // schiocchi di saliva
-  G.l2_ghoul_idle = (vi) => {
-    const v = (vi | 0) % 3;
-    if (v === 0) {   // lamento lungo, esausto: la voce trema e a un certo punto si spezza
-      const sec = R(1.9, 2.3), br = R(0.9, 1.3);
-      const x = voice(sec, { f0: (t) => 132 * (1 - 0.2 * t / sec) * (1 + 0.04 * Math.sin(TAU * 6 * t)) * (t > br && t < br + 0.05 ? 1.28 : 1), jit: 0.05, fry: 0.3, form: (t) => hum(VO, VA, Math.sin(Math.PI * clamp(t / sec, 0, 1))),
-        noise: (t) => 0.3 + 0.25 * Math.sin(TAU * 0.9 * t), drive: 1.7, env: (t) => Math.min(1, t / 0.3) * Math.exp(-Math.max(0, t - 0.9) / 0.7) * clamp((sec - t) / 0.3, 0, 1), bw: [110, 130, 190, 260] });
-      add(x, breath(0.5, { f: (t) => lerp(700, 1700, t / 0.5), lp: 2600, env: (t) => Math.sin(Math.PI * clamp(t / 0.5, 0, 1)) * 0.22 }), 0, 1); wet(x, 0.2, 3);
-      return room(x, [[0.04, 0.18, 1800], [0.1, 0.11, 1100]], 0.6, 0.28, 900, 0.05);
-    }
-    if (v === 1) {   // respiro affannoso e piccoli guaiti
-      const x = buf(2.0);
-      add(x, breath(0.5, { f: (t) => lerp(600, 2000, t / 0.5), lp: 3000, env: (t) => Math.sin(Math.PI * clamp(t / 0.5, 0, 1)) * 0.32, flutter: 11, flutD: 0.3 }), 0, 1);
-      let t0 = 0.6; for (let k = 0; k < 3; k++) { const L = R(0.17, 0.26), f = R(200, 250); add(x, voice(L, { f0: (t) => f * (1 - 0.25 * t / L), jit: 0.06, form: (t) => hum(VI, VO, t / L), noise: () => 0.35, drive: 1.5, env: adsr(0.02, 0.05, 0.1), bw: [100, 120, 180, 250] }), N(t0), 0.8 * Math.exp(-k * 0.2)); t0 += L + R(0.14, 0.26); add(x, breath(0.2, { f: () => 1500, lp: 2400, env: (u) => Math.exp(-u / 0.08) * 0.18 }), N(t0 - 0.12), 1); }
-      wet(x, 0.5, 4); return room(x, [[0.04, 0.18, 1800], [0.1, 0.11, 1100]], 0.6, 0.28, 900, 0.05);
-    }
-    const sec = R(1.4, 1.8);   // gemito gutturale con gargarismo
-    const x = voice(sec, { f0: (t) => lerp(92, 74, t / sec) * (1 + 0.03 * Math.sin(TAU * 4 * t)), jit: 0.09, fry: 0.6, form: (t) => hum(VU, VO, clamp(t / sec * 1.2, 0, 1)), noise: () => 0.28, am: R(22, 30), amD: 0.45, drive: 1.9, env: (t) => Math.min(1, t / 0.2) * clamp((sec - t) / 0.35, 0, 1), bw: [110, 130, 190, 260] });
-    wet(x, 0.1, 4); return room(x, [[0.04, 0.18, 1600], [0.1, 0.11, 1000]], 0.5, 0.25, 900, 0.04);
-  };
-  G.l2_ghoul_hurt = (vi) => {
-    const v = (vi | 0) % 3;
-    if (v === 0) {   // urlo disperato: attacco con rottura, sale e ricade
-      const sec = R(0.9, 1.1), pk = R(300, 360);
-      const x = voice(sec, { f0: (t) => (t < 0.1 ? lerp(170, pk, t / 0.1) : lerp(pk, 190, Math.pow((t - 0.1) / (sec - 0.1), 0.8))) * (1 + 0.05 * Math.sin(TAU * 7.5 * t)), jit: 0.07, fry: 0.15, form: (t) => hum(VA, VO, clamp(t / sec * 1.1, 0, 1)),
-        noise: (t) => 0.45, drive: 2.5, env: (t) => Math.min(1, t / 0.01) * Math.exp(-Math.max(0, t - 0.3) / 0.35) * clamp((sec - t) / 0.12, 0, 1), bw: [120, 150, 210, 280] });
-      add(x, breath(0.3, { f: () => 1400, lp: 3000, env: (u) => Math.exp(-u / 0.09) * 0.4 }), 0, 1); add(x, breath(0.4, { f: (u) => lerp(1600, 500, u / 0.35), lp: 2400, env: (u) => Math.exp(-u / 0.14) * 0.25 }), N(sec - 0.1), 1);
-      return room(x, [[0.04, 0.2, 2000], [0.1, 0.12, 1200]], 0.5, 0.25, 1000, 0.05);
-    }
-    if (v === 1) {   // strido soffocato, acuto
-      const sec = R(0.55, 0.7);
-      const x = voice(sec, { f0: (t) => lerp(430, 600, Math.sin(Math.PI * clamp(t / sec, 0, 1))) * (1 + 0.06 * Math.sin(TAU * 11 * t)), jit: 0.08, form: (t) => hum(VI, VA, 0.6 + 0.4 * Math.sin(Math.PI * clamp(t / sec, 0, 1))), noise: () => 0.5, drive: 2.8, env: (t) => Math.min(1, t / 0.008) * Math.exp(-Math.max(0, t - 0.2) / 0.22) * clamp((sec - t) / 0.08, 0, 1), bw: [130, 170, 230, 300], lp: 5200 });
-      add(x, burst(0.1, 'lp', 1800, 0.7, 0.02, 0.002), N(sec - 0.08), 0.3); return room(x, [[0.035, 0.18, 2400], [0.09, 0.1, 1500]], 0.4, 0.2, 1100, 0.04);
-    }
-    const x = buf(0.7);   // conato di vomito / tosse catarrosa
-    add(x, voice(0.35, { f0: (t) => lerp(110, 80, t / 0.35), jit: 0.1, fry: 0.7, form: (t) => hum(VA, VU, t / 0.35), noise: () => 0.55, drive: 2.2, env: (t) => Math.min(1, t / 0.01) * Math.exp(-t / 0.13), bw: [130, 160, 220, 300] }), 0, 1);
-    add(x, burst(0.3, 'bp', (t) => lerp(700, 300, t / 0.25), 1.8, 0.08, 0.01), N(0.18), 0.4); wet(x, 0.05, 5); return room(x, [[0.04, 0.18, 1600], [0.1, 0.1, 1000]], 0.4, 0.2, 900, 0.04);
-  };
-  G.l2_ghoul_death = () => {   // agonia: lamento che scende e si strozza, gorgoglio, respiro finale, il corpo che cede
-    const sec = 2.6;
-    const x = voice(sec, { f0: (t) => lerp(230, 96, Math.pow(t / 2.0, 0.8)) * (1 + 0.05 * Math.sin(TAU * 5.5 * t)) * (t > 0.55 && t < 0.6 ? 1.25 : 1) * (t > 1.2 && t < 1.25 ? 0.8 : 1), jit: 0.08, fry: 0.4, form: (t) => hum(VA, VU, clamp(t / 2.0, 0, 1)),
-      noise: (t) => 0.3 + 0.4 * clamp((t - 0.8) / 1.2, 0, 1), drive: 2.1, env: (t) => Math.min(1, t / 0.02) * Math.exp(-Math.max(0, t - 0.5) / 0.75) * clamp((sec - t) / 0.3, 0, 1), bw: [120, 150, 210, 280] });
-    const gu = burst(1.2, 'bp', (t) => lerp(560, 260, t / 1.2), 2.2, 0.5, 0.15); norm(gu, 0.7); for (let i = 0; i < gu.length; i++) { const t = i / SR; gu[i] *= 0.45 + 0.55 * Math.sin(TAU * lerp(9, 13, t / 1.2) * t + 2 * Math.sin(TAU * 1.2 * t)); } add(x, gu, N(0.9), 0.38);
-    add(x, breath(0.9, { f: (t) => lerp(1500, 550, t / 0.9), lp: 2500, env: (t) => Math.sin(Math.PI * clamp(t / 0.9, 0, 1)) * 0.3, flutter: 5, flutD: 0.6 }), N(1.3), 1);
-    add(x, breath(0.5, { f: (t) => lerp(1100, 250, t / 0.5), lp: 1900, env: (t) => Math.exp(-t / 0.2) * 0.26 }), N(2.1), 1);
-    add(x, thump(0.3, 70, 38, 0.07), N(0.7), 0.4); wet(x, 0.3, 6);
-    return room(x, [[0.04, 0.2, 1500], [0.11, 0.13, 950]], 0.8, 0.35, 800, 0.05);
-  };
-  G.l2_step_ghoul = () => {   // passo strascicato: la pianta bagnata che schiaccia, la gamba che si trascina sul cemento
-    const d = buf(0.55), j = R(0.9, 1.1);
-    add(d, thump(0.2, 90 * j, 50, 0.03), 0, 0.6); add(d, burst(0.15, 'lp', 800 * j, 0.7, 0.04, 0.002), 0, 0.7); add(d, burst(0.04, 'bp', 1600, 0.8, 0.006, 0.0003), 0, 0.3);
-    const dr = burst(0.35, 'bp', (t) => lerp(900, 2400, t / 0.3), 0.9, 0.12, 0.03); for (let i = 0; i < dr.length; i++) dr[i] *= 0.45 + 0.55 * Math.abs(Math.sin(TAU * R(14, 24) * i / SR)); add(d, dr, N(0.05), 0.3);
-    return room(d, [[0.02, 0.1, 1800]], 0.15, 0.08, 900, 0.01);
-  };
+     // schiocchi di saliva
+  
+  
+  
+  
 
   // ======================================================== LIVELLO 3 - STREGHE: parole magiche in una lingua inesistente
   // Lessico inventato (ortografia: sh zh th kh ng = una consonante; ' = colpo di glottide; y = vocale neutra):
-  const WITCH_PHRASES = ["zhar'ul keth'ai morun, vel ashti nor", "ishkavan thul, orrem sa'kuun", 'njeth malakor vi\'sharu', "ul'thar be'zeen kolatu, sorrim vash", "khaan ren ushtamel, drovik ana", "vosh'taru mel ekhanai"];
-  const WITCH_CAST = ["zhar'ul keth'ai morun", 'njeth malakor vi\'sharu', 'khaan ren ushtamel'];   // formule brevi di lancio
-  const WITCH_WORDS = ["khaz'ur", "vesh ta'korr", "zhul'ek"];
+  
+     // formule brevi di lancio
+  
   function shimmer(sec, o) {   // tappeto magico: parziali scordati che salgono con vibrato + aria che si apre
     const n = N(sec), x = new Float32Array(n), fs = o.fs || [520, 780, 1180, 1760, 2350];
     for (const f of fs) { let ph = RND() * TAU, vp = RND() * TAU; for (let i = 0; i < n; i++) { const t = i / SR, u = t / sec; ph += TAU * f * (1 + 0.35 * u * (o.up || 0)) * (1 + 0.006 * Math.sin(TAU * 5.2 * t + vp)) / SR; x[i] += Math.sin(ph) * Math.pow(Math.sin(Math.PI * clamp(u, 0, 1)), o.pow || 1.4) * 0.1; } }
@@ -3906,58 +2532,14 @@ function dspLibNew(SR) {
   function revswell(x, sec) {   // coda di riverbero invertita: un risucchio che precede la voce (trattamento tipico degli incantesimi)
     const y = room(x, [], sec, sec * 0.5, 1800, 0.35), t = y.subarray(x.length - N(0.1)), r = new Float32Array(N(sec)); for (let i = 0; i < r.length && i < t.length; i++) r[i] = t[t.length - 1 - i] * Math.pow(i / r.length, 2); return r;
   }
-  const WT = (i) => WITCH_PHRASES[i % WITCH_PHRASES.length];
-  G.l3_witch_cast = (vi) => {
-    const v = (vi | 0) % 3;
-    const c = chant(WITCH_CAST[v], { f0: R(172, 190), rate: R(0.85, 0.95), up: true, wh: 0.16, deep: 0.12 }), rs = revswell(c, 0.5);
-    const x = new Float32Array(c.length + rs.length); add(x, rs, 0, 0.4); add(x, c, rs.length, 1.0); add(x, shimmer(c.length / SR + 0.2, { up: 0.5 }), rs.length - N(0.1), 0.9);
-    return room(x, [[0.05, 0.22, 2000], [0.13, 0.15, 1300], [0.27, 0.1, 900]], 1.0, 0.45, 1100, 0.09);
-  };
-  G.l3_witch_idle = (vi) => {
-    const v = (vi | 0) % 3;
-    if (v === 1) {   // risata da strega: serie di "he" con tono che cala e trema
-      const segs = phon('he he he he he he', { fs: 1.18, rate: 0.62, breath: 0.2 }), tot = segs.total;
-      const x = speak(segs, { f0: (t, st) => 300 * (1 - 0.33 * t / tot) * (1 + 0.28 * Math.sin(TAU * 7.4 * t + 1)) * (1 + 0.04 * st), rasp: 0.5, breathy: 0.15, tail: 0.3 });
-      return room(x, [[0.04, 0.2, 2200], [0.1, 0.14, 1400]], 0.8, 0.4, 1000, 0.07);
-    }
-    const c = chant(WT(v === 0 ? 1 : 5), { f0: R(165, 180), rate: R(1.05, 1.25), wh: 0.4, deep: 0.1, rasp: 0.55 });   // bisbiglio: molto sussurro
-    for (let i = 0; i < c.length; i++) c[i] *= 0.7; return room(c, [[0.05, 0.2, 1800], [0.12, 0.13, 1200]], 0.9, 0.42, 1000, 0.08);
-  };
-  G.l3_witch_zap = (vi) => {
-    const v = (vi | 0) % 2, w = v === 0 ? WITCH_WORDS[0] : WITCH_WORDS[1];
-    const segs = phon(w, { fs: 1.15, rate: 0.82, breath: 0.12 }), tot = segs.total;
-    const x = speak(segs, { f0: (t, st) => 240 * (1 - 0.15 * t / tot) * (1 + 0.1 * st), rasp: 0.45, breathy: 0.1, tail: 0.5 });
-    const z = buf(0.5); add(z, burst(0.04, 'hp', 2500, 0.7, 0.004, 0.0002), 0, 0.8); poisson(120, 0.4, (t) => click(z, N(t), R(2500, 8000), 0.0013, R(0.15, 0.6) * Math.exp(-t / 0.15))); add(z, thump(0.2, 140, 60, 0.04), 0, 0.5);
-    add(z, burst(0.3, 'bp', (t) => lerp(3500, 900, t / 0.3), 1.2, 0.1, 0.002), 0, 0.5);
-    const out = new Float32Array(Math.max(x.length, z.length + N(tot * 0.55))); add(out, rmsNorm(x), 0, 0.22); add(out, rmsNorm(z), N(tot * 0.55), 0.25);
-    return room(out, [[0.04, 0.22, 2400], [0.1, 0.14, 1500]], 0.6, 0.3, 1200, 0.06);
-  };
-  G.l3_witch_hurt = (vi) => {
-    const v = (vi | 0) % 2, sec = R(0.55, 0.75), top = R(620, 760);
-    const x = voice(sec, { f0: (t) => (t < 0.08 ? lerp(300, top, t / 0.08) : lerp(top, 360, Math.pow((t - 0.08) / (sec - 0.08), 0.8))) * (1 + 0.05 * Math.sin(TAU * 8.5 * t)), jit: 0.07, fry: 0.2, form: (t) => hum([800, 1250, 2700], [650, 1700, 2600], t / sec), noise: () => 0.4, drive: 2.4, lp: 5800, env: (t) => Math.min(1, t / 0.008) * Math.exp(-Math.max(0, t - 0.2) / 0.22) * clamp((sec - t) / 0.08, 0, 1), bw: [130, 170, 240, 320] });
-    if (v === 1) { const w = chant("kha'zur", { f0: 230, rate: 0.7, wh: 0.5, deep: 0 }); add(x, w, N(sec * 0.7), 0.45); }
-    return room(x, [[0.04, 0.22, 2600], [0.1, 0.14, 1600]], 0.6, 0.28, 1200, 0.05);
-  };
-  G.l3_witch_death = () => {   // agonia: risata che si spezza in lamento, maledizione sussurrata, svanisce nell'eco
-    const segs = phon('he he he he he', { fs: 1.18, rate: 0.85, breath: 0.25 }), tot = segs.total;
-    const lau = speak(segs, { f0: (t, st) => 280 * (1 - 0.45 * t / tot) * (1 + 0.2 * Math.sin(TAU * 6 * t)), rasp: 0.6, breathy: 0.2, tail: 0.2 });
-    const x = new Float32Array(N(tot + 2.2)); add(x, lau, 0, 0.8);
-    add(x, voice(1.2, { f0: (t) => lerp(420, 190, Math.pow(t / 1.2, 0.8)) * (1 + 0.05 * Math.sin(TAU * 6 * t)), jit: 0.07, fry: 0.4, form: (t) => hum([800, 1250, 2700], [500, 900, 2400], t / 1.2), noise: (t) => 0.3 + 0.3 * t, drive: 2, env: (t) => Math.min(1, t / 0.03) * Math.exp(-t / 0.55) * clamp((1.2 - t) / 0.3, 0, 1), bw: [120, 150, 220, 300] }), N(tot * 0.55), 0.7);
-    add(x, chant("ul'thar be'zeen", { f0: 160, rate: 1.4, wh: 0.7, deep: 0.2, rasp: 0.6 }), N(tot + 0.1), 0.5);
-    return room(x, [[0.05, 0.22, 1800], [0.14, 0.15, 1200], [0.3, 0.1, 800]], 1.3, 0.55, 900, 0.09);
-  };
-  G.l3_summon = () => {   // evocazione: lungo canto che sale su uno strato profondo, risucchio invertito e colpo grave
-    const c = chant(WT(2), { f0: 168, rate: 1.35, up: true, wh: 0.2, deep: 0.22 }), rs = revswell(c, 0.7);
-    const x = new Float32Array(c.length + rs.length); add(x, rs, 0, 0.5); add(x, c, rs.length, 1.0); add(x, shimmer(c.length / SR, { fs: [260, 390, 590, 880, 1300], up: 0.3, pow: 2 }), rs.length, 1.1); add(x, thump(0.9, 58, 26, 0.3), x.length - N(1.0), 0.6);
-    return room(x, [[0.06, 0.24, 1800], [0.15, 0.16, 1200], [0.3, 0.1, 900]], 1.2, 0.5, 900, 0.1);
-  };
-  G.l3_step_witch = () => {   // passo leggero nel fango: stoffa della veste che frusciando, piede che affonda appena
-    const d = buf(0.4), j = R(0.9, 1.1);
-    add(d, thump(0.12, 80 * j, 48, 0.02), 0, 0.4); add(d, burst(0.15, 'lp', 600 * j, 0.7, 0.03, 0.003), 0, 0.5);
-    add(d, burst(0.3, 'bp', (t) => lerp(1200, 2600, t / 0.25), 0.5, 0.1, 0.04), N(0.01), 0.3);
-    const sq = burst(0.12, 'bp', (t) => lerp(260, 520, t / 0.1), 1.6, 0.04, 0.005); add(d, sq, N(0.03), 0.18);
-    return room(d, [[0.02, 0.06, 1500]], 0.12, 0.06, 800, 0.006);
-  };
+  
+  
+  
+  
+  
+  
+  
+  
 
   // ======================================================== V3: RISCRITTURA REALISTICA (sovrascrive le versioni precedenti; la lingua delle streghe resta identica)
   const blast = (T, g) => { const x = buf(T * 7); for (let i = 0; i < x.length; i++) { const u = i / SR / T; x[i] = (1 - u) * Math.exp(-1.2 * u) * g; } return x; };   // onda d'urto di Friedlander
@@ -4004,7 +2586,7 @@ function dspLibNew(SR) {
   const mains = (buzz, snaps) => { const L = N(2), n = L + N(0.2), x = new Float32Array(n), nz = filt(white(n), 'bp', 3200, 0.8); for (let i = 0; i < n; i++) { const t = i / SR; let y = 0; for (let h = 1; h <= 9; h++) y += Math.sin(TAU * 100 * h * t + h * h) / Math.pow(h, 1.4); x[i] = y * 0.3 + nz[i] * buzz * Math.pow(Math.abs(Math.sin(TAU * 50 * t)), 14); } for (let k = 0; k < snaps; k++) crack(x, N(R(0.1, 1.8)), R(2500, 6000), 0.002, R(0.3, 0.8)); return loopify(x, L); };
   G.n_loop_tube = () => mains(1.1, 3); G.n_loop_bulb = () => mains(0.5, 6);
   G.n_loop_lantern = () => G.l1_loop_candle();
-  G.n_loop_candle = G.l1_loop_candle; G.n_loop_torch = G.l1_loop_torch; G.n_loop_brazier = G.l1_loop_brazier; G.n_loop_fire = G.l1_loop_fire;
+     
   G.n_loop_moss = () => { const L = N(4), x = new Float32Array(L + N(0.3)), bg = lp1(pink(x.length), 500); for (let i = 0; i < x.length; i++) x[i] = bg[i] * 0.25; poisson(7, 4, (t) => bubble(x, t, R(180, 900), R(0.08, 0.35))); for (let c = 0; c < 8; c++) { const t0 = c * 0.5 + 0.05, f = c % 3 ? 4400 : 3900; for (let p = 0; p < 4; p++) ring(x, N(t0 + p * 0.033), [[f, 1, 0.006]], 0.07); } return loopify(x, L); };   // bolle di palude e grilli
   // ---- versi: stratificazione da sound design (copia abbassata = animale molto piu grande)
   const pitched = (x, r) => { const y = new Float32Array(Math.floor((x.length - 1) / r)); for (let i = 0; i < y.length; i++) { const p = i * r, j = p | 0; y[i] = x[j] + (x[j + 1] - x[j]) * (p - j); } return y; };
@@ -4086,7 +2668,7 @@ function dspLibNew(SR) {
   const shape = (sec, a, r) => (t) => clamp(t / a, 0, 1) * clamp((sec - t) / r, 0, 1);
   const big = (x) => { const low = pitched(x, 0.6), y = new Float32Array(low.length); add(y, x, 0, 1); add(y, low, 0, 0.6); return room(y, STONE, 0.9, 0.36, 800, 0.05); };
   G.l1_summon = () => big(roar(2.3, (t) => lerp(40, 115, Math.sin(Math.PI * t / 2.6)), (t) => [250 + 250 * t / 2.3, 650 + 400 * t / 2.3, 1900], 0.35, 0.35, shape(2.3, 1.1, 0.5)));
-  const drool = (x) => { poisson(14, x.length / SR * 0.6, (t) => bubble(x, t, R(500, 1800), R(0.02, 0.1))); return room(x, STONE, 0.6, 0.25, 900, 0.035); };
+  
   G.n_hurt_player = () => { const s = R(0.22, 0.32), f = R(105, 140), x = voice(s, { f0: (t) => f * (1.25 - 0.5 * t / s), jit: 0.04, fry: 0.2, form: () => [640, 1190, 2390, 3400], noise: (t) => (t < 0.03 ? 0.8 : 0.2), drive: 2.2, env: (t) => clamp(t / 0.008, 0, 1) * clamp((s - t) / 0.12, 0, 1), bw: [90, 110, 170, 230] }); const d = buf(0.6); add(d, flesh(), 0, 0.4); add(d, x, N(0.02), 1); add(d, breath(0.25, { f: () => 1300, env: (t) => Math.sin(Math.PI * clamp(t / 0.25, 0, 1)) * 0.08 }), N(s), 1); return rm(d, 0.2); };
   // ---- magie non parlate: vento vorticoso e scintille (le parole restano identiche)
   const swirl = (sec) => { const x = rmsNorm(filt(pink(N(sec)), 'bp', (t) => 700 + 1500 * t / sec + 350 * Math.sin(TAU * 3.5 * t), 4)); for (let i = 0; i < x.length; i++) x[i] *= 0.12 * Math.pow(Math.sin(Math.PI * i / x.length), 1.5); poisson(30, sec, (t) => crack(x, N(t), R(3000, 8000), 0.0008, R(0.03, 0.2))); return x; };
@@ -4150,8 +2732,30 @@ function dspLibNew(SR) {
   G.l3_witch_zap = (v) => { const c = say(["tsakh'ur", "vri'zeth"], v, { f: 260, c: (u) => 1 - 0.1 * u, r: 0.8, ra: 0.5, v: 0.22, w: 0.08, d: 0.07 }), z = G.n_plasma(), o = c.length * 0.5 | 0, x = new Float32Array(Math.max(c.length, o + z.length)); add(x, c, 0, 1); add(x, z, o, 0.3); return crypt(x); };
   G.l3_summon = () => { const t = "ghor ulthenai, vashkaar dum ossira, nathum", o = { r: 1.3, ra: 0.5, v: 0.15, w: 0.1, d: 0.14 }, a = hag(t, Object.assign({ f: 150, c: (u) => 1 + 0.4 * u }, o)), b = hag(t, Object.assign({ f: 224, c: (u) => 1 + 0.3 * u }, o)), x = new Float32Array(Math.max(a.length, b.length) + N(0.3)); add(x, a, 0, 1); add(x, b, N(0.09), 0.55); add(x, swirl(x.length / SR), 0, 0.7); add(x, thump(0.9, 58, 26, 0.3), x.length - N(1.1), 0.6); return crypt(x); };
 
+  // ---- suoni rifatti: passi su metallo e liquame, lampada al sodio, allarme
+  G.n_step_p_metal = () => { const d = buf(0.7); add(d, step(120, 900, 20, 2500, 6000, 0.1), 0, 1); clang(d, N(0.004), { f0: R(180, 270), tau: 0.05, g: 0.55 }); clang(d, N(0.08), { f0: R(330, 420), tau: 0.025, g: 0.2 }); return rm(d, 0.4); };
+  G.n_step_p_toxic = () => { const d = buf(0.65); add(d, squelch(1), 0, 1); add(d, water(0.45, 34, 220, 1500, 900, 0.2), N(0.02), 0.7); add(d, burst(0.4, 'hp', 3800, 0.7, 0.13, 0.03), N(0.06), 0.1); return d; };
+  G.n_loop_sodium = () => mains(0.8, 10);
+  G.n_loop_warn = () => { const L = N(2), x = new Float32Array(L + N(0.2)); for (let i = 0; i < x.length; i++) { const t = i / SR, u = t % 1, e = Math.min(1, u / 0.01) * clamp((0.42 - u) / 0.05, 0, 1); x[i] = Math.tanh(2.5 * Math.sin(TAU * 660 * t) + 1.5 * Math.sin(TAU * 880 * t)) * 0.35 * e + 0.12 * Math.sin(TAU * 100 * t) + 0.05 * Math.sin(TAU * 37 * t) * Math.sin(TAU * 400 * t); } return loopify(x, L); };
+  G.n_demon_idle = G.l1_demon_idle;
+  G.n_demon_hurt = G.l1_demon_hurt;
+  G.n_demon_death = G.l1_demon_death;
+  G.n_step_demon = G.l1_step_demon;
+  G.n_witch_cast = G.l3_witch_cast;
+  G.n_witch_zap = G.l3_witch_zap;
+  G.n_step_ghoul = G.l2_step_ghoul;
+  G.n_step_witch = G.l3_step_witch;
+  G.n_ghoul_idle = G.l2_ghoul_idle;
+  G.n_ghoul_hurt = G.l2_ghoul_hurt;
+  G.n_ghoul_death = G.l2_ghoul_death;
+  G.n_wraith_idle = G.l4_wraith_idle;
+  G.n_wraith_hurt = G.l4_wraith_hurt;
+  G.n_wraith_death = G.l4_wraith_death;
+  G.n_witch_idle = G.l3_witch_idle;
+  G.n_witch_hurt = G.l3_witch_hurt;
+  G.n_witch_death = G.l3_witch_death;
   const PEAK = { n_step_p_stone: 0.5, n_step_p_concrete: 0.5, n_step_p_mud: 0.5, n_step_p_water: 0.5, l3_step_witch: 0.5, l2_step_ghoul: 0.55, l1_step_demon: 0.8, n_door_rumble: 0.8 };
-  const RMS = { n_loop_torch: 0.06, n_loop_brazier: 0.07, n_loop_candle: 0.04, n_loop_fire: 0.1, n_loop_lantern: 0.04, n_loop_tube: 0.06, n_loop_bulb: 0.05, n_loop_moss: 0.05, l1_loop_torch: 0.06, l1_loop_brazier: 0.07, l1_loop_candle: 0.04, l1_loop_fire: 0.1, n_loop_flamer: 0.115 };
+  const RMS = { n_loop_sodium: 0.05, n_loop_warn: 0.05, n_loop_torch: 0.06, n_loop_brazier: 0.07, n_loop_candle: 0.04, n_loop_fire: 0.1, n_loop_lantern: 0.04, n_loop_tube: 0.06, n_loop_bulb: 0.05, n_loop_moss: 0.05, l1_loop_torch: 0.06, l1_loop_brazier: 0.07, l1_loop_candle: 0.04, l1_loop_fire: 0.1, n_loop_flamer: 0.115 };
   return {
     G,
     render(name, variant) {
@@ -4194,16 +2798,15 @@ function startAudioLoad() {
   const nj = []; for (const [name, n] of NEW_ASSETS) for (let v = 0; v < n; v++) nj.push({ name, v });
   const take = (f) => nj.filter((j) => f(j.name));
   jobs.push(...take((n) => n.indexOf('n_') === 0), ...take((n) => n.indexOf(lvl) === 0));   // prima: armi, passi e oggetti comuni; poi le voci del livello che si sta per giocare
-  for (const [name, n] of ASSETS) for (let v = 0; v < n; v++) jobs.push({ name, v });             // i suoni originali (piani 4 e 5, ripiego)
   jobs.push(...take((n) => n.indexOf('n_') !== 0 && n.indexOf(lvl) !== 0));                      // le voci degli altri livelli
   const store = (name, v, x) => { (raw[name] = raw[name] || [])[v] = x; };
   const fallback = (rest) => {
-    const lib = dspLib(SND_SR), libN = dspLibNew(SND_SR); let i = 0;
+    const libN = dspLibNew(SND_SR); let i = 0;
     const step = () => { if (i >= rest.length) return; const j = rest[i++]; if (!(raw[j.name] && raw[j.name][j.v])) store(j.name, j.v, /^(n|l\d)_/.test(j.name) ? libN.render(j.name, j.v) : lib.render(j.name)); setTimeout(step, 30); };
     step();
   };
   try {
-    const src = 'const lib = (' + dspLib.toString() + ')(' + SND_SR + '), libN = (' + dspLibNew.toString() + ')(' + SND_SR + '); const NEWRX = /^(n|l\\d)_/; onmessage = (e) => { const n = e.data.name, x = NEWRX.test(n) ? libN.render(n, e.data.v) : lib.render(n); postMessage({ name: n, v: e.data.v, x }, [x.buffer]); };';
+    const src = 'const lib = (' + dspLibNew.toString() + ')(' + SND_SR + '); onmessage = (e) => { const x = lib.render(e.data.name, e.data.v); postMessage({ name: e.data.name, v: e.data.v, x }, [x.buffer]); };';
     const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
     w.onmessage = (e) => store(e.data.name, e.data.v, e.data.x);
     w.onerror = () => fallback(jobs);
@@ -4235,11 +2838,9 @@ function initAudio() {
   if (audioCtx.state === 'suspended') audioCtx.resume();
 }
 const LVL_PFX = { 0: 'l1_', 1: 'l2_', 3: 'l3_', 2: 'l4_' };   // prefisso dei suoni del livello (piano interno 0, 1 e 3 = livelli 1, 2 e 3)
-const ALL_NEW = new Set(['shot_pistol', 'shot_shotgun', 'shot_rifle', 'rocket', 'magic_fire', 'throw_molotov', 'throw_grenade', 'explosion', 'glass', 'plasma', 'switch', 'loop_flamer', 'step_p_stone', 'step_p_concrete', 'step_p_mud', 'step_p_water', 'hurt_player']);   // nuovi in OGNI piano
 function pickBuf(name) {
   const pf = LVL_PFX[curFloor];
-  if (pf) { if (raw[pf + name]) name = pf + name; else if (raw['n_' + name]) name = 'n_' + name; }   // livelli 1-3: voci del livello, poi suoni comuni nuovi, poi gli originali
-  else if (ALL_NEW.has(name) && raw['n_' + name]) name = 'n_' + name;                                  // altri piani: solo armi, passi e hurt nuovi
+  if (pf && raw[pf + name]) name = pf + name; else if (raw['n_' + name]) name = 'n_' + name;
   const r = raw[name]; if (!r || !audioCtx) return null;
   const b = bufs[name] || (bufs[name] = []), ready = [];
   for (let i = 0; i < r.length; i++) if (r[i]) ready.push(i);
@@ -5116,7 +3717,7 @@ function summon(b) {   // the Skeleton King's own call: a wave around him that g
 }
 function spawnPair() {
   const pr = BOSS_PAIRS[pairIdx];
-  ensureSprites(['skel', ...pr], true);
+  
   const pa = freeNear(24.5, 23.5), pb = freeNear(32.5, 23.5);
   enemies.push(mkEnemy(pa[0], pa[1], pr[0]), mkEnemy(pb[0], pb[1], pr[1]));
   say('COPPIA ' + (pairIdx + 1) + '/5'); toastT = 4; sfxAt('summon', 28.5, 23.5, 40, 1);

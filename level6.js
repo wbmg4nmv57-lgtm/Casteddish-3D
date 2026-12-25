@@ -261,7 +261,7 @@ function draw(dt) {
   [R.toneMapping, R.toneMappingExposure, R.outputEncoding, R.shadowMap.enabled] = old;
 }
 const load0 = loadFloor, render0 = render3D; let last = 0;
-loadFloor = function (p) { L.scene = null; load0(p); };
+loadFloor = function (p) { K0.release(L.scene); L.scene = null; load0(p); };
 render3D = function () {
   if (curFloor !== 4 || !gameStarted || typeof THREE === 'undefined') return render0();
   try {

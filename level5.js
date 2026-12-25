@@ -56,7 +56,7 @@ function dark(root) {
 
 /* ---------- nemici: preparazione ---------- */
 function setup() {
-  enemies.length = 0; hordes.length = 0; L.bat = 100; L.grids = []; L.stations = []; L.scene = null; L.mesh.clear(); conv.clear(); L.flow = new Int16Array(N * N); L.ft = 0; L.shake = 0; L.red = 0;
+  enemies.length = 0; hordes.length = 0; L.bat = 100; L.grids = []; L.stations = []; release(L.scene); L.scene = null; L.mesh.clear(); conv.clear(); L.flow = new Int16Array(N * N); L.ft = 0; L.shake = 0; L.red = 0;
   L.c = { st: 'roam', t: 0, x: 1.5, y: 1.5, hp: 320, keys: 0, cd: 1, yaw: 0, face: 0, ph: 0, step: 0, wait: 0, spd: 0, field: null, n: null };
   const d = new Int16Array(N * N); bfs(blk, cell(player.x, player.y), d);
   const cells = []; for (let i = 0; i < N * N; i++) if (d[i] > 12 && d[i] < 9999) cells.push(i);
@@ -360,5 +360,8 @@ function burn(S, pool) {   // incendi a terra e getto del lanciafiamme
   pool.forEach((m, i) => { const v = list[i]; m.visible = !!v; if (v) { m.position.set(v[0], v[1], v[2]); m.scale.set(v[3], v[4], 1); } });
 }
 
-window.KIT3 = { flame, swap, burn, tex, panel, std, glow, part, joint, cyl, ball, box, cone, blotch, veins, materials, get M() { return M; } };
+function release(S) {   // svuota la scheda grafica prima di ricostruire una scena
+  if (S) S.traverse((o) => { if (o.geometry) o.geometry.dispose(); const m = o.material; if (!m || Array.isArray(m)) return; for (const k of ['map', 'normalMap', 'emissiveMap']) if (m[k]) m[k].dispose(); m.dispose(); });
+}
+window.KIT3 = { release, flame, swap, burn, tex, panel, std, glow, part, joint, cyl, ball, box, cone, blotch, veins, materials, get M() { return M; } };
 })();

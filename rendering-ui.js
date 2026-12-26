@@ -412,7 +412,7 @@ function renderMinimap() {
   if (stairs) ic('stairs', stairs.x, stairs.y, 1.15);
   for (const q of props) if (q.type === 'crate' || q.type === 'xbarrel' || (q.type === 'chest' && !q.open)) ic(q.type, q.x, q.y, q.type === 'chest' ? 1 : 0.8);
   for (const p of pickups) if (!p.taken) ic(p.kind === 'med' ? 'med' : p.kind === 'arm' ? 'arm' : p.kind === 'ammo' ? 'ammo' : 'weap', p.x, p.y, 0.9);
-  for (const en of enemies) if (en.alive) ic(TYPES[en.type].boss ? 'boss' : en.type, en.x, en.y, TYPES[en.type].boss ? 1.4 : en.type === 'skel' ? 0.65 : 0.95);
+  for (const en of enemies) if (en.alive) if (en.type === 'l5shade') { const sx = (en.x - ox) * cw, sy = (en.y - oy) * cw; g.fillStyle = '#a8bccf'; g.fillRect(sx - r * 0.7, sy - r * 0.7, r * 1.4, r * 1.4); g.fillStyle = '#ff3020'; g.fillRect(sx - r * 0.45, sy - r * 0.35, r * 0.9, r * 0.3); } else ic(TYPES[en.type].boss ? 'boss' : en.type, en.x, en.y, TYPES[en.type].boss ? 1.4 : en.type === 'skel' ? 0.65 : 0.95);
   const px = (player.x - ox) * cw, py = (player.y - oy) * cw, pa = Math.atan2(player.dirY, player.dirX);
   g.fillStyle = 'rgba(0,255,102,.13)'; g.beginPath(); g.moveTo(px, py); g.arc(px, py, cw * 4, pa - 0.6, pa + 0.6); g.closePath(); g.fill();
   drawMapIcon(g, 'player', px, py, r * 1.1, pa);

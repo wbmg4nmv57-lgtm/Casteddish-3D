@@ -2130,6 +2130,7 @@ function t3Sync() {
   for (const c of chands) {
     if ((c.x - px) ** 2 + (c.y - py) ** 2 > (T3.prop.has(c) ? T3R.keep : T3R.make)) continue;
     const m = t3Get(T3.prop, c, () => { if (curFloor === 1 && typeof t3Chand2 === 'function') return t3Chand2(c); if (curFloor === 3 && typeof t3Chand3 === 'function') return t3Chand3(c); if (curFloor === 2 && typeof t3Chand4 === 'function') return t3Chand4(c); const g = new THREE.Group(); for (const p of t3PropGeo('chand', t3MChand)) g.add(new THREE.Mesh(p.g, p.m)); g.position.set(c.x, world1C(c.x, c.y) - 1, c.y); return g; });
+    if (curFloor === 1) m.position.y = 0.4; else if (curFloor === 3) m.position.y = 1.72;   // lampade riattaccate al soffitto alto
   }
   t3Stale(T3.prop);
   for (const d of debris) {   // schegge lanciate dalla rottura

@@ -589,7 +589,7 @@ function loadFloor(prog) {
   }
 
   // Crates, chests and chandeliers (crates and chests are solid, rooms keep a free ring)
-  blk.set(map); if (typeof world1Carve === 'function') world1Carve(f); props.length = 0; chands.length = 0; fires.length = 0; nebulas.length = 0; decals.clear(); debris.length = 0; rubble.length = 0;
+  blk.set(map); if (typeof world1Carve === 'function') world1Carve(f); if (f === 1) W1.C.fill(1.4); else if (f === 3) W1.C.fill(1.6); props.length = 0; chands.length = 0; fires.length = 0; nebulas.length = 0; decals.clear(); debris.length = 0; rubble.length = 0;
   const sroom = stairs && rooms.find(r => stairs.x >= r.x && stairs.x < r.x + r.w && stairs.y >= r.y && stairs.y < r.y + r.h);
   const used = [];
   const mouthFree = new Set();   // piano 3: celle davanti agli ingressi dei corridoi, dove non si mette nulla di solido (casse, bauli, arredi)
@@ -2123,7 +2123,7 @@ const NEW_ASSETS = [
   // livello 1 (dungeon dei demoni)
   ['l1_demon_idle', 3], ['l1_demon_hurt', 3], ['l1_demon_death', 3], ['l1_demon_attack', 3], ['l1_demon_dying', 3], ['l1_step_demon', 3], ['l1_summon', 1], ['l1_loop_torch', 1], ['l1_loop_brazier', 1], ['l1_loop_candle', 1], ['l1_loop_fire', 1],
   // livello 2 (edificio abbandonato: ghoul)
-  ['l2_ghoul_idle', 3], ['l2_ghoul_hurt', 3], ['l2_ghoul_death', 3], ['l2_ghoul_attack', 3], ['l2_ghoul_dying', 3], ['l2_step_ghoul', 3],
+  ['l2_ghoul_idle', 10], ['l2_ghoul_hurt', 10], ['l2_ghoul_death', 10], ['l2_ghoul_attack', 10], ['l2_ghoul_dying', 10], ['l2_step_ghoul', 3],
   // livello 3 (palude: streghe)
   ['l3_witch_idle', 3], ['l3_witch_cast', 3], ['l3_witch_zap', 2], ['l3_witch_hurt', 3], ['l3_witch_death', 3], ['l3_witch_attack', 3], ['l3_witch_dying', 3], ['l3_summon', 1], ['l3_step_witch', 3],
   // V3
@@ -2708,11 +2708,19 @@ function dspLibNew(SR) {
   }
   const gh = (s, f, atk, rel, garg, gasp, gurg) => { const d = buf(s + 0.45); if (gasp) add(d, breath(0.22, { f: (t) => lerp(900, 3000, t / 0.22), env: (t) => Math.sin(Math.PI * clamp(t / 0.22, 0, 1)) * 0.22 }), 0, 1); add(d, shriek(s, f, shape(s, atk, rel), garg), N(0.16), 1); if (gurg) add(d, water(0.8, 30, 250, 1400, 900, 0.05), N(s * 0.55), gurg); return room(d, STONE, 0.6, 0.25, 1000, 0.035); };
   const arc = (a, b, c, s) => (t) => (t < s * 0.25 ? lerp(a, b, t / (s * 0.25)) : lerp(b, c, (t - s * 0.25) / (s * 0.75)));
-  G.l2_ghoul_idle = (v) => { const n = (v | 0) % 3, s = [1.1, 0.8, 1.4][n]; return gh(s, arc([150, 230, 110][n], [240, 300, 170][n], 120, s), 0.12, 0.3, [28, 36, 22][n], n !== 1, 0.3); };
-  G.l2_ghoul_attack = (v) => { const n = (v | 0) % 3, s = [0.9, 0.7, 1.15][n]; return gh(s, arc(330, [720, 850, 640][n], 430, s), 0.015, 0.12, [48, 60, 42][n], true, 0); };
-  G.l2_ghoul_hurt = (v) => { const n = (v | 0) % 3, s = [0.5, 0.65, 0.4][n]; return gh(s, arc([500, 380, 620][n], [830, 600, 900][n], 260, s), 0.006, 0.14, 45, false, 0); };
-  G.l2_ghoul_dying = (v) => { const n = (v | 0) % 3, s = R(1.3, 1.7); return gh(s, (t) => [420, 340, 500][n] * (1 - 0.45 * t / s) * (1 + 0.1 * Math.sin(TAU * 6 * t)), 0.2, 0.5, 24, true, 0.6); };
-  G.l2_ghoul_death = (v) => { const n = (v | 0) % 3, s = 2.0 + n * 0.3; return gh(s, arc(400, [850, 700, 930][n], 90, s), 0.01, 1.0, 33 + n * 6, n === 1, 0.9); };
+  // 10 voci diverse: [tono, gargarismo, gorgoglio, rantolo, durata, strato in piu]
+  const GH = [[1, 30, 0.3, 1, 1, 0], [0.62, 20, 0.7, 0, 1.25, 1], [1.45, 58, 0, 1, 0.75, 0], [0.85, 40, 0.4, 1, 1.1, 2], [1.2, 24, 0, 0, 0.9, 3], [0.7, 48, 0.9, 1, 1.15, 0], [1.65, 34, 0.2, 0, 0.65, 2], [0.95, 14, 0.5, 1, 1.35, 4], [1.3, 66, 0, 1, 0.85, 1], [0.52, 27, 1, 0, 1.2, 3]];
+  const GS = { idle: [1.1, 150, 240, 120, 0.12, 0.3], attack: [0.9, 330, 760, 430, 0.015, 0.12], hurt: [0.5, 500, 820, 260, 0.006, 0.14], dying: [1.5, 420, 330, 230, 0.2, 0.5], death: [2.2, 400, 850, 90, 0.01, 1] };
+  const ghv = (st, v) => {
+    const [p, g, gu, gp, dur, x] = GH[(v | 0) % 10], [s0, a, b, c, atk, rel] = GS[st], s = s0 * dur, end = st === 'dying' || st === 'death';
+    const base = gh(s, arc(a * p, b * p, c * p, s), atk, rel, g, !!gp && st !== 'hurt', end ? Math.max(0.5, gu) : gu * 0.5), y = new Float32Array(base.length + N(0.4)); add(y, base, 0, 1);
+    if (x === 1) add(y, water(0.6, 26, 140, 600, 600, 0.05), N(s * 0.4), 0.6);
+    if (x === 2) add(y, shriek(s * 0.6, arc(a * p * 1.5, b * p * 1.41, c * p * 1.5, s * 0.6), shape(s * 0.6, 0.02, 0.2), g * 1.3), N(s * 0.35), 0.4);
+    if (x === 3) for (let k = 0; k < 7; k++) knock(y, 0.1 + k * 0.05 + R(0, 0.02), R(1500, 2600), 0.25);
+    if (x === 4) add(y, roar(s * 0.7, () => 34, () => [500, 1100, 2400], 0.6, 1.6, shape(s * 0.7, 0.1, 0.2)), N(s * 0.5), 0.35);
+    return y;
+  };
+  for (const st of Object.keys(GS)) G['l2_ghoul_' + st] = (v) => ghv(st, v);
   // ---- streghe: lingua inventata nuova, con parole e recitazione diverse per ogni stato
   function hag(text, o) {
     const rate = o.r || 1, segs = phon(text, { fs: 1.14, rate, breath: 0.1 }), tot = segs.total;
@@ -2741,8 +2749,8 @@ function dspLibNew(SR) {
   G.n_demon_hurt = G.l1_demon_hurt;
   G.n_demon_death = G.l1_demon_death;
   G.n_step_demon = G.l1_step_demon;
-  G.n_witch_cast = G.l3_witch_cast;
-  G.n_witch_zap = G.l3_witch_zap;
+  G.n_witch_cast = () => { const d = buf(1.4); add(d, swirl(1.2), 0, 1.2); add(d, roar(0.9, (t) => lerp(55, 120, t / 0.9), () => [300, 750, 1800], 0.3, 0.6, shape(0.9, 0.4, 0.3)), N(0.1), 0.5); add(d, G.n_magic_fire(), N(0.3), 0.5); return d; };   // magia senza parole: la lingua delle streghe resta solo al 3 livello
+  G.n_witch_zap = () => G.n_plasma();
   G.n_step_ghoul = G.l2_step_ghoul;
   G.n_step_witch = G.l3_step_witch;
   G.n_ghoul_idle = G.l2_ghoul_idle;

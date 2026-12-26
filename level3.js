@@ -1332,7 +1332,7 @@ function t3Build3() {
   if (typeof gfxDispose === 'function') gfxDispose();   // libera le superfici continue dei piani 1 e 2
   const sc = T3.scene;
   if (T3.root) sc.remove(T3.root);
-  const root = T3.root = new THREE.Group(); sc.add(root);
+  const root = T3.root = new THREE.Group(); root.scale.y = 1.6; sc.add(root);   // soffitto alto: i mostri piu grandi ci stanno
   for (const m of [T3.mobs, T3.prj, T3.eprj, T3.pick, T3.prop, T3.bars, T3.deb]) m.clear();
   T3.shards.length = T3.puffs.length = T3.rubs.length = 0; T3.chd = []; T3.torchMats = [];
   L3.lan = []; L3.wisps = []; L3.pulse = []; L3.water = null; L3.fogLayers = []; L3.puffs = []; L3.fogGrid = null; L3.fogK = 0; L3.cauld = []; L3.chunks = [];

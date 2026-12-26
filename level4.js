@@ -166,12 +166,6 @@ function t3Build4() {
         l3Cyl(M, P(0, 0.5, 0), P(0.13, 0.5, 0), 0.045, 0.05, 6, wood); l3Ell(M, P(0.08, 0.55, -0.02), [0.03, 0.033, 0.03], bone, 7); l3Ell(M, P(0.095, 0.552, -0.02), [0.014, 0.012, 0.012], [0.03, 0.02, 0.02], 5);
         l3Cyl(M, P(0.07, 0.5, 0.05), P(0.07, 0.58, 0.05), 0.008, 0.01, 5, wax); l3Ell(MG, P(0.07, 0.6, 0.05), [0.007, 0.017, 0.007], l3K(255, 190, 80), 5);
         const halo = l3Halo(0xffa850, 0.3, 0.7); halo.position.set(...P(0.07, 0.6, 0.05)); root.add(halo); L4.flames.push({ sp: halo, op: 0.7, ph: H(8) * 6.28, x: halo.position.x, z: halo.position.z });
-      } else if (r < 0.33) {   // finestra gotica con la luna
-        const frame = l3Mul(stone, 0.85); l4Q(MG, P(0.01, 0.3, -0.07), P(0.01, 0.3, 0.07), P(0.01, 0.68, 0.07), P(0.01, 0.68, -0.07), l3K(40, 58, 110)); l4Q(MG, P(0.01, 0.68, -0.07), P(0.01, 0.68, 0.07), P(0.01, 0.8, 0), P(0.01, 0.8, 0), l3K(34, 50, 98));
-        for (const b of [-0.075, 0.075]) l3Cyl(M, P(0.02, 0.28, b), P(0.02, 0.68, b), 0.012, 0.012, 5, frame); l3Cyl(M, P(0.02, 0.28, -0.08), P(0.02, 0.28, 0.08), 0.012, 0.012, 5, frame);
-        l3Cyl(M, P(0.02, 0.68, -0.08), P(0.02, 0.81, 0), 0.011, 0.011, 5, frame); l3Cyl(M, P(0.02, 0.68, 0.08), P(0.02, 0.81, 0), 0.011, 0.011, 5, frame);
-        l3Cyl(M, P(0.015, 0.3, 0), P(0.015, 0.74, 0), 0.005, 0.005, 4, iron, false); l3Cyl(M, P(0.015, 0.5, -0.075), P(0.015, 0.5, 0.075), 0.005, 0.005, 4, iron, false);
-        const halo = l3Halo(0x6f8ae0, 1.0, 0.28); halo.position.set(...P(0.2, 0.55, 0)); root.add(halo);
       }
     }
     if (H(1) < 0.14) { const hw = 0.13 + H(5) * 0.07, hh = 0.2 + H(6) * 0.2, top = 0.55 + H(7) * 0.43, b = (H(4) - 0.5) * 0.4; drips.push({ p: [P(0.004, top - hh * 2, b - hw), P(0.004, top - hh * 2, b + hw), P(0.004, top, b + hw), P(0.004, top, b - hw)], n: [f.dx, 0, f.dy] }); }   // sangue che cola
@@ -745,21 +739,48 @@ function l4hdWindow() {
   frame.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(frame.attributes.position.count * 3).fill(0.36), 3));
   const glass = new THREE.ShapeGeometry(l4Arch(new THREE.Shape(), 0.096, 0.562), 20), P = glass.attributes.position, U = glass.attributes.uv;
   for (let i = 0; i < P.count; i++) U.setXY(i, (P.getX(i) + 0.096) / 0.192, P.getY(i) / 0.562);
+  return { frame, glass };
+}
+// mosaico piombato: colora la vetrata e, proiettato, diventa luce con le ombre dei piombi
+function l4Mosaic() {
   const c = document.createElement('canvas'); c.width = 192; c.height = 512; const g = c.getContext('2d'), R = hwRng(31);
-  for (let y = 0; y < 512; y += 36) for (let x = -18; x < 210; x += 36) { const k = 1 - y / 640, ox = x + ((y / 36) & 1) * 18; g.fillStyle = 'rgb(' + (18 + 34 * k + R() * 22 | 0) + ',' + (32 + 62 * k + R() * 26 | 0) + ',' + (80 + 100 * k + R() * 34 | 0) + ')'; g.beginPath(); g.moveTo(ox, y - 22); g.lineTo(ox + 18, y + 14); g.lineTo(ox, y + 50); g.lineTo(ox - 18, y + 14); g.fill(); g.strokeStyle = '#05060a'; g.lineWidth = 4; g.stroke(); }
-  const moon = g.createRadialGradient(118, 120, 4, 118, 120, 90); moon.addColorStop(0, 'rgba(245,248,255,1)'); moon.addColorStop(0.27, 'rgba(220,232,255,.95)'); moon.addColorStop(0.32, 'rgba(140,170,255,.4)'); moon.addColorStop(1, 'rgba(100,130,255,0)'); g.fillStyle = moon; g.fillRect(0, 0, 192, 512);
-  g.fillStyle = '#04050a'; g.fillRect(92, 0, 8, 512); for (const y of [180, 340]) g.fillRect(0, y, 192, 8);
-  const sc = document.createElement('canvas'); sc.width = sc.height = 64; const s = sc.getContext('2d'), a = s.createLinearGradient(0, 0, 64, 0), b = s.createLinearGradient(0, 0, 0, 64);
-  a.addColorStop(0, '#000'); a.addColorStop(0.5, '#fff'); a.addColorStop(1, '#000'); s.fillStyle = a; s.fillRect(0, 0, 64, 64); b.addColorStop(0, 'rgba(0,0,0,0)'); b.addColorStop(1, '#000'); s.fillStyle = b; s.fillRect(0, 0, 64, 64);
-  const shaft = new THREE.BufferGeometry(); shaft.setAttribute('position', new THREE.Float32BufferAttribute([-0.09, 0.66, 0.05, 0.09, 0.66, 0.05, -0.2, 0.012, 0.62, 0.2, 0.012, 0.62], 3)); shaft.setAttribute('uv', new THREE.Float32BufferAttribute([0, 1, 1, 1, 0, 0, 1, 0], 2)); shaft.setIndex([0, 2, 1, 1, 2, 3]);
-  return { frame, glass, shaft, gm: new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) }), sm: new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc), color: 0x6f8fe8, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }) };
+  g.filter = 'blur(1.5px)';
+  for (let y = 0; y < 512; y += 36) for (let x = -18; x < 210; x += 36) { const ox = x + ((y / 36) & 1) * 18; g.fillStyle = ['#8fa8e0', '#b8c8f0', '#7088c8', '#a0b0d8', '#c8b0d8'][(R() * 5) | 0]; g.beginPath(); g.moveTo(ox, y - 18); g.lineTo(ox + 18, y + 18); g.lineTo(ox, y + 54); g.lineTo(ox - 18, y + 18); g.fill(); g.strokeStyle = '#000'; g.lineWidth = 6; g.stroke(); }
+  g.fillStyle = '#000'; g.fillRect(92, 0, 9, 512); for (const y of [180, 340]) g.fillRect(0, y, 192, 10);
+  g.lineWidth = 16; g.strokeStyle = '#000'; g.strokeRect(0, 0, 192, 512);
+  const t = new THREE.CanvasTexture(c); return t;
+}
+// vista oltre il vetro: tre quinte di montagne e boschi a distanze diverse, sfocate (parallasse vera)
+function l4Vista() {
+  const m = l4Mosaic();
+  return { m, sky: new THREE.ShaderMaterial({ uniforms: { m: { value: m } },
+    vertexShader: 'varying vec3 w, n; varying vec2 v; void main(){ v = uv; w = (modelMatrix * vec4(position, 1.)).xyz; n = normalize(mat3(modelMatrix) * vec3(0., 0., 1.)); gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.); }',
+    fragmentShader: 'uniform sampler2D m; varying vec3 w, n; varying vec2 v; float h(float x){ return fract(sin(x * 127.1) * 43758.5); } float q(float x){ float i = floor(x), f = fract(x); f = f*f*(3.-2.*f); return mix(h(i), h(i + 1.), f); } void main(){ vec3 d = normalize(w - cameraPosition); float k = max(dot(d, -n), .12); vec3 t = vec3(n.z, 0., -n.x); vec3 c = mix(vec3(.17,.2,.33), vec3(.025,.035,.09), smoothstep(0., .5, d.y)); float D; vec3 p; float s, e; D = 30.; p = w + d * (D / k); s = dot(p, t); e = .5 + D * (.08 + .17 * q(s * .11) + .05 * q(s * .4)); c = mix(c, vec3(.085,.11,.21), smoothstep(D * .014, -D * .014, p.y - e)); D = 12.; p = w + d * (D / k); s = dot(p, t); e = .5 + D * (.01 + .12 * q(s * .33) + .03 * q(s * 2.)); c = mix(c, vec3(.045,.065,.12), smoothstep(D * .016, -D * .016, p.y - e)); D = 4.5; p = w + d * (D / k); s = dot(p, t); e = .5 + D * (-.13 + .16 * q(s * 1.4) + .06 * q(s * 6.)); c = mix(c, vec3(.014,.022,.04), smoothstep(D * .02, -D * .02, p.y - e)); c += vec3(.05,.065,.1) * exp(-abs(d.y - .04) * 16.); vec3 x = texture2D(m, v).rgb; c *= mix(vec3(1.), x * 1.5, .3); gl_FragColor = vec4(mix(vec3(.01), c * 1.25, smoothstep(.05, .3, x.b)), 1.); }' }),
+    light: new THREE.MeshBasicMaterial({ map: m, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4 }) };
+}
+// finestra solo se oltre il muro non c'e nessun altro ambiente fino al bordo della mappa
+function l4Outer(f) {
+  let x = Math.floor(f.cx - f.dx * 0.2), y = Math.floor(f.cz - f.dy * 0.2); if (!map[y * N + x]) return false;
+  for (; x >= 0 && y >= 0 && x < N && y < N; x -= f.dx, y -= f.dy) if (!map[y * N + x]) return false;
+  return true;
+}
+// la luce della vetrata: ogni punto del vetro viene proiettato fino al pavimento o al primo muro
+function l4Light(f, W, mat) {
+  const nx = 16, ny = 30, pos = [], uv = [], idx = [], L = [f.dx + 0.35 * f.dy, -0.7, f.dy - 0.35 * f.dx];
+  for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) {
+    let [x, y, z] = W(-0.092 + 0.184 * i / nx, 0.28 + 0.51 * j / ny, 0.04);
+    for (let k = 0; k < 150; k++) { const a = x + L[0] * 0.02, b = y + L[1] * 0.02, c = z + L[2] * 0.02; if (map[Math.floor(c) * N + Math.floor(a)]) break; x = a; y = b; z = c; if (y <= 0.006) { y = 0.006; break; } }
+    pos.push(x, y, z); uv.push(i / nx, j / ny); if (i < nx && j < ny) { const q = j * (nx + 1) + i; idx.push(q, q + 1, q + nx + 2, q, q + nx + 2, q + nx + 1); }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+  return new THREE.Mesh(g, mat);
 }
 
 /* ---------- pezzi appesi ai muri (x = lungo il muro, y = quota, z = verso la stanza) ---------- */
 function l4hdWall(f, C, H, root, tq) {
   try {
     const r = H(0), cell = f.y * N + f.x, IR = '#3a3a44', ST = '#8a8a94', ry = Math.atan2(f.dx, f.dy);
-    if (f.t !== 3 && r >= 0.33) return false;
+    const ext = f.t !== 3 && H(11) < 0.6 && l4Outer(f); if (f.t !== 3 && !ext && r >= 0.33) return false;
     if (!C.hd) { C.hd = l4hdBuilder((C.x * 131 + C.z * 17) | 0); C.done = new Set(); }
     const B = C.hd, W = (x, y, z) => [f.cx + f.dy * x + f.dx * z, y, f.cz - f.dx * x + f.dy * z];
     const put = (m) => { root.add(m); C.ms.push(m); return m; };
@@ -778,6 +799,11 @@ function l4hdWall(f, C, H, root, tq) {
       });
       put(l4hdFlame(W(0, 0.775, 0.215), 0.14, 0.25)); halo(0xff9a40, 0.62, 0.55, W(0, 0.84, 0.22), true);
       const q = tq.get(cell); if (q) { const lp = W(0, 0.72, 0.3); q.lx = lp[0]; q.ly = lp[1]; q.lz = lp[2]; q.lc = new THREE.Color(1, 0.62, 0.28); }
+    } else if (ext) {   // finestra, solo sui muri perimetrali
+      const w = l4G('window', l4hdWindow), v = l4G('vista', l4Vista);
+      mesh(w.frame, l4hdMat('stone'), W(0, 0.23, 0.012)); mesh(w.glass, v.sky, W(0, 0.25, 0.014)); put(l4Light(f, W, v.light));
+      inWall(() => { B.box('stone', [0.32, 0.04, 0.095], [0, 0.215, 0.048], '#6a6a74'); });
+      halo(0x6f8ae0, 0.6, 0.18, W(0, 0.6, 0.15));
     } else if (r < 0.13) {   // colonna scanalata
       inWall(() => {
         B.box('stone', [0.21, 0.055, 0.21], [0, 0.028, 0.095], '#6a6a74'); B.lat('stone', [[0, 0], [0.095, 0], [0.1, 0.022], [0.072, 0.04], [0.08, 0.058], [0.06, 0.075], [0, 0.075]], [0, 0.055, 0.095], ST, { w: 28 });
@@ -793,11 +819,6 @@ function l4hdWall(f, C, H, root, tq) {
       inWall(() => { B.box('wood', [0.36, 0.036, 0.15], [0, 0.5, 0.078], '#4a3018'); for (const x of [-0.13, 0.13]) { B.seg('iron', [x, 0.49, 0.12], [x, 0.4, 0.008], 0.009, 0.009, IR); B.box('iron', [0.028, 0.13, 0.01], [x, 0.43, 0.006], IR); } B.skull([-0.075, 0.57, 0.08], 0.7, [0, 0.35, 0]); B.candle([0.06, 0.518, 0.08], 0.1); B.candle([0.12, 0.518, 0.055], 0.06); });
       for (const p of B.fl.splice(0)) put(l4hdFlame(p, 0.032, 0.07));
       halo(0xffa850, 0.34, 0.6, W(0.08, 0.63, 0.1), true);
-    } else {
-      const w = l4G('window', l4hdWindow);
-      mesh(w.frame, l4hdMat('stone'), W(0, 0.23, 0.012)); mesh(w.glass, w.gm, W(0, 0.25, 0.014)); mesh(w.shaft, w.sm, W(0, 0, 0));
-      inWall(() => { B.box('stone', [0.32, 0.04, 0.095], [0, 0.215, 0.048], '#6a6a74'); });
-      halo(0x6f8ae0, 0.85, 0.22, W(0, 0.6, 0.15));
     }
     return true;
   } catch (err) { if (!L4HD.err) { L4HD.err = 1; console.error('Dettaglio HD non disponibile, uso quello di prima:', err); } return false; }

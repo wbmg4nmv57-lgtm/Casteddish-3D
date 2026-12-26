@@ -672,7 +672,7 @@ function t3Build2() {
   try { l2GLoad(); } catch (err) { }   // inizia a leggere il modello del ghoul: le texture sono pronte prima che ne compaia uno
   if (T3.root) sc.remove(T3.root);
   gfxDispose();   // libera le superfici continue del piano lasciato
-  const root = T3.root = new THREE.Group(); sc.add(root);
+  const root = T3.root = new THREE.Group(); root.scale.y = 1.4; sc.add(root);   // soffitto alto: i mostri piu grandi ci stanno
   for (const m of [T3.mobs, T3.prj, T3.eprj, T3.pick, T3.prop, T3.bars, T3.deb]) m.clear();
   T3.shards.length = T3.puffs.length = T3.rubs.length = 0; T3.chd = []; T3.torchMats = []; L2.bub = null;
   const fog = new THREE.Color(fogC[0] / 255, fogC[1] / 255, fogC[2] / 255).multiplyScalar(0.55);

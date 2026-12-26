@@ -1492,7 +1492,7 @@ function t3PropBuild(B, n, v) {
   else if (n === 'barrel') t3MBarrel(B);
   else if (n === 'urn') t3MUrn(B);
   else if (n === 'bones') t3MBones(B, v);
-  else if (n === 'chest') t3MChest(B, vr);
+  else if (n === 'chest') t3MChest(B, v);
   else t3MCrate(B, v);
 }
 

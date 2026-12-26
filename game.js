@@ -2802,7 +2802,7 @@ function startAudioLoad() {
   const store = (name, v, x) => { (raw[name] = raw[name] || [])[v] = x; };
   const fallback = (rest) => {
     const libN = dspLibNew(SND_SR); let i = 0;
-    const step = () => { if (i >= rest.length) return; const j = rest[i++]; if (!(raw[j.name] && raw[j.name][j.v])) store(j.name, j.v, /^(n|l\d)_/.test(j.name) ? libN.render(j.name, j.v) : lib.render(j.name)); setTimeout(step, 30); };
+    const step = () => { if (i >= rest.length) return; const j = rest[i++]; if (!(raw[j.name] && raw[j.name][j.v])) store(j.name, j.v, libN.render(j.name, j.v)); setTimeout(step, 30); };
     step();
   };
   try {
